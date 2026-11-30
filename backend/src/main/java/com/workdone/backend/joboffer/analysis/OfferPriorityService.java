@@ -17,7 +17,7 @@ public class OfferPriorityService {
 
     public double calculate(JobOfferRecord offer) {
         if (offer.matchingScore() == null || !Double.isFinite(offer.matchingScore())) {
-            log.warn("Matching score is unavailable for offer: {}. Returning 0.0 priority.", offer.title());
+            log.warn("Matching score is unavailable. Returning 0.0 priority.");
             return 0.0;
         }
 

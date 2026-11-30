@@ -24,7 +24,21 @@ jobs:
       - name: Build backend
         working-directory: backend
         run: bash ./gradlew --no-daemon bootJar
-
+      - name: Validate deployment scripts and build the runtime image
+        run: |
+          sh -n infra/deploy.sh
+          sh -n infra/smoke-test.sh
+          docker build --platform linux/amd64 -t workdone-ci:smoke ./backend
+      - name: Validate Compose and test isolated production startup
+        run: sh infra/smoke-test.sh workdone-ci:smoke
+      - name: Retain verified JAR for publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: workdone-backend
+          path: backend/build/libs/workdone-backend.jar
+          if-no-files-found: error
+          retention-days: 1
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
@@ -35,6 +49,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: workdone-backend
+          path: backend/build/libs
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
@@ -43,6 +61,6 @@ jobs:
           password: ${{ secrets.GHCR_TOKEN }}
       - name: Build and publish image
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/backend:latest"
-          docker build -t "$image" ./backend
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/backend:sha-${GITHUB_SHA}"
+          docker build --platform linux/amd64 -t "$image" ./backend
           docker push "$image"

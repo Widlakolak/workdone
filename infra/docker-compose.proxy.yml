@@ -1,0 +1,10 @@
+services:
+  backend-workdone:
+    networks:
+      reverse-proxy:
+        aliases: [workdone-backend]
+
+networks:
+  reverse-proxy:
+    external: true
+    name: ${WORKDONE_PROXY_NETWORK:?Set the existing reverse proxy network name}

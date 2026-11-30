@@ -1,30 +1,164 @@
 #!/bin/sh
+set +x
+set -eu
 
-export DOCKER_CONFIG=$HOME/.docker
-
-LOG_FILE="/share/CACHEDEV1_DATA/Container/deploy.log"
-COMPOSE_DIR="/share/CACHEDEV1_DATA/Container/poetrystream"
-
-log() {
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a "$LOG_FILE"
+fail() {
+    printf 'WorkDone: %s\n' "$1" >&2
+    exit 1
 }
 
-log "========================================"
-log "🚀 Starting deployment of ALL services"
-log "========================================"
+mode=${1:-update}
+[ "$#" -le 1 ] || fail 'Usage: deploy.sh [--check | --init-db | --backend-only]'
+case "$mode" in
+    update|--check|--init-db|--backend-only) ;;
+    *) fail 'Usage: deploy.sh [--check | --init-db | --backend-only]' ;;
+esac
 
-cd "$COMPOSE_DIR" || { log "❌ Cannot cd into $COMPOSE_DIR"; exit 1; }
+script_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+project_dir=${WORKDONE_PROJECT_DIR:-$script_dir}
+project_dir=$(CDPATH= cd -P "$project_dir" && pwd) || fail 'WorkDone project directory is unavailable'
+env_file=${WORKDONE_ENV_FILE:-"$project_dir/.env"}
+case "$env_file" in
+    /*) ;;
+    *) env_file=$project_dir/$env_file ;;
+esac
+[ -r "$env_file" ] || fail 'WorkDone environment file is unavailable'
 
-log "🔄 Pulling latest images..."
-docker compose pull 2>&1 | tee -a "$LOG_FILE"
+set -- --project-name workdone --project-directory "$project_dir" --env-file "$env_file" \
+    -f "$project_dir/docker-compose.yml"
+case "${WORKDONE_USE_PROXY:-false}" in
+    true) set -- "$@" -f "$project_dir/docker-compose.proxy.yml" ;;
+    false) ;;
+    *) fail 'WORKDONE_USE_PROXY must be true or false' ;;
+esac
 
-log "🚀 Updating changed services only..."
-docker compose up -d --remove-orphans 2>&1 | tee -a "$LOG_FILE"
+compose() {
+    COMPOSE_REMOVE_ORPHANS=false docker compose "$@"
+}
 
-log "🧹 Cleaning old unused images..."
-docker image prune -f 2>&1 | tee -a "$LOG_FILE"
+compose "$@" config --quiet >/dev/null 2>&1 || fail 'Invalid Compose configuration or missing required setting'
+config_environment=$(compose "$@" config --environment 2>/dev/null) || fail 'Cannot read Compose settings'
+setting() {
+    printf '%s\n' "$config_environment" | awk -v key="$1=" '
+        index($0, key) == 1 { value=substr($0, length(key)+1); count++ }
+        END { if (count > 1) exit 1; print value }
+    '
+}
 
-log "🔎 Current status:"
-docker compose ps | tee -a "$LOG_FILE"
+data_dir=$(setting WORKDONE_POSTGRES_DATA_DIR) || fail 'Ambiguous PostgreSQL directory'
+profile_dir=$(setting WORKDONE_PROFILE_HOST_DIR) || fail 'Ambiguous profile directory'
+db_image=$(setting WORKDONE_POSTGRES_IMAGE) || fail 'Ambiguous PostgreSQL image'
+backend_image=$(setting WORKDONE_BACKEND_IMAGE) || fail 'Ambiguous backend image'
+owner_token=$(setting WORKDONE_OWNER_TOKEN) || fail 'Ambiguous owner token setting'
+printf '%s\n' "$owner_token" | grep -Eq '^[A-Za-z0-9_-]{32,128}$' \
+    || fail 'WORKDONE_OWNER_TOKEN must contain 32–128 base64url characters'
+if [ "$(setting WORKDONE_JOOBLE_ENABLED)" = true ]; then
+    [ -n "$(setting JOOBLE_API_KEY)" ] || fail 'JOOBLE_API_KEY is required when Jooble is enabled'
+fi
+if [ -z "$(setting DISCORD_TOKEN)" ] || [ -z "$(setting DISCORD_CHANNEL_ID)" ]; then
+    for channel in INSTANT DIGEST; do
+        if [ "$(setting "DISCORD_${channel}_ENABLED")" = true ]; then
+            [ -n "$(setting "DISCORD_${channel}_URL")" ] || fail "Discord $channel requires a bot or webhook configuration"
+        fi
+    done
+fi
+if [ "${WORKDONE_USE_PROXY:-false}" = true ]; then
+    proxy_network=$(setting WORKDONE_PROXY_NETWORK) || fail 'Ambiguous reverse proxy network'
+    docker network inspect "$proxy_network" >/dev/null 2>&1 || fail 'The configured reverse proxy network is unavailable'
+fi
+unset owner_token config_environment
 
-log "✅ Deployment finished."
+case "$data_dir" in /*) ;; *) fail 'PostgreSQL data directory must be absolute' ;; esac
+case "$profile_dir" in /*) ;; *) fail 'Profile directory must be absolute' ;; esac
+[ -d "$data_dir" ] && [ -d "$profile_dir" ] || fail 'Create or locate both bind directories first'
+physical_data_dir=$(CDPATH= cd -P "$data_dir" && pwd) || fail 'Cannot access PostgreSQL directory'
+physical_profile_dir=$(CDPATH= cd -P "$profile_dir" && pwd) || fail 'Cannot access profile directory'
+if [ "$physical_data_dir" = / ] || [ "$physical_profile_dir" = / ]; then
+    fail 'Bind directories must be dedicated to WorkDone'
+fi
+case "$physical_profile_dir/" in "$physical_data_dir/"*) fail 'Profile directory overlaps PostgreSQL data' ;; esac
+case "$physical_data_dir/" in "$physical_profile_dir/"*) fail 'PostgreSQL data overlaps the profile directory' ;; esac
+
+printf '%s\n' "$backend_image" | grep -Eq \
+    '^ghcr\.io/widlakolak/workdone/backend(:sha-[0-9a-f]{40}|@sha256:[0-9a-f]{64})$' \
+    || fail 'Select a WorkDone sha-<commit> image or an immutable digest'
+printf '%s\n' "$db_image" | grep -Eq '^([A-Za-z0-9._:/-]+@)?sha256:[0-9a-f]{64}$' \
+    || fail 'Pin PostgreSQL to a repository digest or an existing local image ID'
+docker image inspect "$db_image" >/dev/null 2>&1 || fail 'Load the pinned PostgreSQL image locally first'
+image_version=$(docker run --rm --pull never --network none --read-only --entrypoint postgres \
+    "$db_image" --version 2>/dev/null) || fail 'Cannot read the PostgreSQL image version'
+image_major=$(printf '%s\n' "$image_version" | awk '{ split($3, version, "."); print version[1] }')
+case "$image_major" in ''|*[!0-9]*) fail 'Cannot identify the PostgreSQL image major version' ;; esac
+
+if [ -f "$data_dir/PG_VERSION" ] && [ ! -L "$data_dir/PG_VERSION" ]; then
+    [ "$mode" != --init-db ] || fail 'The selected directory already contains a PostgreSQL cluster'
+    data_major=$(cat "$data_dir/PG_VERSION") || fail 'Cannot read PG_VERSION'
+    [ "$data_major" = "$image_major" ] || fail 'PostgreSQL image major does not match PG_VERSION'
+else
+    [ "$mode" = --init-db ] || fail 'PG_VERSION is missing. For an empty directory, explicitly use --init-db'
+    for entry in "$data_dir"/* "$data_dir"/.[!.]* "$data_dir"/..?*; do
+        if [ -e "$entry" ] || [ -L "$entry" ]; then
+            fail 'Refusing to initialize a nonempty PostgreSQL directory'
+        fi
+    done
+fi
+
+assert_workdone_database() {
+    labels=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}' \
+        "$1" 2>/dev/null) || fail 'Cannot identify the existing data-directory user'
+    [ "$labels" = workdone/postgres-workdone ] || fail 'Stop the other database container using the WorkDone directory first'
+}
+
+for mount_dir in "$data_dir" "$physical_data_dir"; do
+    writers=$(docker ps --quiet --filter "volume=$mount_dir" 2>/dev/null) \
+        || fail 'Cannot check for an existing PostgreSQL writer'
+    for writer in $writers; do
+        assert_workdone_database "$writer"
+    done
+done
+# The legacy container could also belong to a shared Compose project.
+legacy=$(docker ps --quiet --filter 'name=^/workdone-postgres$' 2>/dev/null) \
+    || fail 'Cannot check the legacy PostgreSQL container'
+if [ -n "$legacy" ]; then
+    assert_workdone_database "$legacy"
+fi
+
+database_id=$(compose "$@" ps -q postgres-workdone 2>/dev/null) || fail 'Cannot identify WorkDone PostgreSQL'
+if [ -n "$database_id" ]; then
+    running_data_dir=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' \
+        "$database_id" 2>/dev/null) || fail 'Cannot inspect WorkDone PostgreSQL mount'
+    [ -n "$running_data_dir" ] || fail 'WorkDone PostgreSQL data mount is missing'
+    running_data_dir=$(CDPATH= cd -P "$running_data_dir" && pwd) || fail 'Cannot resolve the running data directory'
+    [ "$physical_data_dir" = "$running_data_dir" ] || fail 'Configured data directory differs from the running WorkDone database'
+fi
+
+if [ "$mode" = --check ]; then
+    printf 'WorkDone configuration valid. PostgreSQL major %s matches the data directory.\n' "$image_major"
+    exit 0
+fi
+
+if [ "$mode" = --backend-only ]; then
+    [ -n "$database_id" ] || fail 'Start the WorkDone database before a backend-only update'
+    database_health=$(docker inspect --format '{{.State.Health.Status}}' "$database_id" 2>/dev/null) \
+        || fail 'Cannot read WorkDone database health'
+    [ "$database_health" = healthy ] || fail 'WorkDone database is unhealthy'
+    configured_database_id=$(docker image inspect --format '{{.Id}}' "$db_image" 2>/dev/null) \
+        || fail 'Cannot identify the configured PostgreSQL image'
+    running_database_id=$(docker inspect --format '{{.Image}}' "$database_id" 2>/dev/null) \
+        || fail 'Cannot identify the running PostgreSQL image'
+    [ "$configured_database_id" = "$running_database_id" ] || fail 'Running PostgreSQL image differs from the configuration'
+    published_ports=$(docker inspect --format '{{len .HostConfig.PortBindings}}' "$database_id" 2>/dev/null) \
+        || fail 'Cannot check PostgreSQL port bindings'
+    [ "$published_ports" = 0 ] || fail 'Complete the isolated database cutover before a backend-only update'
+fi
+
+compose "$@" pull backend-workdone >/dev/null 2>&1 || fail 'Could not pull the selected backend image'
+if [ "$mode" = --backend-only ]; then
+    compose "$@" up -d --wait --wait-timeout 240 --pull never --no-build --no-deps backend-workdone >/dev/null 2>&1 \
+        || fail 'Backend update failed or did not become healthy. Inspect only the WorkDone services'
+else
+    compose "$@" up -d --wait --wait-timeout 240 --pull never --no-build postgres-workdone backend-workdone >/dev/null 2>&1 \
+        || fail 'WorkDone startup failed or did not become healthy. Inspect only the WorkDone services'
+fi
+compose "$@" ps postgres-workdone backend-workdone || fail 'Cannot read WorkDone container status'
+printf 'WorkDone is running and healthy.\n'

@@ -1,0 +1,166 @@
+# Wdrożenie WorkDone na QNAP
+
+WorkDone działa jako osobny projekt Compose z backendem i PostgreSQL/pgvector.
+PostgreSQL jest wyłącznie w wewnętrznej sieci projektu. Żadna usługa nie
+publikuje portu na hoście. Opcjonalny plik `docker-compose.proxy.yml` dołącza
+wyłącznie backend do istniejącej sieci reverse proxy i nadaje mu alias
+`workdone-backend`. Istniejący proxy może kierować ruch na
+`workdone-backend:8080`. Zmiany Nginx i Cloudflare wykonuje właściciel w
+osobnym oknie. Kafka została usunięta, ponieważ aplikacja nie ma producenta,
+konsumenta ani listenera Kafka.
+
+## Przygotowanie i kontrola zgodności
+
+1. Zweryfikuj Docker Compose v2 z obsługą `config --environment` i
+   `up --wait`. Obrazy CI są budowane dla `linux/amd64`. Zgodność z
+   Container Station, uprawnienia udziałów i działanie limitów cgroups
+   sprawdź na swoim NAS-ie. Testy wykonano na odizolowanym środowisku Linux.
+2. Przygotuj katalog konfiguracji z dwoma plikami Compose, skryptem
+   `deploy.sh` i prywatnym `.env`. Skopiuj `.env.example` przy
+   `umask 077` i ustaw prawa `0600`. Katalogi danych PostgreSQL i CV
+   pozostają poza checkoutem. Podaj ich istniejące bezwzględne ścieżki.
+   Pokazane ścieżki QNAP odpowiadają poprzedniemu plikowi Compose.
+3. PostgreSQL nadal montuje katalog pod `/var/lib/postgresql/data`.
+   Użytkownik uruchamiający skrypt musi mieć dostęp do `PG_VERSION`.
+   UID/GID backendu to `10001:10001`. Nadaj mu na QNAP prawa odczytu plików
+   CV i przejścia przez katalogi za pomocą ACL. Montowanie jest tylko do
+   odczytu, a symlinki do plików w katalogu CV są pomijane. Zachowaj
+   właściciela i prawa katalogu PostgreSQL. Sekrety i CV pozostają poza
+   kontekstem obrazu.
+4. Sprawdź dokładne ścieżki, obraz, wersję PostgreSQL i rozszerzenia
+   istniejącej instancji, używając nazwy jej kontenera zamiast zgadywać,
+   czym był `latest`. Polecenia odczytują stan i nie wyświetlają
+   środowiska kontenera:
+
+   ```sh
+   docker inspect --format '{{.Image}} {{range .Mounts}}{{println .Source .Destination}}{{end}}' "$OLD_DB"
+   docker exec "$OLD_DB" postgres --version
+   docker exec "$OLD_DB" psql -U "$DB_USERNAME" -d "$DB_NAME" -Atc \
+     "SELECT extname, extversion FROM pg_extension WHERE extname IN ('vector', 'uuid-ossp');"
+   docker exec "$OLD_DB" psql -U "$DB_USERNAME" -d "$DB_NAME" -Atc \
+     'SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;'
+   ```
+
+Ustaw `WORKDONE_POSTGRES_IMAGE` na digest **tego samego zgodnego obrazu**,
+najlepiej już działającego na NAS-ie. Jeśli starego obrazu nie ma w rejestrze,
+możesz wskazać jego lokalny identyfikator `sha256:…`. Zachowaj ten obraz lokalnie.
+Skrypt porównuje major binariów z `PG_VERSION` przed zmianą usług. Major musi
+być zgodny. Migracje wymagają `uuid-ossp` oraz pgvector z obsługą HNSW
+(pgvector 0.5.0 lub nowszy). Test nowej instalacji używał PostgreSQL 17 z
+pgvector 0.8.2, przypiętym digestem
+`pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966`.
+Dla istniejącego klastra wybierz obraz zgodny z jego majorem. Środowisko testowe potwierdziło ścieżkę z Flyway V6 do V7 i
+ponowny start. Przy braku historii Flyway albo starszych danych z niepustymi
+wektorami 768D w V1/V2 najpierw sprawdź migrację na odtworzonej kopii. Profil
+produkcyjny odrzuca schemat bez historii Flyway zamiast tworzyć w nim
+automatyczny baseline.
+
+## Ustawienia i sekrety
+
+W `.env` wymagane są oba obrazy i katalogi, `DB_NAME`, `DB_USERNAME`,
+`DB_PASSWORD` oraz `WORKDONE_OWNER_TOKEN`. Zachowaj nazwę bazy i rolę z
+istniejącej instalacji. Wpisy `POSTGRES_*` mają skutek inicjalizacyjny tylko
+dla świeżej bazy. Zmiana `DB_PASSWORD` w pliku sama nie zmienia hasła
+istniejącej roli. Ponieważ poprzedni Compose zawierał jawne hasło bazy,
+zmień je interaktywnie w PostgreSQL przed dopuszczeniem ruchu i zaktualizuj
+plik `.env`. Przechowuj go poza współdzielonymi udziałami. Token właściciela
+powinien być losowy i mieć 32–128 znaków base64url. Nie zapisuj tokenów ani
+URL-i webhooków w historii poleceń, logach proxy lub zgłoszeniach.
+
+Compose ustawia `DB_HOST=postgres-workdone`, `DB_PORT=5432` oraz stałą
+ścieżkę `WORKDONE_PROFILE_DIRECTORY` wewnątrz kontenera. Zmienne Discorda i
+dostawców ofert są opisane w [szablonie](.env.example). Domyślnie wysyłka
+Discord i wszystkie źródła są wyłączone. Aby przyjmować akcje Discord,
+skonfiguruj publiczny klucz aplikacji i identyfikatory właściciela, gildii
+oraz kanału interakcji. Kanał wysyłki bota ma osobny identyfikator.
+Przekaż callback przez TLS bez zmiany treści i nagłówków podpisu. Ruch do
+tras administracyjnych ogranicz do zaufanych klientów. Health ujawnia sam
+status.
+
+Compose używa profilu `production`, budżetu `WORKDONE_OFFER_AI_MAX_ATTEMPTS=0`
+oraz wyłącza Groq, OpenAI i Gemini. Klucze, URL-e i modele eksperymentu nie
+są przekazywane z `.env`. Nazwy zmiennych eksperymentu Stage 02B są w
+[README](../ReadME.md#eksperymentalna-ocena-treści-ofert). Produkcyjny backend
+korzysta z lokalnego scoringu i embeddingów. Harmonogramy można wyłączyć przez
+`WORKDONE_INGESTION_CRON=-` lub `WORKDONE_DIGEST_CRON=-`.
+
+## Kopia zapasowa przed zmianą usług
+
+Utwórz prywatny katalog kopii poza PGDATA. Zrób kopię logiczną i sprawdź,
+czy narzędzie odczytuje jej spis. W oknie przełączenia zatrzymaj wcześniej
+tylko stary backend WorkDone, aby finalna kopia obejmowała ostatnie zapisy.
+
+```sh
+umask 077
+docker exec "$OLD_DB" pg_dump -Fc -U "$DB_USERNAME" -d "$DB_NAME" > "$BACKUP/workdone.dump"
+test -s "$BACKUP/workdone.dump"
+docker exec -i "$OLD_DB" pg_restore --list < "$BACKUP/workdone.dump" > /dev/null
+```
+
+Sprawdź odtworzenie w pustej, odizolowanej bazie zgodnej wersji przed
+przełączeniem. Uruchom tam `pg_restore --exit-on-error --no-owner --no-acl`
+z właściwą rolą testową, sprawdź liczbę ofert, statusy, cache, rozszerzenia
+i historię Flyway. Jeżeli używasz dodatkowych ról lub ACL, zachowaj ich
+definicje osobno. Spis archiwum potwierdza jego odczyt, a próba odtworzenia
+potwierdza przydatność kopii. Opcjonalną migawkę plików PGDATA wykonuj przy
+zatrzymanej bazie. Zachowaj kopię na osobnym nośniku.
+
+## Przełączenie i weryfikacja
+
+Te polecenia zmieniają stan produkcji. Po sprawdzeniu kopii zatrzymaj **tylko**
+zweryfikowane kontenery WorkDone starego projektu. Stary harmonogram
+wdrożeniowy powinien przestać je uruchamiać. Nie wykonuj operacji na całym
+współdzielonym projekcie. Stare kontenery i ich obrazy można zachować na
+czas wycofania.
+
+Ustaw `WORKDONE_BACKEND_IMAGE` na digest zatwierdzonego obrazu lub
+`ghcr.io/widlakolak/workdone/backend:sha-<pełny-commit>`. Załaduj przypięty
+obraz PostgreSQL lokalnie. Sprawdź konfigurację i uruchom projekt:
+
+```sh
+sh infra/deploy.sh --check
+sh infra/deploy.sh
+```
+
+Jeśli korzystasz z proxy, wpisz `WORKDONE_PROXY_NETWORK` i ustaw
+`WORKDONE_USE_PROXY=true` przy każdym wywołaniu skryptu. Ścieżki można
+nadpisać przez `WORKDONE_PROJECT_DIR` i `WORKDONE_ENV_FILE`. `--check`
+sprawdza konfigurację, przypięcie obrazów, major i zajętość PGDATA.
+Wykonuje próbę wersji obrazu w krótkotrwałym kontenerze bez danych i sieci.
+Normalny start wymaga `PG_VERSION`. Wyłącznie dla świadomie przygotowanego,
+pustego katalogu użyj `sh infra/deploy.sh --init-db`.
+
+Skrypt pobiera tylko wybrany backend, operuje na dwóch usługach projektu
+`workdone` i wymaga zdrowego stanu. Po starcie sprawdź przez zaufane TLS
+`GET /actuator/health` (sam `status`), anonimowe
+`GET /api/admin/config/status` (401) oraz tę samą trasę z nagłówkiem
+`X-WorkDone-Owner-Token` (200). Przekaż nagłówek przez stdin zgodnie z
+[README](../ReadME.md#sprawdzenie-i-wycofanie). Niepodpisany callback Discord
+ma zwrócić 401. Po weryfikacji aktywuj pojedyncze źródło ofert albo dostawę
+Discord, ponownie sprawdź konfigurację i zaktualizuj backend przez
+`--backend-only`. Potwierdź kolejny cykl w logach WorkDone. Domyślny skan jest
+co dwie godziny, a digest o 18:00 w strefie Europe/Warsaw.
+
+Wstępne limity to 1 CPU i 640 MiB dla backendu, w tym sterta JVM 320 MiB,
+oraz 0,75 CPU i 384 MiB dla bazy. Hikari ma pulę maksymalnie 4 połączeń;
+PostgreSQL dopuszcza 20 połączeń i 64 MiB `shared_buffers`. Sprawdź
+`docker stats --no-stream` dla identyfikatorów obu usług pod obciążeniem,
+w tym podczas startu i migracji. To parametry startowe. Zużycie na QNAP
+nie zostało zmierzone.
+
+## Wycofanie
+
+Wpisz digest poprzedniego kompatybilnego backendu i uruchom
+`sh infra/deploy.sh --backend-only`, z tą samą konfiguracją proxy.
+Procedura zostawia kontener PostgreSQL i mount PGDATA w spokoju. Sprawdź
+health i uwierzytelnienie ponownie. Stage 02C nie zmienia migracji. Jeżeli
+cofasz system przez granicę niekompatybilnego schematu, odtwórz sprawdzoną kopię
+do **nowego** klastra i dopiero potem przełącz konfigurację. Ustal, jak
+zachować dane zapisane po wykonaniu kopii. Pozostaw oryginalny katalog
+do wyjaśnienia różnic. Powrót do starych usług po pierwszym przełączeniu
+wymaga najpierw zatrzymania nowego backendu i bazy, aby nie uruchomić dwóch
+procesów PostgreSQL na tym samym katalogu. Zabezpiecz port i trasy starego
+stacka przed jego ponownym udostępnieniem.
+
+Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
+`docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.

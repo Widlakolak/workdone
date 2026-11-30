@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -34,16 +35,22 @@ class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain applicationSecurity(HttpSecurity http,
+    SecurityFilterChain applicationSecurity(HttpSecurity http, Environment environment,
             @Value("${workdone.security.owner-token:}") String ownerToken) throws Exception {
+        if (environment.matchesProfiles("production") && !validOwnerToken(ownerToken)) {
+            throw new IllegalStateException("Production requires a valid WORKDONE_OWNER_TOKEN");
+        }
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(AbstractHttpConfigurer::disable)
                 // Owner requests use an explicit header, Discord uses signed bodies, and health is read-only.
                 .csrf(AbstractHttpConfigurer::disable)
                 .addFilterAfter(new OwnerTokenFilter(ownerToken), SecurityContextHolderFilter.class)
-                .exceptionHandling(errors -> errors.authenticationEntryPoint(
-                        (request, response, cause) -> response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint(
+                                (request, response, cause) -> response.setStatus(HttpServletResponse.SC_UNAUTHORIZED))
+                        .accessDeniedHandler(
+                                (request, response, cause) -> response.setStatus(HttpServletResponse.SC_FORBIDDEN)))
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/actuator/health").permitAll()
@@ -55,11 +62,15 @@ class SecurityConfiguration {
                 .build();
     }
 
+    private static boolean validOwnerToken(String token) {
+        return token.matches("[A-Za-z0-9_-]{32,128}");
+    }
+
     private static final class OwnerTokenFilter extends OncePerRequestFilter {
         private final byte[] expected;
 
         private OwnerTokenFilter(String token) {
-            expected = token.matches("[A-Za-z0-9_-]{32,128}")
+            expected = validOwnerToken(token)
                     ? token.getBytes(StandardCharsets.US_ASCII)
                     : null;
         }

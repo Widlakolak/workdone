@@ -1,3 +1,6 @@
 
-# Private profile documents
-/profile-input/
+# Local configuration and private data
+.env
+.env.*
+!.env.example
+profile-input/
