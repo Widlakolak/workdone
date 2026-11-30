@@ -1,6 +1,7 @@
 package com.workdone.backend.joboffer.analysis;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -14,11 +15,12 @@ public class ConfigController {
 
     @GetMapping("/status")
     public Map<String, Object> getStatus() {
+        ScoreThresholds thresholds = dynamicConfigService.getThresholds();
         return Map.of(
-                "semanticThreshold", dynamicConfigService.getSemanticThreshold(),
-                "instantThreshold", dynamicConfigService.getInstantThreshold(),
-                "digestThreshold", dynamicConfigService.getDigestThreshold(),
-                "archiveThreshold", dynamicConfigService.getArchiveThreshold(),
+                "semanticThreshold", thresholds.semantic(),
+                "instantThreshold", thresholds.instant(),
+                "digestThreshold", thresholds.digest(),
+                "archiveThreshold", thresholds.archive(),
                 "mustHaveKeywords", dynamicConfigService.getMustHaveKeywords(),
                 "allowRemoteSearch", dynamicConfigService.isAllowRemoteSearch(),
                 "preferredSeniority", dynamicConfigService.getPreferredSeniority()
@@ -26,7 +28,8 @@ public class ConfigController {
     }
 
     @PostMapping("/update")
-    public String update(@RequestParam String param, @RequestParam String value) {
-        return dynamicConfigService.updateConfig(param, value);
+    public ResponseEntity<String> update(@RequestParam String param, @RequestParam String value) {
+        var result = dynamicConfigService.updateConfig(param, value);
+        return result.accepted() ? ResponseEntity.ok(result.message()) : ResponseEntity.badRequest().body(result.message());
     }
 }

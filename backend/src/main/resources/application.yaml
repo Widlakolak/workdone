@@ -66,13 +66,33 @@ server:
     include-stacktrace: never
 
 workdone:
+  ai:
+    offer-analysis:
+      max-attempts: ${WORKDONE_OFFER_AI_MAX_ATTEMPTS:0}
+      order: ${WORKDONE_OFFER_AI_ORDER:groq,openai,gemini}
+      groq:
+        enabled: ${WORKDONE_OFFER_AI_GROQ_ENABLED:false}
+        no-cost-confirmed: ${WORKDONE_OFFER_AI_GROQ_NO_COST_CONFIRMED:false}
+        base-url: ${WORKDONE_OFFER_AI_GROQ_BASE_URL:}
+        model: ${WORKDONE_OFFER_AI_GROQ_MODEL:}
+        api-key: ${WORKDONE_OFFER_AI_GROQ_API_KEY:}
+      openai:
+        enabled: ${WORKDONE_OFFER_AI_OPENAI_ENABLED:false}
+        no-cost-confirmed: ${WORKDONE_OFFER_AI_OPENAI_NO_COST_CONFIRMED:false}
+        base-url: ${WORKDONE_OFFER_AI_OPENAI_BASE_URL:}
+        model: ${WORKDONE_OFFER_AI_OPENAI_MODEL:}
+        api-key: ${WORKDONE_OFFER_AI_OPENAI_API_KEY:}
+      gemini:
+        enabled: ${WORKDONE_OFFER_AI_GEMINI_ENABLED:false}
+        no-cost-confirmed: ${WORKDONE_OFFER_AI_GEMINI_NO_COST_CONFIRMED:false}
+        base-url: ${WORKDONE_OFFER_AI_GEMINI_BASE_URL:}
+        model: ${WORKDONE_OFFER_AI_GEMINI_MODEL:}
+        api-key: ${WORKDONE_OFFER_AI_GEMINI_API_KEY:}
   security:
     owner-token: ${WORKDONE_OWNER_TOKEN:}
   profile:
     input-directory: ${WORKDONE_PROFILE_DIRECTORY:/data/workdone/profile-input}
   matching:
-    ai-threshold-min: 50.0
-    ai-threshold-max: 85.0
     instant-threshold: 90.0
     digest-threshold: 60.0
     archive-threshold: 40.0
@@ -128,4 +148,6 @@ workdone:
 
 logging:
   level:
+    org.apache.hc.client5.http.headers: OFF
+    org.apache.hc.client5.http.wire: OFF
     com.workdone.backend.ingestion: DEBUG

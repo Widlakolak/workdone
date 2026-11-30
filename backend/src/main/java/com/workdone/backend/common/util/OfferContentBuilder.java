@@ -45,8 +45,9 @@ public class OfferContentBuilder {
         return """
                🔥 **NOWA DOBRA OFERTA!**
                **%s** @ **%s**
-               Dopasowanie: %s%%
-               Priorytet: %s%%
+               Zapisane dopasowanie: %s
+               Priorytet: %s
+               Bieżący tryb: ocena lokalna (tokeny)
                Link: %s
                """.formatted(
                 offer.title(),
@@ -62,14 +63,14 @@ public class OfferContentBuilder {
      * Sortuję je od najwyższego priorytetu i ograniczam do 20 sztuk, żeby nie robić spamu.
      */
     public String buildDigestMessage(List<JobOfferRecord> offers) {
-        StringBuilder message = new StringBuilder("📋 **ZBIORCZY RAPORT DZIENNY**\n");
+        StringBuilder message = new StringBuilder("📋 **ZBIORCZY RAPORT DZIENNY** — bieżący tryb: ocena lokalna\n");
         offers.stream()
                 .sorted((a, b) -> Double.compare(safeValue(b.priorityScore()), safeValue(a.priorityScore())))
                 .limit(20)
                 .forEach(offer -> message.append(String.format(
-                        " [Match: %d%% | Prio: %d%%]\n- %s @ %s\n<%s>\n",
-                        Math.round(safeValue(offer.matchingScore())),
-                        Math.round(safeValue(offer.priorityScore())),
+                        " [Zapisane dopasowanie: %s | Priorytet: %s]\n- %s @ %s\n<%s>\n",
+                        formatScore(offer.matchingScore()),
+                        formatScore(offer.priorityScore()),
                         offer.title(),
                         offer.companyName(),
                         offer.sourceUrl()
@@ -78,10 +79,10 @@ public class OfferContentBuilder {
     }
 
     private String formatScore(Double score) {
-        return score == null ? "-" : String.valueOf(Math.round(score));
+        return score == null || !Double.isFinite(score) ? "-" : Math.round(score) + " pkt";
     }
 
     private double safeValue(Double value) {
-        return value == null ? 0.0 : value;
+        return value == null || !Double.isFinite(value) ? 0.0 : value;
     }
 }

@@ -8,8 +8,11 @@ public class IngestionMetrics {
     int alreadyExists = 0;
     int failedMustHave = 0;
     int processedPreAI = 0;
-    int aiCacheHits = 0;
-    int aiCalls = 0;
+    int writeFailures = 0;
+    int aiAttempts = 0;
+    int aiSuccesses = 0;
+    int aiFailures = 0;
+    int localOnly = 0;
     int aiSkips = 0;
     int instantFound = 0;
 
@@ -21,9 +24,11 @@ public class IngestionMetrics {
                         "\n⏭️ Już istniejące: %d" +
                         "\n❌ Odrzucone (Must-Have): %d" +
                         "\n⚙️ Do procesowania: %d" +
-                        "\n🧠 AI: %d wezwań, %d z cache, %d pominięto" +
+                        "\nBłędy zapisu: %d" +
+                        "\nAI: %d prób, %d ocen ofert, %d niepowodzeń, %d pominięć, %d tylko lokalnie" +
                         "\n🏆 INSTANT: %d",
-                totalFetched, alreadyExists, failedMustHave, processedPreAI, aiCalls, aiCacheHits, aiSkips, instantFound
+                totalFetched, alreadyExists, failedMustHave, processedPreAI, writeFailures,
+                aiAttempts, aiSuccesses, aiFailures, aiSkips, localOnly, instantFound
         );
     }
 }

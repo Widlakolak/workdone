@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -31,9 +32,26 @@ public class InMemoryOfferStore implements OfferStore {
     }
 
     @Override
-    public void upsert(JobOfferRecord offer) {
+    public synchronized boolean upsert(JobOfferRecord offer) {
+        JobOfferRecord current = byFingerprint.get(offer.fingerprint());
+        if (current != null) {
+            if (!canUpdate(current, offer)) return false;
+            bySourceUrl.remove(current.sourceUrl());
+            offer = offer.withId(current.id());
+        }
         bySourceUrl.put(offer.sourceUrl(), offer);
         byFingerprint.put(offer.fingerprint(), offer);
+        return true;
+    }
+
+    private boolean canUpdate(JobOfferRecord current, JobOfferRecord incoming) {
+        if (current.status() != OfferStatus.NEW && current.status() != OfferStatus.ANALYZED
+                && current.status() != OfferStatus.ARCHIVED) return false;
+        if (incoming.status() == OfferStatus.NEW && current.status() != OfferStatus.NEW) return false;
+        return current.status() != incoming.status()
+                || (incoming.priorityScore() != null
+                    && (current.priorityScore() == null || current.priorityScore() < incoming.priorityScore()))
+                || (incoming.status() == OfferStatus.NEW && !Objects.equals(current.matchingScore(), incoming.matchingScore()));
     }
 
     @Override
@@ -45,9 +63,10 @@ public class InMemoryOfferStore implements OfferStore {
     }
 
     @Override
-    public boolean updateStatusBySourceUrl(String sourceUrl, OfferStatus newStatus) {
+    public synchronized boolean updateStatusBySourceUrl(String sourceUrl, OfferStatus newStatus) {
         JobOfferRecord current = bySourceUrl.get(sourceUrl);
-        if (current == null) return false;
+        if (current == null || (newStatus == OfferStatus.SENT
+                && current.status() != OfferStatus.NEW && current.status() != OfferStatus.ANALYZED)) return false;
 
         JobOfferRecord updated = current.withStatus(newStatus);
         bySourceUrl.put(sourceUrl, updated);

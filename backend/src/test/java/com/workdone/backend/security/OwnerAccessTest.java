@@ -56,6 +56,17 @@ class OwnerAccessTest {
     }
 
     @Test
+    void invalidThresholdUpdatesReturnBadRequestAndKeepThePriorSettings() throws Exception {
+        for (String value : new String[]{"0.8", "NaN", "Infinity", "-1", "101", "40", "90"}) {
+            mvc.perform(post("/api/admin/config/update").header(HEADER, TOKEN)
+                            .param("param", "digest").param("value", value))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/admin/config/status").header(HEADER, TOKEN))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.digestThreshold").value(60));
+    }
+
+    @Test
     void healthShowsOnlyStatusAndRebuildReturnsNoProfileText() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk())
                 .andExpect(content().json("{\"status\":\"UP\"}", JsonCompareMode.STRICT));

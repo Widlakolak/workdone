@@ -80,19 +80,19 @@ public class DiscordNotifier {
                                 Map.of("type", 2, "style", 4, "label", "🔄 Odśwież CV", "custom_id", "config|refresh_cv")
                         )),
                         Map.of("type", 1, "components", List.of(
-                                Map.of("type", 2, "style", 2, "label", "AI 70%", "custom_id", "config|semantic|0.7"),
-                                Map.of("type", 2, "style", 2, "label", "AI 80%", "custom_id", "config|semantic|0.8"),
-                                Map.of("type", 2, "style", 2, "label", "AI 90%", "custom_id", "config|semantic|0.9")
+                                Map.of("type", 2, "style", 2, "label", "Lokalne 70", "custom_id", "config|semantic|70"),
+                                Map.of("type", 2, "style", 2, "label", "Lokalne 80", "custom_id", "config|semantic|80"),
+                                Map.of("type", 2, "style", 2, "label", "Lokalne 90", "custom_id", "config|semantic|90")
                         )),
                         Map.of("type", 1, "components", List.of(
-                                Map.of("type", 2, "style", 2, "label", "⚡ Instant 0.7", "custom_id", "config|instant|0.7"),
-                                Map.of("type", 2, "style", 2, "label", "⚡ Instant 0.8", "custom_id", "config|instant|0.8"),
-                                Map.of("type", 2, "style", 2, "label", "⚡ Instant 0.9", "custom_id", "config|instant|0.9")
+                                Map.of("type", 2, "style", 2, "label", "⚡ Instant 90", "custom_id", "config|instant|90"),
+                                Map.of("type", 2, "style", 2, "label", "⚡ Instant 95", "custom_id", "config|instant|95"),
+                                Map.of("type", 2, "style", 2, "label", "⚡ Instant 100", "custom_id", "config|instant|100")
                         )),
                         Map.of("type", 1, "components", List.of(
-                                Map.of("type", 2, "style", 2, "label", "📊 Digest 0.5", "custom_id", "config|digest|0.5"),
-                                Map.of("type", 2, "style", 2, "label", "📊 Digest 0.6", "custom_id", "config|digest|0.6"),
-                                Map.of("type", 2, "style", 2, "label", "📊 Digest 0.7", "custom_id", "config|digest|0.7")
+                                Map.of("type", 2, "style", 2, "label", "📊 Digest 60", "custom_id", "config|digest|60"),
+                                Map.of("type", 2, "style", 2, "label", "📊 Digest 65", "custom_id", "config|digest|65"),
+                                Map.of("type", 2, "style", 2, "label", "📊 Digest 70", "custom_id", "config|digest|70")
                         ))
                 )
         );

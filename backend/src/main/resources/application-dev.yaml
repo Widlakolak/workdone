@@ -3,10 +3,6 @@ workdone:
     default-location: "Poland"
     allow-remote: true
   matching:
-    semantic-threshold: 0.7
-    instant-threshold: 0.8
-    digest-threshold: 0.6
-    archive-threshold: 0.4
     must-have-keywords: ["java", "spring"]
   scheduling:
     ingestion-cron: "0 0 * * * *"

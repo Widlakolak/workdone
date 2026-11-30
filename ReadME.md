@@ -111,71 +111,23 @@ POST /api/admin/test/show-panel
 
 ## ⚙️ Jak działa pipeline ofert
 
-```plain
-CV files -> local text extraction -> local embedding
+CV i oferty mają lokalne wektory z haszowanych tokenów. Reguły i podobieństwo
+cosinusowe kwalifikują ofertę do zapisu jako `NEW`, z pustym priorytetem.
+Błąd zapisu jest widoczny w metrykach i kończy przetwarzanie tylko tej oferty.
+Dalsza klasyfikacja opiera się na lokalnym wyniku i regułach priorytetu.
+Powiadomienia oznaczają bieżący tryb jako lokalny. Starsze zapisane wyniki
+mogą pochodzić z wcześniejszego scoringu.
 
-Scheduler/manual trigger ->
-  Ingestion (zbieranie ze wszystkich źródeł naraz) ->
-  Pre-processing (Staging):
-    - Must-Have filtering
-    - Semantic Scoring (Cosine Similarity)
-    - **Zapis wszystkich "Must-Have OK" do bazy (Status: NEW)**
-  Selekcja TOP-N:
-    - Sortowanie całego batcha po dopasowaniu semantycznym
-    - Scoring lokalny i klasyfikacja. Ścieżka zewnętrznego AI jest domyślnie nieaktywna.
-  Klasyfikacja & Notify:
-    - INSTANT (wysyłane natychmiast)
-    - Daily Digest (AI Blessed + Top 10 Best of Rest)
-    - opcjonalnie: best-offer fallback, jeśli w skanie nie było INSTANT
-```
+Skala dopasowania, priorytetu i progów to **0–100 pkt**. Dopasowanie z cosinusa
+jest skalowane raz i wynosi zero dla brakujących, zerowych, ujemnych lub
+nieskończonych wyników podobieństwa. Domyślne progi to dopasowanie 70,
+INSTANT 90, DIGEST 60 i TRACKING 40. Ustawienie `archive` (w YAML
+`archive-threshold`) to dolna granica TRACKING. Wartości poniżej niej są
+archiwizowane. REST i panel Discorda odrzucają niepoprawne wartości i wymagają
+`instant > digest > archive`. Stare ułamki, np. `0.8`, zastąp punktami, np.
+`80`. Starszy panel Discorda wyślij ponownie, żeby zaktualizować przyciski.
+Progi z docelowego planu będą ocenione po kalibracji lokalnego modelu w Stage 05.
 
-```mermaid
-flowchart LR
-
-    %% ===== PROFILE =====
-    A[CV Files] --> B[Merge Documents]
-    B --> C[Local text extraction]
-    C --> D[Local embedding]
-    D --> E[Profile Vector]
-
-    %% ===== TRIGGER =====
-    T[Scheduler / Manual Trigger]
-
-    %% ===== INGESTION =====
-    T --> F[Ingestion<br/>Providers × Search Contexts]
-
-    %% ===== PROCESSING =====
-    F --> G[Enrich Data]
-    G --> H[Deduplication]
-
-    %% ===== MATCHING (FAZA 1) =====
-    H --> I[Must-Have Filter]
-    I --> J[Semantic Scoring<br/>Cosine Similarity]
-    
-    %% ===== STAGING =====
-    J --> J1[(DB Staging<br/>Status: NEW)]
-    
-    %% ===== SELEKCJA (FAZA 2) =====
-    J1 --> J2[Sort by Score<br/>& Select Top-N]
-
-    %% ===== INTELIGENTNE AI =====
-    J2 --> K{Deep AI Analysis? Off by default}
-    K -- YES --> L1{AI Cache Hit?}
-    L1 -- NO --> L2[Multi-Model LLM<br/>Scoring & Reasoning]
-    L1 -- YES --> M
-    L2 --> M[Final Score]
-    K -- NO --> M
-
-    %% ===== CLASSIFICATION =====
-    M --> N[Classification<br/>INSTANT / DIGEST / ARCHIVE]
-
-    %% ===== FINALIZACJA =====
-    N --> O[(DB Update<br/>Status: ANALYZED)]
-    O --> P[Discord Notify]
-
-    %% ===== POWIĄZANIE PROFILU =====
-    E -. used for .-> J
-```
 ```mermaid
 flowchart TD
 
@@ -243,13 +195,57 @@ Konfiguracja w `application.yaml` (`workdone.scheduling.*`).
 
 ---
 
-## Ścieżka zewnętrznego scoringu (nieaktywna domyślnie)
+## Eksperymentalna ocena treści ofert
 
-System został zoptymalizowany pod kątem limitów API (np. Groq/OpenAI):
-- **Batch Selection**: AI nie jest odpalane dla każdej oferty. System wybiera tylko 2-3 najlepsze oferty z danego runu.
-- **AI Result Cache**: Wyniki analizy AI są zapisywane w bazie danych po `fingerprint`. Raz oceniona oferta nigdy nie zużyje tokenów ponownie.
-- **Smart Rate Limiting**: System inteligentnie parsuje odpowiedzi 429 (Rate Limit) i blokuje dany model na dokładnie taki czas, o jaki prosi dostawca (obsługa h/m/s).
-- **Staging Area**: Wszystkie oferty spełniające bazowe kryteria (Must-Have) trafiają do bazy przed analizą AI, budując bazę wiedzy.
+Standardowa konfiguracja wykonuje zero żądań AI. Profil `legacy-offer-ai` jest
+nieaktywny. Lokalny model haszuje tokeny i działa bez usług zewnętrznych.
+Porównywanie z historycznymi zdalnymi embeddingami pozostaje wyłączone.
+
+Profil `offer-ai-experiment` jest przeznaczony do prób na syntetycznych ofertach
+i atrapach HTTP. Sprawdza czytelność i techniczną treść ogłoszenia. Do klienta
+trafia wyłącznie ograniczony tytuł i opis oferty. Wynik eksperymentu nie zmienia
+punktacji kandydata, priorytetu, klasyfikacji, zapisu ani powiadomień. Status,
+powód, dostawca, żądany model i wynik przekazywane są w bieżącym procesie.
+Historyczny cache AI nie jest odczytywany ani modyfikowany.
+
+Konfiguracja próby:
+
+- Dodaj `offer-ai-experiment` do aktywnych profili. Ustaw
+  `WORKDONE_OFFER_AI_MAX_ATTEMPTS` na liczbę od 1 do 10, np. 3. Domyślne
+  `0` blokuje wszystkie żądania. Limit obejmuje każdą próbę, także błędy
+  i fallback, i jest odnawiany na początku każdego skanu.
+- Kolejność ustawia `WORKDONE_OFFER_AI_ORDER`, domyślnie
+  `groq,openai,gemini`. Lista może zawierać podzbiór. Każdy dostawca jest
+  osobno konfigurowany przez zmienne
+  `WORKDONE_OFFER_AI_<PROVIDER>_ENABLED`,
+  `WORKDONE_OFFER_AI_<PROVIDER>_NO_COST_CONFIRMED`,
+  `WORKDONE_OFFER_AI_<PROVIDER>_BASE_URL`,
+  `WORKDONE_OFFER_AI_<PROVIDER>_MODEL` oraz
+  `WORKDONE_OFFER_AI_<PROVIDER>_API_KEY`.
+  Podstaw `GROQ`, `OPENAI` lub `GEMINI` za `<PROVIDER>`. Brak pełnych
+  ustawień lub potwierdzenia wyłącza dostawcę.
+- Podaj bazowy URL z odpowiednim prefiksem wersji API. Groq i OpenAI
+  dopisują `/chat/completions`, a Gemini `/models/{model}:generateContent`.
+  Dla Gemini podaj sam identyfikator modelu. HTTP jest dozwolone na
+  `127.0.0.1` dla atrap. Pozostałe adresy wymagają HTTPS.
+- Przed jakąkolwiek próbą z prawdziwym dostawcą właściciel musi potwierdzić
+  dostępność danego modelu w swoim bezpłatnym limicie oraz brak automatycznych
+  płatnych przekroczeń. Limity aplikacji nie gwarantują zerowych kosztów.
+  Produkcja powinna działać bez profilu eksperymentalnego do czasu wdrożenia
+  kontraktu zanonimizowanego profilu. Zgodność z realnymi modelami i ceny
+  pozostają do weryfikacji przez właściciela.
+
+Pierwsza poprawna odpowiedź kończy fallback. Transport nie ponawia żądań ani
+nie podąża za przekierowaniami. Każda próba ma limit 6 sekund. Dostawcę z błędem
+konfiguracji, autoryzacji lub modelu odblokowuje restart po poprawieniu
+ustawień. Przy 429 obsługiwany jest `Retry-After` z limitem 15 minut, a przy
+braku poprawnej wartości obowiązuje 30 sekund. Błędy przejściowe i niepoprawne
+odpowiedzi mają 10 sekund przerwy. W trakcie przerw skan może korzystać
+z pozostałych dostawców i kontynuuje scoring lokalny. Stany te są w pamięci.
+
+Wyłącz próbę przez usunięcie profilu lub ustawienie limitu na 0. Wycofanie
+Stage 02B nie wymaga migracji bazy. Zmiany Compose i publikacja produkcyjna
+pozostają poza tym etapem.
 
 ---
 

@@ -66,7 +66,7 @@ public class DiscordInteractionService {
             }
             
             if (parts.length == 3) {
-                return dynamicConfig.updateConfig(parts[1], parts[2]);
+                return dynamicConfig.updateConfig(parts[1], parts[2]).message();
             }
         }
 
@@ -96,7 +96,7 @@ public class DiscordInteractionService {
                 - `run_ingestion` - natychmiastowe szukanie ofert
                 
                 ⚙️ **Konfiguracja (Parametry):**
-                - `semantic|0.x` - próg dopasowania AI
+                - `semantic|80` - próg dopasowania lokalnego (0–100)
                 - `seniority|level` - junior/mid/senior
                 - `best_offer_fallback|true/false` - wyślij najlepszą ofertę po skanie, gdy brak INSTANT
                 - `location|city:R:H:O:days` - dodaj miasto
