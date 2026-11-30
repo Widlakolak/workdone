@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 
@@ -41,7 +42,7 @@ public class CvAggregationService {
                         String fileName = path.getFileName().toString();
                         // Ignorujemy foldery, ukryte pliki (zaczynające się od kropki) 
                         // oraz pliki tymczasowe generowane przez systemy/NAS
-                        return Files.isRegularFile(path) 
+                        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
                                 && !fileName.startsWith(".") 
                                 && !path.toString().contains("@")
                                 && (fileName.endsWith(".pdf") || fileName.endsWith(".docx") || fileName.endsWith(".txt"));

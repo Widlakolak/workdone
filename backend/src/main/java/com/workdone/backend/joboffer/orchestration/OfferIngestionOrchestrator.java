@@ -139,6 +139,8 @@ public class OfferIngestionOrchestrator {
 
             log.info("🏁 [INGESTION] Run zakończony. {}", metrics);
 
+        } catch (RuntimeException e) {
+            log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
         } finally {
             isIngestionRunning.set(false);
         }
@@ -146,6 +148,14 @@ public class OfferIngestionOrchestrator {
 
     @Scheduled(cron = "${workdone.scheduling.digest-cron}", zone = "${workdone.scheduling.zone-id}")
     public void sendDailyDigest() {
+        try {
+            deliverDailyDigest();
+        } catch (RuntimeException e) {
+            log.warn("Digest cycle failed ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    private void deliverDailyDigest() {
         log.info("📊 Przygotowuję Daily Digest...");
 
         // 1. Pobieramy oferty z pasma DIGEST (status ANALYZED)
@@ -189,8 +199,7 @@ public class OfferIngestionOrchestrator {
             return;
         }
         notifier.sendInstant(bestOfferThisRun);
-        log.info("🏆 Wysłano najlepszą ofertę jako fallback po skanie: {} ({})",
-                bestOfferThisRun.title(), String.format("%.1f", bestOfferThisRun.priorityScore()));
+        log.info("Best-offer fallback selected.");
     }
 
     private void fetchAndCollect(JobProvider provider,
@@ -203,7 +212,7 @@ public class OfferIngestionOrchestrator {
         List<JobOfferRecord> raw;
         if (fetchCache.containsKey(requestKey)) {
             raw = fetchCache.get(requestKey);
-            log.debug("♻️ [CACHE HIT] {} -> {}", provider.sourceName(), requestKey);
+            log.debug("Provider {} request reused within ingestion cycle.", provider.sourceName());
         } else {
             try {
                 raw = provider.fetchOffers(context);

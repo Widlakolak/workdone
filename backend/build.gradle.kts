@@ -55,9 +55,6 @@ dependencies {
     // === SECURITY (Discord Interactions) ===
     implementation("org.bouncycastle:bcprov-jdk18on:1.81.1")
 
-    // === SYSTEMY ROZPROSZONE ===
-    implementation("org.springframework.kafka:spring-kafka")
-
     // === NARZĘDZIA (OpenAPI / Swagger) ===
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.2")
 
@@ -71,7 +68,6 @@ dependencies {
     // === TESTY ===
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
-    testImplementation("org.springframework.kafka:spring-kafka-test")
     developmentOnly("com.h2database:h2")
     testRuntimeOnly("com.h2database:h2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -81,7 +77,7 @@ tasks.test {
     useJUnitPlatform { excludeTags("live") }
     // A developer's runtime configuration must not select real endpoints or databases in tests.
     val runtimePrefixes = listOf("SPRING_", "WORKDONE_", "DB_", "DISCORD_", "JOOBLE_",
-        "OPENAI_", "GEMINI_", "GROQ_", "COHERE_", "KAFKA_")
+        "OPENAI_", "GEMINI_", "GROQ_", "COHERE_")
     setEnvironment(environment.filterKeys { name -> runtimePrefixes.none { name.startsWith(it, ignoreCase = true) } })
 }
 

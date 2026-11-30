@@ -42,12 +42,6 @@ spring:
         distance-type: COSINE_DISTANCE
         dimensions: 1024
 
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-workdone:9092}
-    consumer:
-      group-id: workdone-analyzer-group
-      auto-offset-reset: earliest
-
 management:
   endpoints:
     web:
@@ -99,8 +93,8 @@ workdone:
     semantic-threshold: 70.0
     must-have-keywords: [ "java", "spring boot", "sql" ]
   scheduling:
-    ingestion-cron: "0 0 */2 * * *"
-    digest-cron: "0 0 18 * * *"
+    ingestion-cron: "${WORKDONE_INGESTION_CRON:0 0 */2 * * *}"
+    digest-cron: "${WORKDONE_DIGEST_CRON:0 0 18 * * *}"
     zone-id: Europe/Warsaw
   discord:
     token: ${DISCORD_TOKEN:}

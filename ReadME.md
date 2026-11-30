@@ -3,6 +3,14 @@
 WorkDone to backendowy agent rekrutacyjny działający cyklicznie. Zbiera oferty pracy z wielu źródeł, filtruje je regułami i scoringiem semantycznym, a następnie wysyła powiadomienia na Discord.
 
 
+## Produkcja
+
+[Instrukcja wdrożenia WorkDone na QNAP](infra/DEPLOYMENT.md) obejmuje
+przygotowanie konfiguracji, zgodność PGDATA, kopię zapasową, przełączenie i
+wycofanie. Stack WorkDone nie publikuje portów na hoście. Udostępnienie
+callbacku wymaga istniejącego reverse proxy. Domyślna konfiguracja korzysta
+z lokalnego scoringu, bez aktywnego profilu eksperymentalnego AI.
+
 ## Uruchomienie i dostęp
 
 Wymagane są JDK 21 i PostgreSQL z pgvector. Podaj ustawienia bazy przez
@@ -53,8 +61,21 @@ bash ./gradlew --no-daemon test bootJar
 ```
 
 `test` używa H2 i atrap. Osobne zadanie `liveTest` może połączyć się z
-dostawcami ofert i nie jest uruchamiane w CI. PR uruchamia `test` oraz
-`bootJar`. Publikacja obrazu z `main` wymaga udanego zadania testowego.
+dostawcami ofert i nie jest uruchamiane w CI. Po testach i zbudowaniu JAR-a
+workflow buduje obraz i sprawdza produkcyjny Compose na odizolowanym
+PostgreSQL z pgvector. Publikacja z `main` używa tagu `sha-<pełny-commit>`.
+Wdrożenie jest ręczne.
+
+Aby powtórzyć test kontenerów, najpierw zbuduj JAR. Następnie z katalogu
+głównego uruchom:
+
+```sh
+docker build --platform linux/amd64 -t workdone-local:smoke ./backend
+sh infra/smoke-test.sh workdone-local:smoke
+```
+
+Skrypt używa lokalnego Dockera, osobnego projektu Compose, syntetycznych
+danych i sieci wewnętrznych.
 
 Do ręcznego smoke testu uruchom JAR na loopback z osobną bazą, syntetycznym
 katalogiem profilu i wyłączonymi integracjami. Ustaw `WORKDONE_BASE_URL` na
