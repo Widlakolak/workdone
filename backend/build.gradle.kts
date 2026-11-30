@@ -30,6 +30,7 @@ dependencies {
     // === AI & WEKTORY ===
     implementation("org.springframework.ai:spring-ai-starter-model-openai")
     implementation("org.springframework.ai:spring-ai-starter-model-google-genai")
+    implementation("org.apache.httpcomponents.client5:httpclient5")
     implementation("com.cohere:cohere-java:1.10.1")
     implementation("org.springframework.ai:spring-ai-starter-vector-store-pgvector")
     implementation("org.springframework.ai:spring-ai-tika-document-reader")

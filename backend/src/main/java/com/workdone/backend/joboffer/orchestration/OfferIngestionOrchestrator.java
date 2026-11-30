@@ -1,7 +1,7 @@
 package com.workdone.backend.joboffer.orchestration;
 
 import com.workdone.backend.joboffer.analysis.*;
-import com.workdone.backend.joboffer.analysis.OfferAnalysisFacade.AnalysisSource;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Status;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
@@ -50,7 +50,7 @@ public class OfferIngestionOrchestrator {
         IngestionMetrics metrics = new IngestionMetrics();
         try {
             log.info("🚀 [INGESTION] Startujemy nowy run...");
-            aiPolicy.resetBudget();
+            var budget = aiPolicy.startRun();
 
             float[] candidateVector = candidateProfileService.getCandidateVector();
             List<SearchContext> contexts = searchParametersProvider.getContexts();
@@ -101,25 +101,33 @@ public class OfferIngestionOrchestrator {
                     metrics.processedPreAI++;
                     candidates.add(result);
                 } else {
-                    metrics.failedMustHave++;
+                    switch (result.outcome()) {
+                        case FILTERED -> metrics.failedMustHave++;
+                        case WRITE_FAILED -> metrics.writeFailures++;
+                        case UNCHANGED -> metrics.alreadyExists++;
+                        case PROCESSED -> throw new IllegalStateException("Processed offer missing from candidates");
+                    }
                 }
             }
 
-            // KROK 3: Faza 2 - Sortowanie i Selekcja TOP-N do AI
             List<OfferProcessor.ProcessingResult> finalResults = candidates.stream()
                     .sorted(Comparator.comparing((OfferProcessor.ProcessingResult r) -> r.offer().matchingScore()).reversed())
-                    .map(res -> {
-                        var enriched = offerProcessor.enrichWithAi(res.offer(), candidateVector, res.vector());
-
-                        if (enriched.source() == AnalysisSource.AI) metrics.aiCalls++;
-                        else if (enriched.source() == AnalysisSource.CACHE) metrics.aiCacheHits++;
-                        else if (enriched.source() == AnalysisSource.SKIPPED) metrics.aiSkips++;
-
-                        if (enriched.band() == MatchingBand.INSTANT) metrics.instantFound++;
-
-                        return enriched;
+                    .map(res -> offerProcessor.complete(res.offer(), budget))
+                    .filter(result -> {
+                        if (result.outcome() == OfferProcessor.Outcome.WRITE_FAILED) metrics.writeFailures++;
+                        return result.processed();
                     })
                     .toList();
+
+            for (var result : finalResults) {
+                Status status = result.analysis().status();
+                if (status == Status.AI) metrics.aiSuccesses++;
+                if (status == Status.FAILED) metrics.aiFailures++;
+                if (status == Status.SKIPPED) metrics.aiSkips++;
+                if (status == Status.LOCAL_ONLY) metrics.localOnly++;
+                if (result.band() == MatchingBand.INSTANT) metrics.instantFound++;
+            }
+            metrics.aiAttempts = budget.attempts();
 
             // KROK 4: Fallback na najlepszą ofertę (jeśli nie było INSTANT)
             JobOfferRecord best = finalResults.stream()
@@ -140,20 +148,20 @@ public class OfferIngestionOrchestrator {
     public void sendDailyDigest() {
         log.info("📊 Przygotowuję Daily Digest...");
 
-        // 1. Pobieramy oferty "pobłogosławione" przez AI (Status: ANALYZED, Band: DIGEST)
-        List<JobOfferRecord> aiBlessed = store.findByStatus(OfferStatus.ANALYZED).stream()
+        // 1. Pobieramy oferty z pasma DIGEST (status ANALYZED)
+        List<JobOfferRecord> digestBand = store.findByStatus(OfferStatus.ANALYZED).stream()
                 .filter(offer -> classificationService.classify(offer.priorityScore()) == MatchingBand.DIGEST)
                 .toList();
 
         // 2. Pobieramy Top 10 "najlepszych z reszty" (Status: NEW, posortowane po semantyce)
         List<JobOfferRecord> bestOfRest = store.findByStatus(OfferStatus.NEW).stream()
-                .sorted(Comparator.comparing(JobOfferRecord::matchingScore).reversed())
+                .sorted(Comparator.comparing(JobOfferRecord::matchingScore, Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
                 .limit(10) // Limitujemy, żeby nie spamować
                 .toList();
 
-        // 3. Łączymy listy (AI Blessed mają priorytet na górze)
+        // 3. Łączymy listy (najpierw pasmo DIGEST)
         List<JobOfferRecord> allDigestOffers = new ArrayList<>();
-        allDigestOffers.addAll(aiBlessed);
+        allDigestOffers.addAll(digestBand);
         allDigestOffers.addAll(bestOfRest);
 
         if (!allDigestOffers.isEmpty()) {
@@ -161,8 +169,8 @@ public class OfferIngestionOrchestrator {
                 log.debug("Discord digest skipped or not delivered.");
                 return;
             }
-            log.info("📊 Wysłano digest: {} (AI: {}, Raw: {})",
-                    allDigestOffers.size(), aiBlessed.size(), bestOfRest.size());
+            log.info("📊 Wysłano digest: {} (Digest: {}, New: {})",
+                    allDigestOffers.size(), digestBand.size(), bestOfRest.size());
 
             markAsSent(allDigestOffers);
         } else {

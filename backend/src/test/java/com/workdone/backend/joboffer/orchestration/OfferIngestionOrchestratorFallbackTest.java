@@ -16,6 +16,9 @@ import com.workdone.backend.joboffer.storage.OfferStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.mock.env.MockEnvironment;
+import com.workdone.backend.ai.model.OfferAiProperties;
+import static com.workdone.backend.joboffer.orchestration.OfferProcessor.Outcome.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -55,7 +58,7 @@ class OfferIngestionOrchestratorFallbackTest {
         embeddingService = mock(OfferEmbeddingService.class);
         searchParametersProvider = mock(JobSearchParametersProvider.class);
         dynamicConfigService = mock(DynamicConfigService.class);
-        aiPolicy = mock(AiExecutionPolicy.class);
+        aiPolicy = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null), new MockEnvironment());
 
         orchestrator = new OfferIngestionOrchestrator(
                 List.of(provider),
@@ -92,10 +95,10 @@ class OfferIngestionOrchestratorFallbackTest {
 
         // Mockujemy nową logikę OfferProcessor
         when(offerProcessor.preProcess(eq(rawOffer), any(), any()))
-                .thenReturn(new OfferProcessor.ProcessingResult(preProcessedOffer, null, true, null, new float[]{0.1f}));
+                .thenReturn(new OfferProcessor.ProcessingResult(preProcessedOffer, null, PROCESSED, null));
 
-        when(offerProcessor.enrichWithAi(eq(preProcessedOffer), any(), any()))
-                .thenReturn(new OfferProcessor.ProcessingResult(finalOffer, MatchingBand.DIGEST, true, OfferAnalysisFacade.AnalysisSource.AI, new float[]{0.1f}));
+        when(offerProcessor.complete(eq(preProcessedOffer), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(finalOffer, MatchingBand.DIGEST, PROCESSED, OfferScoringResult.localOnly()));
         when(dynamicConfigService.isBestOfferFallbackEnabled()).thenReturn(true);
 
         orchestrator.runIngestion();
@@ -122,6 +125,29 @@ class OfferIngestionOrchestratorFallbackTest {
         orchestrator.runIngestion();
 
         Mockito.verify(provider).fetchOffers(context);
+    }
+
+    @Test
+    void failedStagingDoesNotTriggerAnalysisAndLaterOffersStillComplete() {
+        JobOfferRecord failed = createSampleOffer("1");
+        JobOfferRecord valid = createSampleOffer("2");
+        SearchContext context = SearchContext.builder().location("Poland").build();
+        when(searchParametersProvider.getContexts()).thenReturn(List.of(context));
+        when(provider.sourceName()).thenReturn("TEST_PROVIDER");
+        when(provider.fetchOffers(context)).thenReturn(List.of(failed, valid));
+        when(offerEnricher.cleanAndEnrich(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(embeddingService.embedOffers(any())).thenReturn(List.of());
+        when(offerProcessor.preProcess(eq(failed), any(), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(failed, null, WRITE_FAILED, null));
+        when(offerProcessor.preProcess(eq(valid), any(), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(valid, null, PROCESSED, null));
+        when(offerProcessor.complete(eq(valid), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(valid, MatchingBand.TRACKING, PROCESSED, OfferScoringResult.localOnly()));
+
+        orchestrator.runIngestion();
+
+        Mockito.verify(offerProcessor, Mockito.never()).complete(eq(failed), any());
+        Mockito.verify(offerProcessor).complete(eq(valid), any());
     }
 
     @Test

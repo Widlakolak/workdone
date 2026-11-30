@@ -16,12 +16,12 @@ public class OfferPriorityService {
     private final OfferMatchingService offerMatchingService;
 
     public double calculate(JobOfferRecord offer) {
-        if (offer.matchingScore() == null) {
-            log.warn("Matching score is null for offer: {}. Returning 0.0 priority.", offer.title());
+        if (offer.matchingScore() == null || !Double.isFinite(offer.matchingScore())) {
+            log.warn("Matching score is unavailable for offer: {}. Returning 0.0 priority.", offer.title());
             return 0.0;
         }
 
-        double base = offer.matchingScore();
+        double base = clamp(offer.matchingScore(), 0, 100);
         double boost = 0.0;
 
         // Szukamy ofert przyjaznych Juniorom - to priorytet

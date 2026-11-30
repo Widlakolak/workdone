@@ -1,189 +1,108 @@
 package com.workdone.backend.joboffer.analysis;
 
+import com.workdone.backend.ai.model.OfferAiClient;
+import com.workdone.backend.ai.model.OfferAiClient.Failure;
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
-import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.stereotype.Service;
-import org.springframework.context.annotation.Profile;
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.RunBudget;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Status;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.concurrent.locks.ReentrantLock;
 
-@Slf4j
-@Service
-@Profile("legacy-offer-ai & !test")
-@RequiredArgsConstructor
 public class OfferScoringService {
-    private static final Duration DEFAULT_RATE_LIMIT_COOLDOWN = Duration.ofSeconds(15);
-    private static final Pattern RETRY_SECONDS_PATTERN = Pattern.compile("try again in\\s+([0-9]+(?:\\.[0-9]+)?)s", Pattern.CASE_INSENSITIVE);
-    private static final Pattern RETRY_MILLIS_PATTERN = Pattern.compile("try again in\\s+([0-9]+(?:\\.[0-9]+)?)ms", Pattern.CASE_INSENSITIVE);
 
-    private static final String SYSTEM_PROMPT = """
-            You are an expert technical recruiter.
-            Evaluate the technical content of a job offer.
-            Return strict JSON with fields:
-            - score: number from 0 to 100
-            - mustHaveSatisfied: boolean
-            - reasoning: short explanation (max 300 chars)
-            """;
+    private static final Logger log = LoggerFactory.getLogger(OfferScoringService.class);
+    private static final Duration MAX_COOLDOWN = Duration.ofMinutes(15);
+    private static final Duration RETRY_COOLDOWN = Duration.ofSeconds(30);
+    private static final Duration TRANSIENT_COOLDOWN = Duration.ofSeconds(10);
 
-    @Qualifier("groqChatModel")
-    private final ChatModel groqModel;
-    @Qualifier("openAiChatModel")
-    private final ChatModel openAiModel;
-    @Qualifier("googleGenAiChatModel")
-    private final ChatModel geminiModel;
+    private final List<ProviderState> providers;
+    private final Clock clock;
 
-    private final DiscordNotifier discordNotifier; // Wstrzykujemy DiscordNotifier
-
-    private ChatClient groqClient;
-    private ChatClient openAiClient;
-    private ChatClient geminiClient;
-    private final ConcurrentMap<String, Instant> providerCooldownUntil = new ConcurrentHashMap<>();
-
-    @PostConstruct
-    public void init() {
-        // Przygotowuję klientów dla każdego modelu AI z tym samym instruktażem systemowym
-        this.groqClient = ChatClient.builder(groqModel).defaultSystem(SYSTEM_PROMPT).build();
-        this.openAiClient = ChatClient.builder(openAiModel).defaultSystem(SYSTEM_PROMPT).build();
-        this.geminiClient = ChatClient.builder(geminiModel).defaultSystem(SYSTEM_PROMPT).build();
+    public OfferScoringService(List<OfferAiClient> clients, Clock clock) {
+        this.providers = clients.stream().map(ProviderState::new).toList();
+        this.clock = clock;
     }
 
-    public OfferScoringResult score(JobOfferRecord offer) {
-        String userPrompt = buildUserPrompt(offer);
+    public OfferScoringResult score(JobOfferRecord offer, RunBudget budget) {
+        if (budget == null) return OfferScoringResult.skipped(Reason.NO_RUN);
 
-        List<ModelAttempt> attempts = List.of(
-                new ModelAttempt("Groq", groqClient),
-                new ModelAttempt("OpenAI", openAiClient),
-                new ModelAttempt("Gemini", geminiClient)
-        );
-
-        List<String> errors = new ArrayList<>();
-
-        for (ModelAttempt attempt : attempts) {
-            if (isProviderInCooldown(attempt.providerName())) {
-                errors.add(attempt.providerName() + ": in cooldown after previous 429");
-                continue;
+        OfferScoringResult outcome = OfferScoringResult.skipped(Reason.NO_ELIGIBLE_PROVIDER);
+        for (ProviderState provider : providers) {
+            if (Thread.currentThread().isInterrupted()) {
+                return OfferScoringResult.skipped(Reason.INTERRUPTED);
             }
+            if (!provider.lock.tryLock()) continue;
+
             try {
-                return callAi(attempt.client(), userPrompt, attempt.providerName());
-            } catch (Exception e) {
-                String providerMessage = e.getMessage();
-                errors.add(attempt.providerName() + ": " + e.getClass().getSimpleName());
-                if (isRateLimitError(providerMessage)) {
-                    Duration cooldown = extractRetryDelay(providerMessage);
-                    putProviderOnCooldown(attempt.providerName(), cooldown);
-                    log.warn("{} rate-limited. Cooling down for {} ms.", attempt.providerName(), cooldown.toMillis());
-                } else {
-                    log.warn("{} scoring failed ({}), trying next provider.", attempt.providerName(), e.getClass().getSimpleName());
+                if (provider.quarantined || clock.instant().isBefore(provider.cooldownUntil)) continue;
+                if (!budget.tryReserve()) {
+                    // Preserve the last actual failure if this call spent an attempt.
+                    if (outcome.status() == Status.FAILED) return outcome;
+                    return OfferScoringResult.skipped(Reason.BUDGET_EXHAUSTED);
                 }
+
+                OfferAiClient client = provider.client;
+                var result = client.analyze(offer);
+                Failure failure = result.failure();
+                if (failure == null) {
+                    return new OfferScoringResult(Status.AI, null, client.id(), client.model(), result.score());
+                }
+
+                Reason reason = Reason.valueOf(failure.name());
+                outcome = new OfferScoringResult(Status.FAILED, reason, client.id(), client.model(), null);
+                if (failure == Failure.INTERRUPTED) return outcome;
+                Instant now = clock.instant();
+                if (failure == Failure.PERMANENT) {
+                    provider.quarantined = true;
+                } else {
+                    Duration cooldown = failure == Failure.RATE_LIMITED
+                            ? retryAfter(result.retryAfter(), now) : TRANSIENT_COOLDOWN;
+                    provider.cooldownUntil = now.plus(cooldown);
+                }
+                log.warn("Offer AI provider {} model {} failed ({})", client.id(), client.model(), reason);
+            } finally {
+                provider.lock.unlock();
             }
         }
-
-        String summary = String.join(" | ", errors);
-        log.error("All AI scoring models failed: {}", summary);
-        discordNotifier.sendAiAlert("❌ CRITICAL: All AI scoring models failed! " + summary);
-        throw new IllegalStateException("All AI scoring models failed");
+        return outcome;
     }
 
-    private OfferScoringResult callAi(ChatClient client, String userPrompt, String modelName) {
-        log.info("Requesting score via {}...", modelName);
-        LlmScoringPayload response = client.prompt()
-                .user(userPrompt)
-                .call()
-                .entity(LlmScoringPayload.class);
-
-        if (response == null) throw new IllegalStateException(modelName + " returned empty payload");
-
-        return new OfferScoringResult(
-                clamp(response.score(), 0.0, 100.0),
-                response.mustHaveSatisfied(),
-                response.reasoning() != null ? response.reasoning().trim() : ""
-        );
-    }
-
-    private String buildUserPrompt(JobOfferRecord offer) {
-        return """
-                Offer: %s at %s (%s)
-                Tech stack: %s
-                Description: %s
-                """.formatted(
-                offer.title(), offer.companyName(), offer.location(),
-                Objects.toString(offer.techStack(), "[]"),
-                offer.rawDescription()
-        );
-    }
-
-    private double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private boolean isRateLimitError(String message) {
-        if (message == null) {
-            return false;
+    private static Duration retryAfter(String header, Instant now) {
+        if (header == null || header.length() > 128) return RETRY_COOLDOWN;
+        Duration requested;
+        try {
+            String value = header.strip();
+            if (value.matches("[0-9]{1,18}")) {
+                requested = Duration.ofSeconds(Long.parseLong(value));
+            } else {
+                Instant retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                requested = Duration.between(now, retryAt);
+            }
+        } catch (DateTimeParseException e) {
+            return RETRY_COOLDOWN;
         }
-        String normalized = message.toLowerCase();
-        return normalized.contains("429")
-                || normalized.contains("rate limit")
-                || normalized.contains("toomanyrequest")
-                || normalized.contains("insufficient_quota");
+        if (requested.isNegative() || requested.isZero()) return Duration.ofSeconds(1);
+        return requested.compareTo(MAX_COOLDOWN) > 0 ? MAX_COOLDOWN : requested;
     }
 
-    private Duration extractRetryDelay(String message) {
-        if (message == null || message.isBlank()) {
-            return DEFAULT_RATE_LIMIT_COOLDOWN;
+    private static final class ProviderState {
+        private final OfferAiClient client;
+        private final ReentrantLock lock = new ReentrantLock();
+        private boolean quarantined;
+        private Instant cooldownUntil = Instant.MIN;
+
+        private ProviderState(OfferAiClient client) {
+            this.client = client;
         }
-
-        Matcher matcher = RETRY_TIME_PATTERN.matcher(message);
-        if (matcher.find()) {
-            long hours = matcher.group(1) != null ? Long.parseLong(matcher.group(1)) : 0;
-            long minutes = matcher.group(2) != null ? Long.parseLong(matcher.group(2)) : 0;
-            double seconds = matcher.group(3) != null ? Double.parseDouble(matcher.group(3)) : 0;
-
-            // Przeliczamy wszystko na milisekundy
-            long totalMillis = (long) ((hours * 3600 + minutes * 60 + seconds) * 1000);
-
-            // Zwracamy wyliczony czas + 5 sekund marginesu bezpieczeństwa
-            return Duration.ofMillis(Math.max(1000L, totalMillis + 5000L));
-        }
-
-        return DEFAULT_RATE_LIMIT_COOLDOWN;
     }
-
-    private static final Pattern RETRY_TIME_PATTERN = Pattern.compile(
-            "try again in (?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?",
-            Pattern.CASE_INSENSITIVE
-    );
-
-    private void putProviderOnCooldown(String providerName, Duration cooldown) {
-        providerCooldownUntil.put(providerName, Instant.now().plus(cooldown));
-    }
-
-    private boolean isProviderInCooldown(String providerName) {
-        Instant blockedUntil = providerCooldownUntil.get(providerName);
-        if (blockedUntil == null) {
-            return false;
-        }
-        if (Instant.now().isAfter(blockedUntil)) {
-            providerCooldownUntil.remove(providerName);
-            return false;
-        }
-        return true;
-    }
-
-    private record ModelAttempt(String providerName, ChatClient client) {}
-
-    private record LlmScoringPayload(int score, boolean mustHaveSatisfied, String reasoning) {}
 }

@@ -1,0 +1,361 @@
+package com.workdone.backend.ai.model;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import com.workdone.backend.ai.storage.AiAnalysisCacheStore;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy;
+import com.workdone.backend.joboffer.analysis.OfferAnalysisFacade;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Status;
+import com.workdone.backend.joboffer.analysis.OfferScoringService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+@ExtendWith(OutputCaptureExtension.class)
+class OfferAiIntegrationTest {
+
+    private static final String PREFIX = "workdone.ai.offer-analysis.";
+    private static final String GROQ = "/groq/chat/completions";
+    private static final String OPENAI = "/openai/chat/completions";
+    private static final String GEMINI = "/gemini/models/synthetic-gemini:generateContent";
+    private static final String PRIVATE_SENTINEL = "synthetic-private-candidate-data";
+    private static final JobOfferRecord OFFER = JobOfferRecord.builder()
+            .title("Public fixture role").rawDescription("Public fixture description")
+            .companyName(PRIVATE_SENTINEL).location(PRIVATE_SENTINEL).techStack(List.of(PRIVATE_SENTINEL))
+            .sourceUrl("https://fixture.test/" + PRIVATE_SENTINEL).fingerprint(PRIVATE_SENTINEL).build();
+
+    private final Map<String, Response> responses = new ConcurrentHashMap<>();
+    private final List<Request> requests = new CopyOnWriteArrayList<>();
+    private final MutableClock clock = new MutableClock();
+    private final ObjectMapper json = new ObjectMapper();
+    private HttpServer server;
+    private String base;
+
+    @BeforeEach
+    void startStub() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", this::reply);
+        server.start();
+        base = "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    @AfterEach
+    void stopStub() {
+        server.stop(0);
+    }
+
+    @Test
+    void contextWiresThreeIndependentClientsAndFallsBackInConfiguredOrder(CapturedOutput output) throws Exception {
+        responses.put(GROQ, new Response(404, "{\"error\":{\"code\":\"model_not_found\","
+                + "\"message\":\"synthetic-response-secret\"}}", null));
+        responses.put(OPENAI, chat("{\"score\":88}"));
+        responses.put(GEMINI, gemini("{\"score\":72.5,\"explanation\":\"Synthetic evidence\"}"));
+
+        experiment("3").withPropertyValues(PREFIX + "order=openai,groq,gemini")
+                .withPropertyValues(provider("groq"))
+                .withPropertyValues(provider("openai")).withPropertyValues(provider("gemini")).run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBeansOfType(OfferAiClient.class).values())
+                            .extracting(OfferAiClient::model)
+                            .containsExactlyInAnyOrder("synthetic-groq", "synthetic-openai", "synthetic-gemini");
+                    var scorer = context.getBean(OfferScoringService.class);
+                    var policy = context.getBean(AiExecutionPolicy.class);
+                    var budget = policy.startRun();
+
+                    var result = scorer.score(OFFER, budget);
+                    assertThat(result.status()).isEqualTo(Status.AI);
+                    assertThat(result.provider()).isEqualTo(OfferAiClient.Id.GEMINI);
+                    assertThat(result.model()).isEqualTo("synthetic-gemini");
+                    assertThat(result.score()).isEqualTo(72.5);
+                    assertThat(budget.attempts()).isEqualTo(3);
+                    assertThat(scorer.score(OFFER, budget).reason()).isEqualTo(Reason.BUDGET_EXHAUSTED);
+
+                    var newBudget = policy.startRun();
+                    assertThat(scorer.score(OFFER, newBudget).provider()).isEqualTo(OfferAiClient.Id.GEMINI);
+                    assertThat(newBudget.attempts()).isOne();
+                    assertThat(requests).extracting(Request::path).containsExactly(OPENAI, GROQ, GEMINI, GEMINI);
+                    assertThat(requests.get(0).body()).contains("synthetic-openai");
+                    assertThat(requests.get(1).body()).contains("synthetic-groq");
+                    assertThat(requests.get(0).bearer()).isEqualTo("Bearer synthetic-key-openai");
+                    assertThat(requests.get(1).bearer()).isEqualTo("Bearer synthetic-key-groq");
+                    assertThat(requests.get(2).geminiKey()).isEqualTo("synthetic-key-gemini");
+                    assertThat(requests).allSatisfy(request -> assertThat(request.body())
+                            .contains("Public fixture role", "Public fixture description")
+                            .doesNotContain(PRIVATE_SENTINEL, "synthetic-key-", "\"tools\""));
+                });
+        assertThat(output.getAll()).contains("GROQ model synthetic-groq failed (PERMANENT)")
+                .doesNotContain("synthetic-response-secret", "synthetic-key-", PRIVATE_SENTINEL);
+    }
+
+    @Test
+    void firstValidResultStopsFallbackAndZeroOrMissingBudgetMakesNoRequest() throws Exception {
+        responses.put(GROQ, chat("{\"score\":100,\"explanation\":\"Clear listing\"}"));
+        experiment("3").withPropertyValues(provider("groq")).withPropertyValues(provider("openai")).run(context -> {
+            var scorer = context.getBean(OfferScoringService.class);
+            assertThat(scorer.score(OFFER, null).reason()).isEqualTo(Reason.NO_RUN);
+            assertThat(requests).isEmpty();
+            var budget = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(scorer.score(OFFER, budget).score()).isEqualTo(100);
+            assertThat(budget.attempts()).isOne();
+        });
+        experiment("0").withPropertyValues(provider("groq")).run(context -> {
+            var budget = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, budget).reason())
+                    .isEqualTo(Reason.BUDGET_EXHAUSTED);
+            assertThat(budget.attempts()).isZero();
+        });
+        assertThat(requests).extracting(Request::path).containsExactly(GROQ);
+    }
+
+    @Test
+    void invalidOptionalSettingsAndLegacyProfileAreSafe() {
+        var cache = mock(AiAnalysisCacheStore.class);
+        runner().withPropertyValues("spring.profiles.active=legacy-offer-ai", PREFIX + "max-attempts=3")
+                .withBean(AiAnalysisCacheStore.class, () -> cache)
+                .withPropertyValues(provider("groq")).run(context -> {
+                    assertThat(context).hasNotFailed().doesNotHaveBean(OfferScoringService.class);
+                    var budget = context.getBean(AiExecutionPolicy.class).startRun();
+                    assertThat(budget.tryReserve()).isFalse();
+                    assertThat(context.getBean(OfferAnalysisFacade.class).analyzeOffer(OFFER, budget).status())
+                            .isEqualTo(Status.LOCAL_ONLY);
+                    verifyNoInteractions(cache);
+                });
+        experiment("3").withPropertyValues(provider("groq")).withPropertyValues(provider("openai"))
+                .withPropertyValues(PREFIX + "groq.api-key=", PREFIX + "openai.model=",
+                        PREFIX + "gemini.enabled=true", PREFIX + "gemini.no-cost-confirmed=false").run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBeansOfType(OfferAiClient.class)).isEmpty();
+                    var budget = context.getBean(AiExecutionPolicy.class).startRun();
+                    var result = context.getBean(OfferScoringService.class).score(OFFER, budget);
+                    assertThat(result.reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+                    assertThat(budget.attempts()).isZero();
+                });
+        assertThat(requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404})
+    void permanentErrorsQuarantineUntilRestart(int status) {
+        responses.put(GROQ, new Response(status, "synthetic error body", null));
+        experiment("3").withPropertyValues(provider("groq")).run(context -> {
+            var scorer = context.getBean(OfferScoringService.class);
+            var policy = context.getBean(AiExecutionPolicy.class);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.PERMANENT);
+            clock.now = clock.now.plusSeconds(3600);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+        });
+        assertThat(requests).hasSize(1);
+    }
+
+    @Test
+    void retryAfterHonoredWithoutSleepingAndTransientErrorsDoNotRetry() throws Exception {
+        responses.put(GROQ, new Response(429, "limited", "45"));
+        experiment("3").withPropertyValues(provider("groq")).run(context -> {
+            var scorer = context.getBean(OfferScoringService.class);
+            var policy = context.getBean(AiExecutionPolicy.class);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.RATE_LIMITED);
+            clock.now = clock.now.plusSeconds(44);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+            assertThat(requests).hasSize(1);
+            clock.now = clock.now.plusSeconds(1);
+            responses.put(GROQ, new Response(503, "not available", null));
+            var budget = policy.startRun();
+            assertThat(scorer.score(OFFER, budget).reason()).isEqualTo(Reason.TRANSIENT);
+            assertThat(budget.attempts()).isOne();
+            assertThat(requests).hasSize(2);
+            clock.now = clock.now.plusSeconds(10);
+            responses.put(GROQ, chat("{\"score\":0,\"explanation\":\"No useful details\"}"));
+            assertThat(scorer.score(OFFER, policy.startRun()).score()).isEqualTo(0);
+        });
+    }
+
+    @Test
+    void retriesUseBoundedHttpDateAndExplicitModelErrorQuarantines() {
+        responses.put(GROQ, new Response(429, "", "Thu, 1 Jan 2026 01:00:00 GMT"));
+        experiment("3").withPropertyValues(provider("groq")).run(context -> {
+            var scorer = context.getBean(OfferScoringService.class);
+            var policy = context.getBean(AiExecutionPolicy.class);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.RATE_LIMITED);
+            clock.now = clock.now.plusSeconds(899);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+            clock.now = clock.now.plusSeconds(1);
+            responses.put(GROQ, new Response(200, "{\"error\":{\"code\":\"model_not_found\"}}", null));
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.PERMANENT);
+            clock.now = clock.now.plusSeconds(3600);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+        });
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void oversizedResponseRejectedAndInputIsBounded() {
+        responses.put(GROQ, new Response(200, "x".repeat(65_537), null));
+        experiment("2").withPropertyValues(provider("groq")).run(context -> {
+            var scorer = context.getBean(OfferScoringService.class);
+            var budget = context.getBean(AiExecutionPolicy.class).startRun();
+            var largeOffer = OFFER.toBuilder().title("t".repeat(400) + "trailing-title")
+                    .rawDescription("d".repeat(7000) + "trailing-description").build();
+            assertThat(scorer.score(largeOffer, budget).reason()).isEqualTo(Reason.INVALID_PAYLOAD);
+            assertThat(budget.attempts()).isOne();
+            assertThat(requests.getFirst().body()).hasSizeLessThan(5000)
+                    .doesNotContain("trailing-title", "trailing-description");
+        });
+    }
+
+    @Test
+    void closedConnectionAndRedirectConsumeOnlyOneAttempt() {
+        responses.put(GROQ, new Response(0, "", null));
+        experiment("1").withPropertyValues(provider("groq")).withPropertyValues(provider("openai")).run(context -> {
+            var scorer = context.getBean(OfferScoringService.class);
+            var policy = context.getBean(AiExecutionPolicy.class);
+            var budget = policy.startRun();
+            assertThat(scorer.score(OFFER, budget).reason()).isEqualTo(Reason.TRANSIENT);
+            assertThat(budget.attempts()).isOne();
+            assertThat(requests).extracting(Request::path).containsExactly(GROQ);
+            clock.now = clock.now.plusSeconds(10);
+            responses.put(GROQ, new Response(307, "", null));
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.TRANSIENT);
+            assertThat(requests).extracting(Request::path).containsExactly(GROQ, GROQ);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "", "{}", "{\"score\":101,\"explanation\":\"too high\"}", "{\"score\":-1,\"explanation\":\"low\"}",
+            "{\"score\":1e1000,\"explanation\":\"not finite\"}", "{\"score\":\"80\",\"explanation\":\"wrong type\"}",
+            "{\"score\":80,\"explanation\":\"\"}", "{\"score\":50,\"score\":90,\"explanation\":\"duplicate\"}",
+            "{\"score\":80,\"explanation\":\"valid-looking\"} true"
+    })
+    void invalidPayloadsCannotBecomeScores(String payload) throws Exception {
+        responses.put(GROQ, chat(payload));
+        experiment("3").withPropertyValues(provider("groq")).run(context -> {
+            var budget = context.getBean(AiExecutionPolicy.class).startRun();
+            var result = context.getBean(OfferScoringService.class).score(OFFER, budget);
+            assertThat(result.reason()).isEqualTo(Reason.INVALID_PAYLOAD);
+            assertThat(result.score()).isNull();
+            assertThat(budget.attempts()).isOne();
+        });
+    }
+
+    @Test
+    void interruptedCallerCancelsInFlightTransportAndNeverFallsBack() {
+        var received = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        server.createContext("/groq", exchange -> {
+            received.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        experiment("3").withPropertyValues(provider("groq")).withPropertyValues(provider("openai"))
+                .run(context -> {
+                    var budget = context.getBean(AiExecutionPolicy.class).startRun();
+                    var scorer = context.getBean(OfferScoringService.class);
+                    var preserved = new AtomicBoolean();
+                    var result = new java.util.concurrent.FutureTask<>(() -> {
+                        var analysis = scorer.score(OFFER, budget);
+                        preserved.set(Thread.currentThread().isInterrupted());
+                        return analysis;
+                    });
+                    var thread = Thread.ofVirtual().start(result);
+                    try {
+                        assertThat(received.await(4, TimeUnit.SECONDS)).isTrue();
+                        thread.interrupt();
+                        assertThat(result.get(2, TimeUnit.SECONDS).reason()).isEqualTo(Reason.INTERRUPTED);
+                        assertThat(preserved).isTrue();
+                        assertThat(budget.attempts()).isOne();
+                        assertThat(requests).isEmpty();
+                    } finally {
+                        release.countDown();
+                    }
+                });
+    }
+
+    private ApplicationContextRunner runner() {
+        return new ApplicationContextRunner().withUserConfiguration(AiConfig.class, OfferAiConfiguration.class,
+                BindProperties.class, AiExecutionPolicy.class, OfferAnalysisFacade.class).withBean(Clock.class, () -> clock);
+    }
+
+    private ApplicationContextRunner experiment(String budget) {
+        return runner().withPropertyValues("spring.profiles.active=offer-ai-experiment", PREFIX + "max-attempts=" + budget);
+    }
+
+    private String[] provider(String name) {
+        String key = PREFIX + name + ".";
+        return new String[]{key + "enabled=true", key + "no-cost-confirmed=true",
+                key + "api-key=synthetic-key-" + name, key + "model=synthetic-" + name,
+                key + "base-url=" + base + "/" + name};
+    }
+
+    private Response chat(String content) throws IOException {
+        return new Response(200, json.writeValueAsString(Map.of("choices",
+                List.of(Map.of("message", Map.of("content", content))))), null);
+    }
+
+    private Response gemini(String content) throws IOException {
+        return new Response(200, json.writeValueAsString(Map.of("candidates",
+                List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", content))))))), null);
+    }
+
+    private void reply(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            String path = exchange.getRequestURI().getPath();
+            requests.add(new Request(path, new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8),
+                    exchange.getRequestHeaders().getFirst("Authorization"),
+                    exchange.getRequestHeaders().getFirst("x-goog-api-key")));
+            Response result = responses.getOrDefault(path, new Response(500, "unexpected call", null));
+            if (result.status() == 0) return;
+            if (result.retryAfter() != null) exchange.getResponseHeaders().set("Retry-After", result.retryAfter());
+            if (result.status() == 307) exchange.getResponseHeaders().set("Location", base + OPENAI);
+            byte[] body = result.body().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(result.status(), body.length == 0 ? -1 : body.length);
+            exchange.getResponseBody().write(body);
+        }
+    }
+
+    @EnableConfigurationProperties(OfferAiProperties.class)
+    static class BindProperties {}
+
+    private record Request(String path, String body, String bearer, String geminiKey) {}
+    private record Response(int status, String body, String retryAfter) {}
+
+    private static final class MutableClock extends Clock {
+        private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        @Override public Instant instant() { return now; }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return Clock.fixed(now, zone); }
+    }
+}

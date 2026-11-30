@@ -19,12 +19,22 @@ class OfferClassificationServiceTest {
     @BeforeEach
     void setUp() {
         dynamicConfig = Mockito.mock(DynamicConfigService.class);
-        // Konfigurujemy mocka, aby zwracał domyślne progi
-        when(dynamicConfig.getInstantThreshold()).thenReturn(90.0);
-        when(dynamicConfig.getDigestThreshold()).thenReturn(60.0);
-        when(dynamicConfig.getArchiveThreshold()).thenReturn(30.0);
-        
+        when(dynamicConfig.getThresholds()).thenReturn(new ScoreThresholds(70, 90, 60, 40));
+
         service = new OfferClassificationService(dynamicConfig);
+    }
+
+    @Test
+    void boundariesAreInclusiveAndUnscoredValuesAreArchived() {
+        assertThat(service.classify(100.0)).isEqualTo(MatchingBand.INSTANT);
+        assertThat(service.classify(90.0)).isEqualTo(MatchingBand.INSTANT);
+        assertThat(service.classify(89.99)).isEqualTo(MatchingBand.DIGEST);
+        assertThat(service.classify(60.0)).isEqualTo(MatchingBand.DIGEST);
+        assertThat(service.classify(40.0)).isEqualTo(MatchingBand.TRACKING);
+        assertThat(service.classify(39.99)).isEqualTo(MatchingBand.ARCHIVED);
+        assertThat(service.classify(0.0)).isEqualTo(MatchingBand.ARCHIVED);
+        assertThat(service.classify(null)).isEqualTo(MatchingBand.ARCHIVED);
+        assertThat(service.classify(Double.NaN)).isEqualTo(MatchingBand.ARCHIVED);
     }
 
     @Test

@@ -13,7 +13,8 @@ import java.util.Optional;
 public interface OfferStore {
     boolean existsBySourceOrFingerprint(JobOfferRecord offer);
 
-    void upsert(JobOfferRecord offer);
+    // False means the existing row did not meet the update predicate.
+    boolean upsert(JobOfferRecord offer);
 
     List<JobOfferRecord> findForDigest(LocalDate date);
 

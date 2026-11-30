@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -40,7 +41,7 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     @Override
-    public void upsert(JobOfferRecord offer) {
+    public boolean upsert(JobOfferRecord offer) {
         String metadataJson = "{}";
         try {
             metadataJson = objectMapper.writeValueAsString(Map.of(
@@ -70,18 +71,23 @@ public class JdbcOfferStore implements OfferStore {
                 published_at = EXCLUDED.published_at,
                 metadata = EXCLUDED.metadata,
                 updated_at = NOW()
-            WHERE job_offers.priority_score < EXCLUDED.priority_score OR job_offers.status != EXCLUDED.status
+            WHERE job_offers.status IN ('NEW', 'ANALYZED', 'ARCHIVED')
+              AND (EXCLUDED.status <> 'NEW' OR job_offers.status = 'NEW')
+              AND (job_offers.status <> EXCLUDED.status
+                OR (EXCLUDED.priority_score IS NOT NULL AND
+                    (job_offers.priority_score IS NULL OR job_offers.priority_score < EXCLUDED.priority_score))
+                OR (EXCLUDED.status = 'NEW' AND job_offers.matching_score IS DISTINCT FROM EXCLUDED.matching_score))
             """;
 
-        jdbcTemplate.update(connection -> {
+        return jdbcTemplate.update(connection -> {
             var ps = connection.prepareStatement(sql);
             ps.setObject(1, offer.id() != null ? UUID.fromString(offer.id()) : UUID.randomUUID());
             ps.setString(2, offer.fingerprint());
             ps.setString(3, offer.title());
             ps.setString(4, offer.companyName());
             ps.setString(5, offer.location());
-            ps.setDouble(6, offer.matchingScore());
-            ps.setDouble(7, offer.priorityScore());
+            ps.setObject(6, offer.matchingScore(), Types.DOUBLE);
+            ps.setObject(7, offer.priorityScore(), Types.DOUBLE);
             ps.setString(8, offer.status().name());
             ps.setString(9, offer.sourceUrl());
             ps.setString(10, offer.rawDescription());
@@ -89,7 +95,7 @@ public class JdbcOfferStore implements OfferStore {
             ps.setTimestamp(12, Timestamp.valueOf(offer.publishedAt() != null ? offer.publishedAt() : LocalDateTime.now()));
             ps.setObject(13, toJsonbObject(finalMetadataJson));
             return ps;
-        });
+        }) > 0;
     }
 
     @Override
@@ -103,6 +109,7 @@ public class JdbcOfferStore implements OfferStore {
     @Override
     public boolean updateStatusBySourceUrl(String sourceUrl, OfferStatus newStatus) {
         String sql = "UPDATE job_offers SET status = ?, updated_at = NOW() WHERE source_url = ?";
+        if (newStatus == OfferStatus.SENT) sql += " AND status IN ('NEW', 'ANALYZED')";
         int updatedRows = jdbcTemplate.update(sql, newStatus.name(), sourceUrl);
         return updatedRows > 0;
     }
@@ -120,19 +127,20 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     private JobOfferRecord mapRowToJobOfferRecord(ResultSet rs, int rowNum) throws SQLException {
+        Timestamp publishedAt = rs.getTimestamp("published_at");
         return JobOfferRecord.builder()
                 .id(rs.getString("id"))
                 .fingerprint(rs.getString("fingerprint"))
                 .title(rs.getString("title"))
                 .companyName(rs.getString("company"))
                 .location(rs.getString("location"))
-                .matchingScore(rs.getDouble("matching_score"))
-                .priorityScore(rs.getDouble("priority_score"))
+                .matchingScore(rs.getObject("matching_score", Double.class))
+                .priorityScore(rs.getObject("priority_score", Double.class))
                 .status(OfferStatus.valueOf(rs.getString("status")))
                 .sourceUrl(rs.getString("source_url"))
                 .rawDescription(rs.getString("raw_description"))
                 .techStack(fromJsonb(rs.getString("tech_stack")))
-                .publishedAt(rs.getTimestamp("published_at").toLocalDateTime())
+                .publishedAt(publishedAt == null ? null : publishedAt.toLocalDateTime())
                 .sourcePlatform(extractSourcePlatformFromMetadata(rs.getString("metadata")))
                 .build();
     }
@@ -160,6 +168,7 @@ public class JdbcOfferStore implements OfferStore {
 
     // Helper do konwersji JSONB string na List<String>
     private List<String> fromJsonb(String jsonb) {
+        if (jsonb == null) return List.of();
         try {
             return objectMapper.readValue(jsonb, objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
         } catch (JsonProcessingException e) {

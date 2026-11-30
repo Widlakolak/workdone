@@ -4,12 +4,14 @@ import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.LocationPolicy;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
+import lombok.AccessLevel;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -20,10 +22,8 @@ public class DynamicConfigService {
 
     private final WorkDoneProperties properties;
 
-    private double semanticThreshold;
-    private double instantThreshold;
-    private double digestThreshold;
-    private double archiveThreshold;
+    @Setter(AccessLevel.NONE)
+    private volatile ScoreThresholds thresholds;
     private List<String> mustHaveKeywords;
     private List<LocationPolicy> locationPolicies = new ArrayList<>();
     private boolean allowRemoteSearch;
@@ -36,11 +36,12 @@ public class DynamicConfigService {
 
     @PostConstruct
     public void init() {
-        this.semanticThreshold = properties.matching() != null ? properties.matching().semanticThreshold() : 0.7;
-        this.instantThreshold = properties.matching() != null ? properties.matching().instantThreshold() : 0.8;
-        this.digestThreshold = properties.matching() != null ? properties.matching().digestThreshold() : 0.6;
-        this.archiveThreshold = properties.matching() != null ? properties.matching().archiveThreshold() : 0.4;
-        this.mustHaveKeywords = new ArrayList<>(properties.matching() != null ? properties.matching().mustHaveKeywords() : List.of());
+        var matching = properties.matching();
+        this.thresholds = matching == null ? ScoreThresholds.DEFAULTS : new ScoreThresholds(
+                matching.semanticThreshold(), matching.instantThreshold(), matching.digestThreshold(),
+                matching.archiveThreshold());
+        this.mustHaveKeywords = matching != null && matching.mustHaveKeywords() != null
+                ? List.copyOf(matching.mustHaveKeywords()) : List.of();
         this.preferredSeniority = "junior";
         this.allowRemoteSearch = properties.search() == null || properties.search().allowRemote();
         this.bestOfferFallbackEnabled = true;
@@ -50,16 +51,18 @@ public class DynamicConfigService {
         this.locationPolicies.add(new LocationPolicy(defaultLoc, true, true, true, 5));
 
         log.info("⚙️ Konfiguracja dynamiczna zainicjalizowana: Semantic={}%, Policies={}, Remote={}, Seniority={}", 
-                semanticThreshold, locationPolicies.size(), allowRemoteSearch, preferredSeniority);
+                thresholds.semantic(), locationPolicies.size(), allowRemoteSearch, preferredSeniority);
     }
 
-    public String updateConfig(String param, String value) {
+    public record UpdateResult(boolean accepted, String message) {}
+
+    public synchronized UpdateResult updateConfig(String param, String value) {
+        String key = param.toLowerCase(Locale.ROOT);
+        if (List.of("semantic", "instant", "digest", "archive").contains(key)) {
+            return updateThreshold(key, value);
+        }
         try {
-            switch (param.toLowerCase()) {
-                case "semantic": this.semanticThreshold = Double.parseDouble(value); break;
-                case "instant": this.instantThreshold = Double.parseDouble(value); break;
-                case "digest": this.digestThreshold = Double.parseDouble(value); break;
-                case "archive": this.archiveThreshold = Double.parseDouble(value); break;
+            switch (key) {
                 case "musthave":
                     this.mustHaveKeywords = List.of(value.split(",")).stream()
                             .map(String::trim)
@@ -71,13 +74,30 @@ public class DynamicConfigService {
                 case "best_offer_fallback": this.bestOfferFallbackEnabled = Boolean.parseBoolean(value); break;
                 case "seniority": this.preferredSeniority = value; break;
                 case "clear_locations": this.locationPolicies.clear(); break;
-                default: return "❌ Nieznany parametr.";
+                default: return new UpdateResult(false, "❌ Nieznany parametr.");
             }
             log.info("🔄 Parametr {} zaktualizowany dynamicznie.", param);
-            return "✅ Parametr " + param + " zaktualizowany.";
+            return new UpdateResult(true, "✅ Parametr " + key + " zaktualizowany.");
         } catch (Exception e) {
             log.warn("Invalid runtime configuration update ({})", e.getClass().getSimpleName());
-            return "❌ Nieprawidłowa wartość konfiguracji.";
+            return new UpdateResult(false, "❌ Nieprawidłowa wartość konfiguracji.");
+        }
+    }
+
+    private UpdateResult updateThreshold(String key, String value) {
+        ScoreThresholds current = thresholds;
+        try {
+            double score = Double.parseDouble(value);
+            thresholds = switch (key) {
+                case "semantic" -> new ScoreThresholds(score, current.instant(), current.digest(), current.archive());
+                case "instant" -> new ScoreThresholds(current.semantic(), score, current.digest(), current.archive());
+                case "digest" -> new ScoreThresholds(current.semantic(), current.instant(), score, current.archive());
+                case "archive" -> new ScoreThresholds(current.semantic(), current.instant(), current.digest(), score);
+                default -> throw new IllegalArgumentException();
+            };
+            return new UpdateResult(true, "✅ Próg " + key + " zaktualizowany.");
+        } catch (IllegalArgumentException e) {
+            return new UpdateResult(false, ScoreThresholds.VALIDATION_MESSAGE);
         }
     }
 
@@ -98,13 +118,15 @@ public class DynamicConfigService {
     }
 
     public String getCurrentStatus() {
+        ScoreThresholds current = thresholds;
         String policies = locationPolicies.stream()
                 .map(p -> "- %s (R:%s, H:%s, O:%s, MaxDays:%s)".formatted(p.city(), p.allowRemote(), p.allowHybrid(), p.allowOnsite(), p.maxDaysInOffice()))
                 .collect(Collectors.joining("\n"));
 
         return """
                 ⚙️ **Aktualna Konfiguracja:**
-                - Semantic Threshold: %s%%
+                - Dopasowanie lokalne: %s pkt
+                - Instant / Digest / Tracking: %s / %s / %s pkt
                 - Must-Have Keywords: %s
                 - Allow Remote Search: %s
                 - Best Offer Fallback: %s
@@ -112,7 +134,7 @@ public class DynamicConfigService {
                 - Location Policies:
                 %s
                 """.formatted(
-                semanticThreshold,
+                current.semantic(), current.instant(), current.digest(), current.archive(),
                 mustHaveKeywords,
                 allowRemoteSearch,
                 bestOfferFallbackEnabled,
