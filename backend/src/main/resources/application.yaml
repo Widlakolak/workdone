@@ -8,7 +8,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:workdonesql}
     username: ${DB_USERNAME:devuser}
-    password: ${DB_PASSWORD:devpassword}
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
 
   flyway:
@@ -27,21 +27,14 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
   ai:
-    openai:
-      api-key: ${SPRING_AI_OPENAI_API_KEY:${OPENAI_API_KEY:}}
-      chat: { options: { model: gpt-4o-mini } }
-      embedding: { options: { model: text-embedding-3-small } }
-    google:
-      genai:
-        api-key: ${SPRING_AI_GOOGLE_GENAI_API_KEY:${GEMINI_API_KEY:}}
-        chat: { options: { model: gemini-2.5-flash-lite } }
-    groq:
-      api-key: ${SPRING_AI_GROQ_API_KEY:${GROQ_API_KEY:}}
-      base-url: https://api.groq.com/openai
-      model: llama-3.3-70b-versatile
-    cohere:
-      api-key: ${SPRING_AI_COHERE_API_KEY:${COHERE_API_KEY:}}
-
+    model:
+      chat: none
+      embedding: none
+      image: none
+      audio:
+        speech: none
+        transcription: none
+      moderation: none
     vectorstore:
       pgvector:
         initialize-schema: true
@@ -55,14 +48,28 @@ spring:
       group-id: workdone-analyzer-group
       auto-offset-reset: earliest
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: false
+
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+
 workdone:
-  ai:
-    embedding:
-      provider-order: [ "cohere", "openai", "local" ]
-      cohere:
-        model: embed-multilingual-v3.0
+  security:
+    owner-token: ${WORKDONE_OWNER_TOKEN:}
   profile:
-    input-directory: /data/workdone/profile-input
+    input-directory: ${WORKDONE_PROFILE_DIRECTORY:/data/workdone/profile-input}
   matching:
     ai-threshold-min: 50.0
     ai-threshold-max: 85.0
@@ -78,28 +85,31 @@ workdone:
   discord:
     token: ${DISCORD_TOKEN:}
     channel-id: ${DISCORD_CHANNEL_ID:}
-    public-key: ${DISCORD_PUBLIC_KEY}
+    public-key: ${DISCORD_PUBLIC_KEY:}
+    owner-id: ${DISCORD_OWNER_ID:}
+    guild-id: ${DISCORD_GUILD_ID:}
+    interaction-channel-id: ${DISCORD_INTERACTION_CHANNEL_ID:}
     instant:
-      enabled: ${DISCORD_INSTANT_ENABLED:true}
+      enabled: ${DISCORD_INSTANT_ENABLED:false}
       url: ${DISCORD_INSTANT_URL:}
     digest:
-      enabled: ${DISCORD_DIGEST_ENABLED:true}
+      enabled: ${DISCORD_DIGEST_ENABLED:false}
       url: ${DISCORD_DIGEST_URL:}
   providers:
     rss:
-      enabled: true
+      enabled: ${WORKDONE_RSS_ENABLED:false}
       sources:
         - name: "RemoteOK"
           url: "https://remoteok.com/remote-java-jobs.rss" 
         - name: "WeWorkRemotely"
           url: "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss"
     remotive:
-      enabled: true
+      enabled: ${WORKDONE_REMOTIVE_ENABLED:false}
       base-url: "https://remotive.com/api"
     jooble:
-      enabled: true
+      enabled: ${WORKDONE_JOOBLE_ENABLED:false}
       priority: HIGH
-      api-key: ${JOOBLE_API_KEY}
+      api-key: ${JOOBLE_API_KEY:}
       url: https://jooble.org/api
       filters:
         keywords: "java, spring boot, sql"
@@ -107,7 +117,7 @@ workdone:
 #        radius: "50"
         allow-remote: true
     jobicy:
-      enabled: true
+      enabled: ${WORKDONE_JOBICY_ENABLED:false}
       priority: MEDIUM
       base-url: "https://jobicy.com/api/v2/remote-jobs"
       filters:

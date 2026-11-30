@@ -4,11 +4,11 @@ import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.profile.parser.CvSemanticParser;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.profile.service.CvAggregationService;
 import com.workdone.backend.joboffer.storage.OfferVectorStore;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,8 +19,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "workdone.providers.remotive.enabled=true")
 @ActiveProfiles("test")
+@Tag("live")
 class RemotiveJobProviderTest {
 
     @Autowired
@@ -33,7 +34,6 @@ class RemotiveJobProviderTest {
     @MockitoBean private OfferDeduplicationService offerDeduplicationService;
     @MockitoBean private OfferScoringService offerScoringService;
     @MockitoBean private CvAggregationService cvAggregationService;
-    @MockitoBean private CvSemanticParser cvSemanticParser;
     @MockitoBean private OfferVectorStore offerVectorStore;
     @MockitoBean private CandidateProfileService candidateProfileService;
     @MockitoBean private OfferEmbeddingService offerEmbeddingService;

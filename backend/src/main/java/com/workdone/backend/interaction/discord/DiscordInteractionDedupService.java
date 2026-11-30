@@ -2,32 +2,38 @@ package com.workdone.backend.interaction.discord;
 
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Service
 public class DiscordInteractionDedupService {
 
-    private static final Duration TTL = Duration.ofMinutes(20);
-    private final ConcurrentHashMap<String, Instant> processedInteractions = new ConcurrentHashMap<>();
+    private static final Duration TTL = Duration.ofMinutes(6);
+    private static final int CAPACITY = 4096;
 
-    public boolean markIfNew(String interactionId) {
-        if (interactionId == null || interactionId.isBlank()) {
-            return true;
-        }
+    private final Clock clock;
+    private final Map<String, Instant> processed = new LinkedHashMap<>();
 
-        cleanup();
-        Instant now = Instant.now();
-        Instant previous = processedInteractions.putIfAbsent(interactionId, now);
-        if (previous == null) {
-            return true;
-        }
-        return previous.isBefore(now.minus(TTL)) && processedInteractions.replace(interactionId, previous, now);
+    public DiscordInteractionDedupService(Clock clock) {
+        this.clock = clock;
     }
 
-    private void cleanup() {
-        Instant threshold = Instant.now().minus(TTL);
-        processedInteractions.entrySet().removeIf(entry -> entry.getValue().isBefore(threshold));
+    public synchronized boolean markIfNew(String interactionId) {
+        if (interactionId == null || interactionId.isBlank()) {
+            return false;
+        }
+        Instant now = clock.instant();
+        var entries = processed.values().iterator();
+        while (entries.hasNext() && !entries.next().isAfter(now)) {
+            entries.remove();
+        }
+        if (processed.size() >= CAPACITY || processed.containsKey(interactionId)) {
+            return false;
+        }
+        processed.put(interactionId, now.plus(TTL));
+        return true;
     }
 }

@@ -23,7 +23,7 @@ public class OfferEmbeddingService {
     private final EmbeddingCacheStore cache;
 
     public OfferEmbeddingService(
-            @Qualifier("fallbackEmbeddingModel") EmbeddingModel embeddingModel,
+            @Qualifier("localHashEmbeddingModel") EmbeddingModel embeddingModel,
             OfferContentBuilder contentBuilder,
             EmbeddingCacheStore cache) {
         this.embeddingModel = embeddingModel;
@@ -73,7 +73,7 @@ public class OfferEmbeddingService {
 
         // Pobieramy z API tylko brakujące (oszczędność)
         if (!missingTexts.isEmpty()) {
-            log.info("🚀 Cache miss: Pobieram {} nowych embeddingów (z {} tekstów)...", missingTexts.size(), texts.size());
+            log.info("🚀 Cache miss: generating {} local embeddings ({} inputs).", missingTexts.size(), texts.size());
             try {
                 List<float[]> newVectors = embeddingModel.embed(missingTexts);
                 for (int i = 0; i < missingTexts.size(); i++) {
@@ -99,14 +99,10 @@ public class OfferEmbeddingService {
     }
 
     private String generateHash(String text) {
-        return DigestUtils.md5DigestAsHex(text.getBytes(StandardCharsets.UTF_8));
+        return "local-v1:" + DigestUtils.md5DigestAsHex(text.getBytes(StandardCharsets.UTF_8));
     }
 
     private void handleError(Exception e) {
-        if (e.getMessage().contains("429") || e.getMessage().toLowerCase().contains("rate limit")) {
-            log.warn("🚨 [RATE LIMIT] Przekroczono limit zapytań embeddingu (429).");
-        } else {
-            log.error("❌ [EMBEDDING ERROR] {}", e.getMessage());
-        }
+        log.warn("Offer embedding failed ({})", e.getClass().getSimpleName());
     }
 }

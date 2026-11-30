@@ -1,0 +1,47 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:workdone-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: none
+  flyway:
+    enabled: false
+  ai:
+    vectorstore:
+      pgvector:
+        initialize-schema: false
+
+workdone:
+  security:
+    owner-token: ""
+  profile:
+    input-directory: ""
+    watch-enabled: false
+  scheduling:
+    ingestion-cron: "-"
+    digest-cron: "-"
+  providers:
+    jooble:
+      enabled: false
+    jobicy:
+      enabled: false
+    remotive:
+      enabled: false
+    rss:
+      enabled: false
+  discord:
+    public-key: ""
+    owner-id: ""
+    guild-id: ""
+    interaction-channel-id: ""
+    token: ""
+    channel-id: ""
+    instant:
+      enabled: false
+      url: ""
+    digest:
+      enabled: false
+      url: ""

@@ -48,7 +48,7 @@ public class JdbcOfferStore implements OfferStore {
                     "sourcePlatform", offer.sourcePlatform() != null ? offer.sourcePlatform() : ""
             ));
         } catch (JsonProcessingException e) {
-            log.error("Błąd serializacji metadanych dla oferty {}: {}", offer.id(), e.getMessage());
+            log.error("Błąd serializacji metadanych dla oferty {}: {}", offer.id(), e.getClass().getSimpleName());
         }
 
         final String finalMetadataJson = metadataJson;
@@ -142,7 +142,7 @@ public class JdbcOfferStore implements OfferStore {
         try {
             return objectMapper.writeValueAsString(list);
         } catch (JsonProcessingException e) {
-            log.error("Błąd konwersji List<String> na JSONB: {}", e.getMessage());
+            log.error("Błąd konwersji List<String> na JSONB: {}", e.getClass().getSimpleName());
             return "[]";
         }
     }
@@ -163,7 +163,7 @@ public class JdbcOfferStore implements OfferStore {
         try {
             return objectMapper.readValue(jsonb, objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
         } catch (JsonProcessingException e) {
-            log.warn("Błąd konwersji JSONB na List<String>: {}", e.getMessage());
+            log.warn("Błąd konwersji JSONB na List<String>: {}", e.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -178,7 +178,7 @@ public class JdbcOfferStore implements OfferStore {
             Object platform = metadata.get("sourcePlatform");
             return platform != null ? platform.toString() : null;
         } catch (JsonProcessingException e) {
-            log.warn("Błąd parsowania metadanych JSONB: {}", e.getMessage());
+            log.warn("Błąd parsowania metadanych JSONB: {}", e.getClass().getSimpleName());
             return null;
         }
     }

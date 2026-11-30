@@ -1,15 +1,16 @@
 package com.workdone.backend.joboffer.analysis;
 
-import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.OfferEmbeddingService;
 import com.workdone.backend.joboffer.analysis.OfferScoringService;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.notification.DiscordNotifier;
-import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.ai.storage.EmbeddingCacheStore;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -22,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class PipelineFallbackIntegrationTest {
 
     private OfferScoringService scoringService;
@@ -32,9 +33,6 @@ class PipelineFallbackIntegrationTest {
     @Mock private ChatModel openAiModel;
     @Mock private ChatModel geminiModel;
     @Mock private EmbeddingModel cohereModel;
-    @Mock private DynamicConfigService dynamicConfigService;
-    @Mock private CandidateProfileService candidateProfileService;
-    @Mock private WorkDoneProperties properties;
     @Mock private DiscordNotifier discordNotifier;
     @Mock private OfferContentBuilder contentBuilder;
     @Mock private EmbeddingCacheStore embeddingCache;
@@ -42,8 +40,7 @@ class PipelineFallbackIntegrationTest {
     @BeforeEach
     void setUp() {
         scoringService = new OfferScoringService(
-                groqModel, openAiModel, geminiModel, properties,
-                dynamicConfigService, candidateProfileService, discordNotifier
+                groqModel, openAiModel, geminiModel, discordNotifier
         );
         scoringService.init();
 
@@ -52,19 +49,23 @@ class PipelineFallbackIntegrationTest {
     }
 
     @Test
-    void shouldFallbackToOpenAiWhenGroqFails() {
-        when(groqModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Groq error"));
-        when(openAiModel.call(any(Prompt.class))).thenThrow(new RuntimeException("OpenAI error"));
+    void shouldFallbackAndRedactProviderErrors(CapturedOutput output) {
+        String sensitiveResponse = "synthetic-provider-secret-in-response";
+        when(groqModel.call(any(Prompt.class))).thenThrow(new RuntimeException(sensitiveResponse));
+        when(openAiModel.call(any(Prompt.class))).thenThrow(new RuntimeException(sensitiveResponse));
 
-        try {
-            scoringService.score(JobOfferRecord.builder().title("Java").sourceUrl("http://t.com").build());
-        } catch (Exception e) {
-            // Success: went through chain
-        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                scoringService.score(JobOfferRecord.builder().title("Java").sourceUrl("http://t.test").build()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("All AI scoring models failed")
+                .hasNoCause();
 
-        verify(groqModel, atLeastOnce()).call(any(Prompt.class));
-        verify(openAiModel, atLeastOnce()).call(any(Prompt.class));
-        verify(discordNotifier, atLeastOnce()).sendAiAlert(anyString());
+        verify(groqModel).call(any(Prompt.class));
+        verify(openAiModel).call(any(Prompt.class));
+        var alert = ArgumentCaptor.forClass(String.class);
+        verify(discordNotifier).sendAiAlert(alert.capture());
+        assertThat(alert.getValue()).doesNotContain(sensitiveResponse);
+        assertThat(output.getAll()).doesNotContain(sensitiveResponse);
     }
 
     @Test

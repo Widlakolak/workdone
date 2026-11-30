@@ -5,11 +5,11 @@ import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import com.workdone.backend.profile.parser.CvSemanticParser;
 import com.workdone.backend.profile.service.CvAggregationService;
 import com.workdone.backend.joboffer.storage.OfferVectorStore;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -18,8 +18,9 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "workdone.providers.rss.enabled=true")
 @ActiveProfiles("test")
+@Tag("live")
 class RssJobProviderTest {
 
     @Autowired
@@ -30,7 +31,6 @@ class RssJobProviderTest {
     @MockitoBean private OfferDeduplicationService offerDeduplicationService;
     @MockitoBean private OfferScoringService offerScoringService;
     @MockitoBean private CvAggregationService cvAggregationService;
-    @MockitoBean private CvSemanticParser cvSemanticParser;
     @MockitoBean private OfferVectorStore offerVectorStore;
     @MockitoBean private CandidateProfileService candidateProfileService;
     @MockitoBean private OfferEmbeddingService offerEmbeddingService;

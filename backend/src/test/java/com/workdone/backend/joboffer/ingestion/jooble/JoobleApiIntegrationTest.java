@@ -2,11 +2,11 @@ package com.workdone.backend.joboffer.ingestion.jooble;
 
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.analysis.*;
-import com.workdone.backend.profile.parser.CvSemanticParser;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.profile.service.CvAggregationService;
 import com.workdone.backend.joboffer.storage.OfferVectorStore;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +25,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
         "workdone.providers.jooble.filters.location=Europe"
 })
 @ActiveProfiles("test")
+@Tag("live")
 class JoobleApiIntegrationTest {
 
     @Autowired
@@ -34,7 +35,6 @@ class JoobleApiIntegrationTest {
     @MockitoBean private OfferDeduplicationService offerDeduplicationService;
     @MockitoBean private OfferScoringService offerScoringService;
     @MockitoBean private CvAggregationService cvAggregationService;
-    @MockitoBean private CvSemanticParser cvSemanticParser;
     @MockitoBean private OfferVectorStore offerVectorStore;
     @MockitoBean private CandidateProfileService candidateProfileService;
     @MockitoBean private OfferEmbeddingService offerEmbeddingService;

@@ -1,44 +1,33 @@
 package com.workdone.backend.profile.service;
 
-import com.workdone.backend.joboffer.analysis.DynamicConfigService;
-import com.workdone.backend.joboffer.analysis.OfferEmbeddingService;
-import com.workdone.backend.profile.parser.CvSemanticParser;
+import com.workdone.backend.ai.embedding.LocalHashEmbeddingModel;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
-import org.springframework.core.env.Environment;
-
-import java.util.List;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class CandidateProfileServiceTest {
 
     @Test
-    void shouldKeepVectorWhenSemanticParserFails() {
-        CvAggregationService cvAggregationService = Mockito.mock(CvAggregationService.class);
-        OfferEmbeddingService embeddingService = Mockito.mock(OfferEmbeddingService.class);
-        CvSemanticParser cvSemanticParser = Mockito.mock(CvSemanticParser.class);
-        Environment environment = Mockito.mock(Environment.class);
-        DynamicConfigService dynamicConfigService = Mockito.mock(DynamicConfigService.class);
+    void refreshBuildsLocalVectorAndDoesNotLogProfileOrParserErrors(CapturedOutput output) {
+        CvAggregationService aggregation = mock(CvAggregationService.class);
+        var local = new LocalHashEmbeddingModel();
+        var service = new CandidateProfileService(aggregation, local);
 
-        CandidateProfileService service = new CandidateProfileService(
-                cvAggregationService,
-                embeddingService,
-                cvSemanticParser,
-                environment,
-                dynamicConfigService
-        );
+        String synthetic = "synthetic-person@example.test Java Spring";
+        when(aggregation.buildMergedProfile()).thenReturn(synthetic)
+                .thenThrow(new IllegalArgumentException("private-file-name and private parser content"));
 
-        Mockito.when(cvAggregationService.buildMergedProfile()).thenReturn("java spring profile");
-        Mockito.when(embeddingService.embed("java spring profile")).thenReturn(new float[] {0.1f, 0.2f});
-        Mockito.when(cvSemanticParser.parse("java spring profile")).thenThrow(new RuntimeException("quota"));
-
-        boolean refreshed = service.refreshProfile();
-
-        assertThat(refreshed).isTrue();
-        assertThat(service.getCandidateVector()).containsExactly(0.1f, 0.2f);
-        assertThat(service.getLatestProfileText()).isEqualTo("java spring profile");
-        assertThat(service.getSuggestedKeywords()).isEqualTo(List.of());
-        Mockito.verify(dynamicConfigService, Mockito.never()).syncWithProfile();
+        assertThat(service.refreshProfile()).isTrue();
+        assertThat(service.getCandidateVector()).containsExactly(local.embed(synthetic));
+        assertThat(service.getSuggestedKeywords()).isEmpty();
+        assertThat(service.refreshProfile()).isFalse();
+        assertThat(output.getAll()).contains("Local profile refresh failed")
+                .doesNotContain(synthetic, "private-file-name", "private parser content");
     }
 }

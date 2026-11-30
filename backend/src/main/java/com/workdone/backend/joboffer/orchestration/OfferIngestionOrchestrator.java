@@ -40,7 +40,6 @@ public class OfferIngestionOrchestrator {
     private final DynamicConfigService dynamicConfigService;
     private final AiExecutionPolicy aiPolicy;
     private final OfferClassificationService classificationService;
-    private final OfferDeduplicationService offerDeduplicationService;
 
     private final AtomicBoolean isIngestionRunning = new AtomicBoolean(false);
 
@@ -96,11 +95,7 @@ public class OfferIngestionOrchestrator {
             for (int i = 0; i < allNewOffers.size(); i++) {
                 JobOfferRecord offer = allNewOffers.get(i);
                 float[] vector = (vectors.size() > i) ? vectors.get(i) : null;
-                if (offerDeduplicationService.isDuplicate(vector)) {
-                    metrics.alreadyExists++;
-                    continue;
-                }
-
+                // Local hashes are incompatible with historical remote vectors.
                 var result = offerProcessor.preProcess(offer, candidateVector, vector);
                 if (result.processed()) {
                     metrics.processedPreAI++;
@@ -162,7 +157,10 @@ public class OfferIngestionOrchestrator {
         allDigestOffers.addAll(bestOfRest);
 
         if (!allDigestOffers.isEmpty()) {
-            notifier.sendDigest(allDigestOffers);
+            if (!notifier.sendDigest(allDigestOffers)) {
+                log.debug("Discord digest skipped or not delivered.");
+                return;
+            }
             log.info("📊 Wysłano digest: {} (AI: {}, Raw: {})",
                     allDigestOffers.size(), aiBlessed.size(), bestOfRest.size());
 
@@ -203,7 +201,7 @@ public class OfferIngestionOrchestrator {
                 raw = provider.fetchOffers(context);
                 fetchCache.put(requestKey, raw);
             } catch (Exception e) {
-                log.error("❌ Provider {} error: {}", provider.sourceName(), e.getMessage());
+                log.warn("Provider {} failed ({})", provider.sourceName(), e.getClass().getSimpleName());
                 return;
             }
         }

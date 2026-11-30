@@ -2,17 +2,11 @@
 FROM gradle:8-jdk21 AS build
 WORKDIR /app
 
-COPY gradlew .
+COPY gradlew gradle.properties build.gradle.kts settings.gradle.kts ./
 COPY gradle gradle
-COPY build.gradle.kts .
-COPY settings.gradle.kts .
-
-RUN chmod +x gradlew
-
-RUN ./gradlew dependencies --no-daemon
 COPY src ./src
 
-RUN ./gradlew bootJar -x test --no-daemon
+RUN bash ./gradlew --no-daemon test bootJar
 
 # Etap 2: Środowisko (JRE)
 FROM eclipse-temurin:21-jre-alpine

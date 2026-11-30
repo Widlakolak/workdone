@@ -44,6 +44,7 @@ dependencies {
     // === WEB & CORE ===
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jdbc")
 
@@ -51,7 +52,7 @@ dependencies {
     implementation("com.rometools:rome:2.1.0")
 
     // === SECURITY (Discord Interactions) ===
-    implementation("com.google.crypto.tink:tink:1.13.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.81.1")
 
     // === SYSTEMY ROZPROSZONE ===
     implementation("org.springframework.kafka:spring-kafka")
@@ -68,14 +69,28 @@ dependencies {
 
     // === TESTY ===
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.kafka:spring-kafka-test")
     developmentOnly("com.h2database:h2")
     testRuntimeOnly("com.h2database:h2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-tasks.withType<Test> {
-    useJUnitPlatform()
+tasks.test {
+    useJUnitPlatform { excludeTags("live") }
+    // A developer's runtime configuration must not select real endpoints or databases in tests.
+    val runtimePrefixes = listOf("SPRING_", "WORKDONE_", "DB_", "DISCORD_", "JOOBLE_",
+        "OPENAI_", "GEMINI_", "GROQ_", "COHERE_", "KAFKA_")
+    setEnvironment(environment.filterKeys { name -> runtimePrefixes.none { name.startsWith(it, ignoreCase = true) } })
+}
+
+tasks.register<Test>("liveTest") {
+    description = "Runs opt-in live job-provider checks"
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("live") }
+    shouldRunAfter(tasks.test)
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {

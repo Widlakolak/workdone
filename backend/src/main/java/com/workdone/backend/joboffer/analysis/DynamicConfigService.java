@@ -2,12 +2,10 @@ package com.workdone.backend.joboffer.analysis;
 
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.LocationPolicy;
-import com.workdone.backend.profile.service.CandidateProfileService;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -21,7 +19,6 @@ import java.util.stream.Collectors;
 public class DynamicConfigService {
 
     private final WorkDoneProperties properties;
-    private final CandidateProfileService profileService;
 
     private double semanticThreshold;
     private double instantThreshold;
@@ -33,9 +30,8 @@ public class DynamicConfigService {
     private boolean bestOfferFallbackEnabled;
     private String preferredSeniority;
 
-    public DynamicConfigService(WorkDoneProperties properties, @Lazy CandidateProfileService profileService) {
+    public DynamicConfigService(WorkDoneProperties properties) {
         this.properties = properties;
-        this.profileService = profileService;
     }
 
     @PostConstruct
@@ -57,18 +53,6 @@ public class DynamicConfigService {
                 semanticThreshold, locationPolicies.size(), allowRemoteSearch, preferredSeniority);
     }
 
-    public void syncWithProfile() {
-        String profileLocation = profileService.getLocation();
-        if (profileLocation != null && !profileLocation.isBlank()) {
-            log.info("🔄 Synchronizacja danych z profilu CV: {}, {}", profileLocation, profileService.getSeniority());
-            // Jeśli profil ma nową lokalizację, dodajemy ją jako preferowaną (jeśli jeszcze nie ma)
-            if (locationPolicies.stream().noneMatch(p -> p.city().equalsIgnoreCase(profileLocation))) {
-                this.locationPolicies.add(new LocationPolicy(profileLocation, true, true, true, 5));
-            }
-            this.preferredSeniority = profileService.getSeniority();
-        }
-    }
-
     public String updateConfig(String param, String value) {
         try {
             switch (param.toLowerCase()) {
@@ -87,13 +71,13 @@ public class DynamicConfigService {
                 case "best_offer_fallback": this.bestOfferFallbackEnabled = Boolean.parseBoolean(value); break;
                 case "seniority": this.preferredSeniority = value; break;
                 case "clear_locations": this.locationPolicies.clear(); break;
-                default: return "❌ Nieznany parametr: " + param;
+                default: return "❌ Nieznany parametr.";
             }
             log.info("🔄 Parametr {} zaktualizowany dynamicznie.", param);
             return "✅ Parametr " + param + " zaktualizowany.";
         } catch (Exception e) {
-            log.error("❌ Błąd aktualizacji parametru {}: {}", param, e.getMessage());
-            return "❌ Błąd aktualizacji: " + e.getMessage();
+            log.warn("Invalid runtime configuration update ({})", e.getClass().getSimpleName());
+            return "❌ Nieprawidłowa wartość konfiguracji.";
         }
     }
 

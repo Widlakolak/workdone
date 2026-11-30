@@ -41,16 +41,17 @@ public class AdminController {
         log.info("🛠 Odświeżam moje dane z CV ręcznie z API.");
         boolean refreshed = profileService.refreshProfile();
         if (!refreshed) {
-            return "❌ Nie udało się odświeżyć profilu. Sprawdź logi backendu (np. quota/API).";
+            return "❌ Nie udało się odświeżyć lokalnego profilu.";
         }
-        return "✅ Skille i seniority odświeżone! Teraz jestem: " + profileService.getSeniority();
+        return "✅ Profil lokalny odświeżony.";
     }
 
     @PostMapping("/show-panel")
     public String showPanel() {
         log.info("🎮 Wysyłam Master Control Panel na Discorda.");
-        discordNotifier.sendControlPanel();
-        return "🎮 Panel wysłany na Discorda!";
+        return discordNotifier.sendControlPanel()
+                ? "✅ Panel wysłany na Discorda."
+                : "Panel nie został wysłany. Sprawdź konfigurację Discorda.";
     }
 
     @GetMapping("/provider-metrics")

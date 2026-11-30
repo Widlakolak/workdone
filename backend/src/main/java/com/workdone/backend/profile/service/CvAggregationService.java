@@ -24,16 +24,19 @@ public class CvAggregationService {
     private final CvDocumentParser parser;
 
     public String buildMergedProfile() {
-        Path basePath = Path.of(properties.profile().inputDirectory());
+        String directory = properties.profile().inputDirectory();
+        if (directory == null || directory.isBlank()) {
+            return "";
+        }
+        Path basePath = Path.of(directory);
 
         if (Files.notExists(basePath)) {
-            log.warn("⚠️ Folder z CV zniknął albo go nie ma: {}", basePath);
+            log.debug("Profile input directory is unavailable.");
             return "";
         }
 
-        try {
-            log.info("🔍 Zbieram i parsuję wszystkie pliki z: {}", basePath);
-            return Files.walk(basePath)
+        try (var files = Files.walk(basePath)) {
+            return files
                     .filter(path -> {
                         String fileName = path.getFileName().toString();
                         // Ignorujemy foldery, ukryte pliki (zaczynające się od kropki) 
@@ -47,14 +50,13 @@ public class CvAggregationService {
                         try {
                             return parser.extractText(path);
                         } catch (Exception e) {
-                            log.error("❌ Błąd parsowania pliku {}: {}", path.getFileName(), e.getMessage());
+                            log.warn("Profile document skipped ({})", e.getClass().getSimpleName());
                             return ""; // Pomijamy uszkodzone pliki zamiast wrzucać błąd do tekstu profilu
                         }
                     })
                     .filter(text -> !text.isBlank())
                     .collect(Collectors.joining("\n\n---\n\n"));
         } catch (IOException e) {
-            log.error("❌ Nie mogę się dobrać do katalogu z CV", e);
             throw new RuntimeException("Nie można odczytać katalogu CV", e);
         }
     }

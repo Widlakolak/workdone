@@ -40,7 +40,6 @@ class OfferIngestionOrchestratorFallbackTest {
     private DynamicConfigService dynamicConfigService;
     private AiExecutionPolicy aiPolicy;
     private OfferIngestionOrchestrator orchestrator;
-    private OfferDeduplicationService offerDeduplicationService;
 
     @BeforeEach
     void setUp() {
@@ -57,7 +56,6 @@ class OfferIngestionOrchestratorFallbackTest {
         searchParametersProvider = mock(JobSearchParametersProvider.class);
         dynamicConfigService = mock(DynamicConfigService.class);
         aiPolicy = mock(AiExecutionPolicy.class);
-        offerDeduplicationService = mock(OfferDeduplicationService.class);
 
         orchestrator = new OfferIngestionOrchestrator(
                 List.of(provider),
@@ -70,8 +68,7 @@ class OfferIngestionOrchestratorFallbackTest {
                 searchParametersProvider,
                 dynamicConfigService,
                 aiPolicy,
-                classificationService,
-                offerDeduplicationService
+                classificationService
         );
     }
 
@@ -92,7 +89,6 @@ class OfferIngestionOrchestratorFallbackTest {
         when(offerEnricher.cleanAndEnrich(rawOffer)).thenReturn(rawOffer);
         when(store.existsBySourceOrFingerprint(rawOffer)).thenReturn(false);
         when(embeddingService.embedOffers(any())).thenReturn(List.of(new float[]{0.1f}));
-        when(offerDeduplicationService.isDuplicate(any())).thenReturn(false);
 
         // Mockujemy nową logikę OfferProcessor
         when(offerProcessor.preProcess(eq(rawOffer), any(), any()))
@@ -119,7 +115,6 @@ class OfferIngestionOrchestratorFallbackTest {
         when(offerEnricher.cleanAndEnrich(rawOffer)).thenReturn(rawOffer);
         when(store.existsBySourceOrFingerprint(rawOffer)).thenReturn(false);
         when(embeddingService.embedOffers(any())).thenReturn(List.of(new float[]{0.1f}));
-        when(offerDeduplicationService.isDuplicate(any())).thenReturn(false);
 
         // Mockujemy pominięcie w fazie 1
         when(offerProcessor.preProcess(any(), any(), any())).thenReturn(OfferProcessor.ProcessingResult.skipped());
@@ -127,6 +122,19 @@ class OfferIngestionOrchestratorFallbackTest {
         orchestrator.runIngestion();
 
         Mockito.verify(provider).fetchOffers(context);
+    }
+
+    @Test
+    void disabledOrFailedDigestDoesNotMarkOffersSent() {
+        JobOfferRecord offer = createSampleOffer("1").withMatchingScore(70.0);
+        when(store.findByStatus(OfferStatus.NEW)).thenReturn(List.of(offer));
+        when(store.findByStatus(OfferStatus.ANALYZED)).thenReturn(List.of());
+        when(notifier.sendDigest(List.of(offer))).thenReturn(false);
+
+        orchestrator.sendDailyDigest();
+
+        Mockito.verify(notifier).sendDigest(List.of(offer));
+        Mockito.verify(store, Mockito.never()).updateStatusBySourceUrl(offer.sourceUrl(), OfferStatus.SENT);
     }
 
     private JobOfferRecord createSampleOffer(String id) {

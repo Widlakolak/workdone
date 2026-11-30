@@ -93,7 +93,7 @@ public class RssJobProvider implements JobProvider {
                 log.info("✅ Pomyślnie pobrano {} ofert z {}", sourceOffers.size(), source.name());
 
             } catch (Exception e) {
-                log.error("❌ Błąd pobierania RSS z {}: {}", source.name(), e.getMessage());
+                log.warn("RSS request failed ({})", e.getClass().getSimpleName());
             }
         }
 

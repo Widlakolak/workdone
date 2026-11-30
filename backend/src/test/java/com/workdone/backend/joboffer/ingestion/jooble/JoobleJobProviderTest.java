@@ -10,6 +10,9 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.LocationPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mockito;
 import org.springframework.http.HttpMethod;
@@ -27,6 +30,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+@ExtendWith(OutputCaptureExtension.class)
 class JoobleJobProviderTest {
 
     private JoobleJobProvider joobleProvider;
@@ -44,7 +48,7 @@ class JoobleJobProviderTest {
         ReflectionTestUtils.setField(joobleMapper, "techStackExtractor", techStackExtractor);
 
         JoobleProperties.Filters filters = new JoobleProperties.Filters(List.of("java"), "Lodz", true);
-        JoobleProperties properties = new JoobleProperties(true, "dummy-key-123", "https://jooble.org/api/", null, filters);
+        JoobleProperties properties = new JoobleProperties(true, "dummy-key-123", "https://jooble.example.test/api/", null, filters);
         
         when(dynamicConfigService.getLocationPolicies()).thenReturn(List.of(new LocationPolicy("Lodz", true, true, true, 5)));
 
@@ -67,6 +71,18 @@ class JoobleJobProviderTest {
     }
 
     @Test
+    void doesNotLogFailureUrlOrResponseBody(CapturedOutput output) throws Exception {
+        String responseSecret = "synthetic-provider-secret";
+        when(callExecutor.execute(Mockito.eq("JOOBLE"), Mockito.any()))
+                .thenThrow(new IllegalStateException("dummy-key-123 " + responseSecret));
+
+        SearchContext context = SearchContext.builder().keywords(List.of("java")).location("Lodz").build();
+        assertThat(joobleProvider.fetchOffers(context)).isEmpty();
+        assertThat(output.getAll()).contains("Offer provider request failed")
+                .doesNotContain("dummy-key-123", responseSecret);
+    }
+
+    @Test
     void shouldFetchAndFilterOffersFromJooble() throws Exception {
         // Given
         SearchContext context = SearchContext.builder()
@@ -83,7 +99,7 @@ class JoobleJobProviderTest {
         );
         JoobleResponse mockResponse = new JoobleResponse(2, List.of(acceptedJob, rejectedJob));
 
-        mockServer.expect(requestTo("https://jooble.org/api/dummy-key-123"))
+        mockServer.expect(requestTo("https://jooble.example.test/api/dummy-key-123"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(objectMapper.writeValueAsString(mockResponse), MediaType.APPLICATION_JSON));
 
