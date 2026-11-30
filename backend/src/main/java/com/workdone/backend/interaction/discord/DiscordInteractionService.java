@@ -7,7 +7,6 @@ import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
@@ -16,7 +15,6 @@ import java.util.Locale;
  * Serwis obsługujący to, co kliknę w Discordzie. 
  * Jak kliknę "Aplikowano", "Odrzuć" albo przycisk w panelu sterowania - tutaj trafia logika.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DiscordInteractionService {
@@ -27,46 +25,42 @@ public class DiscordInteractionService {
     private final OfferIngestionOrchestrator orchestrator;
     private final DiscordNotifier discordNotifier;
 
-    public String handleCustomId(String customId) {
-        log.info("📥 Obsługuję kliknięcie z Discorda: {}", customId);
+    boolean requiresBackground(String action) {
+        return switch (action) {
+            case "config|pending", "config|refresh_cv", "config|run_ingestion" -> true;
+            default -> false;
+        };
+    }
 
+    boolean handleBackgroundAction(String action) {
+        switch (action) {
+            case "config|pending" -> store.findByStatus(OfferStatus.ANALYZED)
+                    .forEach(discordNotifier::sendInstant);
+            case "config|refresh_cv" -> {
+                return profileService.refreshProfile();
+            }
+            case "config|run_ingestion" -> orchestrator.runIngestion();
+            default -> throw new IllegalArgumentException("Unknown background action");
+        }
+        return true;
+    }
+
+    public String handleCustomId(String customId) {
         if (customId.startsWith("config|")) {
             String[] parts = customId.split("\\|");
-            
+
             if (parts.length == 2) {
                 switch (parts[1]) {
                     case "status" -> { return dynamicConfig.getCurrentStatus(); }
                     case "help" -> { return getHelpMessage(); }
-                    case "pending" -> {
-                        var pendingOffers = store.findByStatus(OfferStatus.ANALYZED);
-                        if (pendingOffers.isEmpty()) return "✅ Brak ofert oczekujących na decyzję.";
-                        
-                        // Wysyłam je asynchronicznie, żeby nie blokować odpowiedzi do Discorda (timeout)
-                        Thread.ofVirtual().start(() -> {
-                            pendingOffers.forEach(discordNotifier::sendInstant);
-                        });
-                        return "📨 Wysyłam " + pendingOffers.size() + " ofert do decyzji...";
-                    }
-                    case "refresh_cv" -> {
-                        boolean refreshed = profileService.refreshProfile();
-                        if (!refreshed) {
-                            return "❌ Nie udało się odświeżyć CV. Sprawdź logi backendu (np. limit API / quota).";
-                        }
-                        return "✅ CV przeanalizowane ponownie. Seniority: " + profileService.getSeniority();
-                    }
                     case "use_cv_skills" -> {
                         var keywords = profileService.getSuggestedKeywords();
                         if (keywords == null || keywords.isEmpty()) {
-                            return "❌ Brak słów kluczowych z CV. Najpierw kliknij „Odśwież CV”, potem spróbuj ponownie.";
+                            return "❌ Brak słów kluczowych z CV. Ekstrakcja z CV jest wyłączona.";
                         }
                         var skills = String.join(",", keywords);
                         dynamicConfig.updateConfig("musthave", skills);
                         return "✅ Aktywowano słowa kluczowe z CV jako Must-Have: " + skills;
-                    }
-                    case "run_ingestion" -> {
-                        log.info("🛠 Odpalam szukanie ofert na prośbę z Discorda.");
-                        Thread.ofVirtual().start(orchestrator::runIngestion);
-                        return "🚀 Proces szukania ruszył! Czekaj na powiadomienia.";
                     }
                 }
             }
@@ -98,7 +92,7 @@ public class DiscordInteractionService {
                 🛠 **Panel Sterowania:**
                 - `status` - aktualne filtry i miasta
                 - `pending` - wyślij oferty czekające na decyzję
-                - `refresh_cv` - ponowne AI skanowanie plików CV
+                - `refresh_cv` - lokalne odświeżenie profilu
                 - `run_ingestion` - natychmiastowe szukanie ofert
                 
                 ⚙️ **Konfiguracja (Parametry):**

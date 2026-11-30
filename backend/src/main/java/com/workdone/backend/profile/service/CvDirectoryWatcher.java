@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 
 import jakarta.annotation.PostConstruct;
 import java.io.IOException;
@@ -19,6 +21,8 @@ import static java.nio.file.StandardWatchEventKinds.*;
  * ten serwis to wyłapie i odpali proces parsowania.
  */
 @Component
+@Profile("!test")
+@ConditionalOnProperty(name = "workdone.profile.watch-enabled", havingValue = "true")
 public class CvDirectoryWatcher {
 
     private static final Logger log = LoggerFactory.getLogger(CvDirectoryWatcher.class);
@@ -47,7 +51,7 @@ public class CvDirectoryWatcher {
 
             folder.register(watchService, ENTRY_CREATE);
 
-            log.info("CV Watcher started for: {}", folder);
+            log.info("Profile directory watcher started.");
 
             while (true) {
                 // Czekam na zdarzenie pojawienia się pliku
@@ -61,7 +65,6 @@ public class CvDirectoryWatcher {
                     Instant detectedAt = Instant.now();
                     Instant modifiedAt = Instant.ofEpochMilli(fullPath.toFile().lastModified());
 
-                    log.info("Wykryto nowe CV: {}", fullPath);
 
                     // Rozsyłam info w świat (do Spring Eventów), że jest robota do zrobienia
                     publisher.publishEvent(

@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Profile;
 
 @Slf4j
 @Configuration
@@ -27,6 +28,7 @@ public class AiConfig {
     }
 
     @Bean
+    @Profile("legacy-offer-ai & !test")
     @Primary
     @Qualifier("groqChatModel")
     public ChatModel groqChatModel(
@@ -48,18 +50,21 @@ public class AiConfig {
     }
 
     @Bean
+    @Profile("legacy-offer-ai & !test")
     @Qualifier("googleGenAiChatModel")
     public ChatModel googleGenAiChatModel(GoogleGenAiChatModel.Builder builder) {
         return builder.build();
     }
 
     @Bean
+    @Profile("legacy-offer-ai & !test")
     @Qualifier("openAiChatModel")
     public ChatModel openAiChatModel(OpenAiChatModel.Builder builder) {
         return builder.build();
     }
 
     @Bean
+    @Profile("legacy-offer-ai & !test")
     @Qualifier("openAiEmbeddingModel")
     public OpenAiEmbeddingModel openAiEmbeddingModel(
             @Value("${spring.ai.openai.api-key:fake}") String apiKey) {
@@ -78,6 +83,7 @@ public class AiConfig {
     }
 
     @Bean
+    @Profile("legacy-offer-ai & !test")
     public Cohere cohereClient(@Value("${spring.ai.cohere.api-key:fake}") String apiKey) {
         return Cohere.builder()
                 .token(apiKey)

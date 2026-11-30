@@ -1,9 +1,7 @@
 package com.workdone.backend.joboffer.analysis;
 
-import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.notification.DiscordNotifier;
-import com.workdone.backend.profile.service.CandidateProfileService;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +9,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.context.annotation.Profile;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +23,7 @@ import java.util.regex.Pattern;
 
 @Slf4j
 @Service
+@Profile("legacy-offer-ai & !test")
 @RequiredArgsConstructor
 public class OfferScoringService {
     private static final Duration DEFAULT_RATE_LIMIT_COOLDOWN = Duration.ofSeconds(15);
@@ -32,7 +32,7 @@ public class OfferScoringService {
 
     private static final String SYSTEM_PROMPT = """
             You are an expert technical recruiter.
-            Evaluate a job offer for one candidate profile.
+            Evaluate the technical content of a job offer.
             Return strict JSON with fields:
             - score: number from 0 to 100
             - mustHaveSatisfied: boolean
@@ -46,9 +46,6 @@ public class OfferScoringService {
     @Qualifier("googleGenAiChatModel")
     private final ChatModel geminiModel;
 
-    private final WorkDoneProperties properties;
-    private final DynamicConfigService dynamicConfig;
-    private final CandidateProfileService profileService;
     private final DiscordNotifier discordNotifier; // Wstrzykujemy DiscordNotifier
 
     private ChatClient groqClient;
@@ -65,8 +62,7 @@ public class OfferScoringService {
     }
 
     public OfferScoringResult score(JobOfferRecord offer) {
-        String profileText = profileService.getLatestProfileText();
-        String userPrompt = buildUserPrompt(offer, profileText);
+        String userPrompt = buildUserPrompt(offer);
 
         List<ModelAttempt> attempts = List.of(
                 new ModelAttempt("Groq", groqClient),
@@ -75,7 +71,6 @@ public class OfferScoringService {
         );
 
         List<String> errors = new ArrayList<>();
-        RuntimeException lastException = null;
 
         for (ModelAttempt attempt : attempts) {
             if (isProviderInCooldown(attempt.providerName())) {
@@ -85,17 +80,14 @@ public class OfferScoringService {
             try {
                 return callAi(attempt.client(), userPrompt, attempt.providerName());
             } catch (Exception e) {
-                lastException = (e instanceof RuntimeException runtimeException)
-                        ? runtimeException
-                        : new IllegalStateException("Provider call failed", e);
-                String safe = safeMessage(e);
-                errors.add(attempt.providerName() + ": " + safe);
-                if (isRateLimitError(safe)) {
-                    Duration cooldown = extractRetryDelay(safe);
+                String providerMessage = e.getMessage();
+                errors.add(attempt.providerName() + ": " + e.getClass().getSimpleName());
+                if (isRateLimitError(providerMessage)) {
+                    Duration cooldown = extractRetryDelay(providerMessage);
                     putProviderOnCooldown(attempt.providerName(), cooldown);
-                    log.warn("{} rate-limited ({}). Cooling down for {} ms.", attempt.providerName(), safe, cooldown.toMillis());
+                    log.warn("{} rate-limited. Cooling down for {} ms.", attempt.providerName(), cooldown.toMillis());
                 } else {
-                    log.warn("{} scoring failed, trying next provider. Cause: {}", attempt.providerName(), safe);
+                    log.warn("{} scoring failed ({}), trying next provider.", attempt.providerName(), e.getClass().getSimpleName());
                 }
             }
         }
@@ -103,7 +95,7 @@ public class OfferScoringService {
         String summary = String.join(" | ", errors);
         log.error("All AI scoring models failed: {}", summary);
         discordNotifier.sendAiAlert("❌ CRITICAL: All AI scoring models failed! " + summary);
-        throw (lastException != null ? lastException : new IllegalStateException("All providers unavailable"));
+        throw new IllegalStateException("All AI scoring models failed");
     }
 
     private OfferScoringResult callAi(ChatClient client, String userPrompt, String modelName) {
@@ -122,23 +114,12 @@ public class OfferScoringService {
         );
     }
 
-    private String buildUserPrompt(JobOfferRecord offer, String profile) {
-        // Składam prompta tak, żeby AI wiedziało co jest dla mnie priorytetem (słowa kluczowe z bota)
-        List<String> mustHave = dynamicConfig.getMustHaveKeywords();
-
+    private String buildUserPrompt(JobOfferRecord offer) {
         return """
-                Candidate profile (latest CV):
-                %s
-                
-                Current MUST-HAVE Keywords (Candidate's Priority): 
-                %s
-                
                 Offer: %s at %s (%s)
                 Tech stack: %s
                 Description: %s
                 """.formatted(
-                profile,
-                (mustHave == null || mustHave.isEmpty()) ? "none" : String.join(", ", mustHave),
                 offer.title(), offer.companyName(), offer.location(),
                 Objects.toString(offer.techStack(), "[]"),
                 offer.rawDescription()
@@ -147,10 +128,6 @@ public class OfferScoringService {
 
     private double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
-    }
-
-    private String safeMessage(Exception e) {
-        return e == null ? "unknown" : Objects.toString(e.getMessage(), e.getClass().getSimpleName());
     }
 
     private boolean isRateLimitError(String message) {

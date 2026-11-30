@@ -7,12 +7,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.Optional;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OfferAnalysisFacade {
 
-    private final OfferScoringService scoringService;
+    private final Optional<OfferScoringService> scoringService;
     private final DiscordNotifier discordNotifier;
     private final AiExecutionPolicy aiPolicy;
     private final AiAnalysisCacheStore aiCache;
@@ -21,6 +23,10 @@ public class OfferAnalysisFacade {
     public record AnalysisResponse(Double score, AnalysisSource source) {}
 
     public AnalysisResponse performDeepAnalysis(JobOfferRecord offer, double semanticScore) {
+        if (scoringService.isEmpty()) {
+            return new AnalysisResponse(null, AnalysisSource.SKIPPED);
+        }
+
         // 1. DB Cache Lookup - trwała pamięć
         var cached = aiCache.get(offer.fingerprint());
         if (cached.isPresent()) {
@@ -38,7 +44,7 @@ public class OfferAnalysisFacade {
         log.info("🧠 [AI START] Analiza deep dla: {} (Dopasowanie: {}%)", offer.title(), String.format("%.1f", semanticScore));
 
         try {
-            var result = scoringService.score(offer);
+            var result = scoringService.orElseThrow().score(offer);
             if (result != null) {
                 // Zapisujemy do DB, żeby nigdy więcej nie pytać o ten fingerprint
                 aiCache.put(offer.fingerprint(), result.score(), result.reasoning(), "MultiModel-Aggregator");
@@ -47,7 +53,7 @@ public class OfferAnalysisFacade {
                 return new AnalysisResponse(result.score(), AnalysisSource.AI);
             }
         } catch (Exception e) {
-            String error = "❌ AI failed for " + offer.title() + ": " + e.getMessage();
+            String error = "Offer analysis failed (" + e.getClass().getSimpleName() + ")";
             log.warn(error);
             discordNotifier.sendAiAlert(error);
         }

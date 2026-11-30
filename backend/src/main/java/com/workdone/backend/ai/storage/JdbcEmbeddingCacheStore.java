@@ -36,7 +36,7 @@ public class JdbcEmbeddingCacheStore implements EmbeddingCacheStore {
         try {
             jdbcTemplate.update(sql, textHash, formatVector(vector));
         } catch (Exception e) {
-            log.error("❌ Błąd zapisu do cache embeddingów: {}", e.getMessage());
+            log.warn("Could not cache local embedding ({})", e.getClass().getSimpleName());
         }
     }
 

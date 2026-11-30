@@ -79,7 +79,7 @@ public class RemotiveJobProvider implements JobProvider {
                     .collect(Collectors.toList());
 
         } catch (Exception e) {
-            log.error("❌ Błąd Remotive: {}", e.getMessage());
+            log.warn("Offer provider request failed ({})", e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }

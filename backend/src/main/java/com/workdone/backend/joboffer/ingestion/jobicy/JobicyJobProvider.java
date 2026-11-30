@@ -69,7 +69,7 @@ public class JobicyJobProvider implements JobProvider {
                     .toList();
 
         } catch (Exception e) {
-            log.error("❌ Jobicy error: {}", e.getMessage());
+            log.warn("Offer provider request failed ({})", e.getClass().getSimpleName());
             return List.of();
         }
     }

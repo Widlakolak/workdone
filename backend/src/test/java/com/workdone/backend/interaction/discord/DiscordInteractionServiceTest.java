@@ -79,8 +79,7 @@ class DiscordInteractionServiceTest {
         Mockito.when(profileService.refreshProfile()).thenReturn(false);
 
         DiscordInteractionService service = new DiscordInteractionService(store, dynamicConfig, profileService, orchestrator, discordNotifier);
-        String result = service.handleCustomId("config|refresh_cv");
-
-        assertThat(result).contains("❌ Nie udało się odświeżyć CV");
+        assertThat(service.requiresBackground("config|refresh_cv")).isTrue();
+        assertThat(service.handleBackgroundAction("config|refresh_cv")).isFalse();
     }
 }

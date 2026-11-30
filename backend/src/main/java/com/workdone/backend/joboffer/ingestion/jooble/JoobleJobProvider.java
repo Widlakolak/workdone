@@ -102,7 +102,7 @@ public class JoobleJobProvider implements JobProvider {
                     .toList();
 
         } catch (Exception e) {
-            log.error("❌ Jooble Fetch Error: {}", e.getMessage());
+            log.warn("Offer provider request failed ({})", e.getClass().getSimpleName());
             return Collections.emptyList();
         }
     }

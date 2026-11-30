@@ -3,15 +3,15 @@ package com.workdone.backend.joboffer.notification;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.common.model.JobOfferRecord;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,7 +24,6 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class DiscordNotifier {
 
     private static final Duration AI_ALERT_COOLDOWN = Duration.ofMinutes(15);
@@ -34,12 +33,14 @@ public class DiscordNotifier {
     private final WorkDoneProperties properties;
     private final OfferContentBuilder contentBuilder;
 
-    private RestClient client;
+    private final RestClient client;
     private final ConcurrentMap<String, Instant> aiAlertCooldowns = new ConcurrentHashMap<>();
 
-    @PostConstruct
-    public void init() {
-        this.client = RestClient.create();
+    public DiscordNotifier(WorkDoneProperties properties, OfferContentBuilder contentBuilder,
+            @Qualifier("workDoneRestClientBuilder") RestClient.Builder builder) {
+        this.properties = properties;
+        this.contentBuilder = contentBuilder;
+        this.client = builder.clone().build();
     }
 
     public void sendInstant(JobOfferRecord offer) {
@@ -48,13 +49,14 @@ public class DiscordNotifier {
         postMessage(properties.discord().instant().url(), instantPayload(content, offer.sourceUrl()));
     }
 
-    public void sendDigest(List<JobOfferRecord> offers) {
-        if (!properties.discord().digest().enabled()) return;
+    public boolean sendDigest(List<JobOfferRecord> offers) {
+        if (!properties.discord().digest().enabled()) return false;
         String content = contentBuilder.buildDigestMessage(offers);
-        postMessage(properties.discord().digest().url(), Map.of("content", content));
+        return postMessage(properties.discord().digest().url(), Map.of("content", content));
     }
 
     public void sendAiAlert(String message) {
+        if (!properties.discord().instant().enabled()) return;
         if (!shouldSendAiAlert(message)) {
             log.info("⏱️ Pomijam powtarzający się alert AI (cooldown): {}", normalizeAiAlertMessage(message));
             return;
@@ -62,7 +64,8 @@ public class DiscordNotifier {
         postMessage(properties.discord().instant().url(), Map.of("content", "⚠️ **System Alert:** " + message));
     }
 
-    public void sendControlPanel() {
+    public boolean sendControlPanel() {
+        if (!properties.discord().instant().enabled()) return false;
         Map<String, Object> payload = Map.of(
                 "content", "🎮 **WorkDone Master Control Panel**",
                 "components", List.of(
@@ -93,10 +96,12 @@ public class DiscordNotifier {
                         ))
                 )
         );
-        postMessage(properties.discord().instant().url(), payload);
+        return postMessage(properties.discord().instant().url(), payload);
     }
 
-    private void postMessage(String webhookUrl, Object payload) {
+    private boolean postMessage(String webhookUrl, Map<String, Object> message) {
+        var payload = new HashMap<>(message);
+        payload.put("allowed_mentions", Map.of("parse", List.of()));
         String token = properties.discord().token();
         String channelId = properties.discord().channelId();
         
@@ -110,9 +115,9 @@ public class DiscordNotifier {
                         .retrieve()
                         .toBodilessEntity();
                 log.info("✅ Wiadomość wysłana przez Bot API (Channel ID: {}).", channelId);
-                return;
+                return true;
             } catch (Exception ex) {
-                log.error("❌ Błąd Bot API (ID: {}): {}", channelId, ex.getMessage());
+                log.warn("Discord Bot API request failed ({})", ex.getClass().getSimpleName());
             }
         }
         
@@ -126,13 +131,15 @@ public class DiscordNotifier {
                         .retrieve()
                         .toBodilessEntity();
                 log.info("✅ Wiadomość wysłana przez Webhook (fallback).");
+                return true;
             } catch (Exception ex) {
-                log.error("❌ Błąd Webhooka: {}", ex.getMessage());
+                log.warn("Discord webhook request failed ({})", ex.getClass().getSimpleName());
             }
         }
+        return false;
     }
 
-    private Object instantPayload(String content, String sourceUrl) {
+    private Map<String, Object> instantPayload(String content, String sourceUrl) {
         return Map.of(
                 "content", content,
                 "components", List.of(

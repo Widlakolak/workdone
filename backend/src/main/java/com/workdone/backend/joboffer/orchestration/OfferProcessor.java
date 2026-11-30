@@ -58,7 +58,7 @@ public class OfferProcessor {
             store.upsert(enriched);
             log.debug("💾 [STAGING] Zapisano ofertę do bazy: {}", enriched.title());
         } catch (Exception e) {
-            log.error("❌ Błąd zapisu stagingu dla {}: {}", enriched.title(), e.getMessage());
+            log.warn("Could not stage offer ({})", e.getClass().getSimpleName());
         }
 
         return new ProcessingResult(enriched, null, true, null, offerVector);

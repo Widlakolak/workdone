@@ -1,33 +1,44 @@
 package com.workdone.backend;
 
-import com.workdone.backend.joboffer.analysis.OfferEmbeddingService;
 import com.workdone.backend.joboffer.analysis.OfferScoringService;
-import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
-import com.workdone.backend.profile.parser.CvSemanticParser;
-import com.workdone.backend.profile.service.CandidateProfileService;
-import com.workdone.backend.profile.service.CvAggregationService;
-import com.workdone.backend.joboffer.analysis.DynamicConfigService;
-import com.workdone.backend.joboffer.storage.OfferVectorStore;
+import com.workdone.backend.joboffer.ingestion.JobProvider;
+import com.workdone.backend.profile.service.CvDirectoryWatcher;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @ActiveProfiles("test")
+@AutoConfigureMockMvc
 class BackendApplicationTests {
 
-    // Mockujemy wszystko co mogłoby wybuchnąć przy starcie
-    @MockitoBean private OfferIngestionOrchestrator orcherstrator;
-    @MockitoBean private CandidateProfileService profileService;
-    @MockitoBean private OfferScoringService scoringService;
-    @MockitoBean private OfferEmbeddingService embeddingService;
-    @MockitoBean private CvAggregationService aggregationService;
-    @MockitoBean private CvSemanticParser semanticParser;
-    @MockitoBean private OfferVectorStore vectorStore;
-    @MockitoBean private DynamicConfigService configService;
+    @Autowired private ApplicationContext context;
+    @Autowired private MockMvc mvc;
 
     @Test
-    void contextLoads() {
+    void safeProfileLoadsWithoutExternalIntegrationsOrBackgroundJobs() {
+        assertThat(context.getBeansOfType(JobProvider.class)).isEmpty();
+        assertThat(context.getBeansOfType(OfferScoringService.class)).isEmpty();
+        assertThat(context.getBeansOfType(CvDirectoryWatcher.class)).isEmpty();
+        assertThat(context.getBeansOfType(ScheduledTaskHolder.class)).isEmpty();
+    }
+
+    @Test
+    void missingOwnerSecretAndDiscordKeyRejectRequests() throws Exception {
+        mvc.perform(get("/api/admin/config/status")
+                        .header("X-WorkDone-Owner-Token", "A".repeat(32)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/discord/interactions").content("{\"type\":1}"))
+                .andExpect(status().isUnauthorized());
     }
 }
