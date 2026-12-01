@@ -30,8 +30,12 @@ jobs:
           sh -n infra/smoke-test.sh
           sh infra/release-test.sh
           docker build --platform linux/amd64 -t workdone-ci:smoke ./backend
-      - name: Validate Compose and test isolated production startup
+      - name: Test production startup and migration on PostgreSQL 17
         run: sh infra/smoke-test.sh workdone-ci:smoke
+      - name: Test production startup and migration on PostgreSQL 15.4
+        run: >-
+          sh infra/smoke-test.sh workdone-ci:smoke
+          ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7 0.5.1
       - name: Archive the tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash

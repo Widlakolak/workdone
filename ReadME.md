@@ -63,8 +63,10 @@ bash ./gradlew --no-daemon test bootJar
 `test` używa H2 i atrap. Osobne zadanie `liveTest` może połączyć się z
 dostawcami ofert i nie jest uruchamiane w CI. Po testach i zbudowaniu JAR-a
 workflow buduje obraz i sprawdza produkcyjny Compose na odizolowanym
-PostgreSQL z pgvector. Po przejściu sprawdzeń na `main` workflow publikuje ten sam przetestowany
-obraz pod tagami `sha-<pełny-commit>` i `latest`. Wdrożenie jest ręczne.
+PostgreSQL 15.4 i 17 z pgvector. Test obejmuje migrację z istniejącej bazy,
+restart i próbę uruchomienia poprzedniego obrazu. Po przejściu sprawdzeń na
+`main` workflow publikuje ten sam przetestowany obraz pod tagami
+`sha-<pełny-commit>` i `latest`. Wdrożenie jest ręczne.
 
 Aby powtórzyć test kontenerów, najpierw zbuduj JAR. Następnie z katalogu
 głównego uruchom:
@@ -75,7 +77,10 @@ sh infra/smoke-test.sh workdone-local:smoke
 ```
 
 Skrypt używa lokalnego Dockera, osobnego projektu Compose, syntetycznych
-danych i sieci wewnętrznych.
+danych i sieci wewnętrznych. [Schemat V8, testy obu wersji i rollback](infra/PERSISTENCE.md)
+opisują osobne tabele cyklu życia ofert, wersji profili i historii ocen oraz
+warunki ich późniejszego włączenia. Działający backend odczytuje i zapisuje
+statusy w `job_offers`.
 
 Do ręcznego smoke testu uruchom JAR na loopback z osobną bazą, syntetycznym
 katalogiem profilu i wyłączonymi integracjami. Ustaw `WORKDONE_BASE_URL` na
@@ -96,9 +101,9 @@ Jeśli podejrzany klucz Jooble z wcześniejszej konfiguracji był ważny, uniewa
 go u dostawcy, wprowadź nową wartość przez magazyn sekretów i zaktualizuj
 powiązane konfiguracje. Samo usunięcie literału z bieżącej wersji nie usuwa
 go z historii. W razie problemu wyłącz integracje i ogranicz dostęp sieciowy.
-Wycofanie wersji wykonaj ręcznie na poprzednim znanym obrazie, zachowując bazę
-i katalog CV. Przywrócenie starszej wersji wymaga wcześniejszego ograniczenia
-tras administracyjnych i profilu do zaufanej sieci.
+Przed ręcznym wycofaniem sprawdź zgodność obrazu ze schematem. Zachowaj
+bazę i katalog CV. Przywrócenie starszej wersji sprzed zabezpieczenia tras
+administracyjnych i profilu wymaga ograniczenia ich do zaufanej sieci.
 
 ---
 
