@@ -1,28 +1,31 @@
 package com.workdone.backend.joboffer.ingestion.jooble;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.LocationPolicy;
 import com.workdone.backend.common.util.ProviderCallExecutor;
+import com.workdone.backend.common.util.ProviderErrorMetrics;
+import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.LocationGuard;
 import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
-import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.LocationPolicy;
+import java.time.Clock;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mockito;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
-import java.util.List;
-
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
@@ -40,7 +43,7 @@ class JoobleJobProviderTest {
     private final DynamicConfigService dynamicConfigService = Mockito.mock(DynamicConfigService.class);
     private final LocationGuard locationGuard = new LocationGuard(dynamicConfigService);
     private final TechStackExtractor techStackExtractor = new TechStackExtractor(); // Prawdziwy ekstraktor, bo jest bezstanowy
-    private final ProviderCallExecutor callExecutor = Mockito.mock(ProviderCallExecutor.class);
+    private final ProviderCallExecutor callExecutor = new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC());
 
     @BeforeEach
     void setUp() {
@@ -73,12 +76,13 @@ class JoobleJobProviderTest {
     @Test
     void doesNotLogFailureUrlOrResponseBody(CapturedOutput output) throws Exception {
         String responseSecret = "synthetic-provider-secret";
-        when(callExecutor.execute(Mockito.eq("JOOBLE"), Mockito.any()))
-                .thenThrow(new IllegalStateException("dummy-key-123 " + responseSecret));
+        mockServer.expect(requestTo("https://jooble.example.test/api/dummy-key-123"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withServerError().body(responseSecret));
 
         SearchContext context = SearchContext.builder().keywords(List.of("java")).location("Lodz").build();
         assertThat(joobleProvider.fetchOffers(context)).isEmpty();
-        assertThat(output.getAll()).contains("Offer provider request failed")
+        assertThat(output.getAll()).contains("Provider JOOBLE failed (HTTP_5XX)")
                 .doesNotContain("dummy-key-123", responseSecret);
     }
 
@@ -103,14 +107,12 @@ class JoobleJobProviderTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(objectMapper.writeValueAsString(mockResponse), MediaType.APPLICATION_JSON));
 
-        when(callExecutor.execute(Mockito.eq("JOOBLE"), Mockito.any())).thenAnswer(invocation -> {
-            @SuppressWarnings("unchecked")
-            java.util.concurrent.Callable<JoobleResponse> callable = invocation.getArgument(1);
-            return callable.call();
-        });
-
-        // When
-        List<JobOfferRecord> offers = joobleProvider.fetchOffers(context);
+        var metrics = new ProviderRunMetrics();
+        List<JobOfferRecord> offers = joobleProvider.fetchOffers(context, metrics);
+        assertThat(metrics.snapshot().get("JOOBLE").total().counts())
+                .containsEntry(REQUESTS, 1L).containsEntry(SUCCESSFUL_REQUESTS, 1L)
+                .containsEntry(RECEIVED_OFFERS, 2L).containsEntry(LOCATION_FILTERED, 1L)
+                .containsEntry(RETURNED_OFFERS, 1L);
 
         // Then
         mockServer.verify();

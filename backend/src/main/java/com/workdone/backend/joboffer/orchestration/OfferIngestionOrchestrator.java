@@ -7,6 +7,10 @@ import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.OfferStatus;
+import com.workdone.backend.common.util.ProviderErrorMetrics;
+import com.workdone.backend.common.util.ProviderErrorType;
+import com.workdone.backend.common.util.ProviderRunMetrics.Counter;
+import com.workdone.backend.common.util.ProviderRunMetrics.Row;
 import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.storage.OfferStore;
@@ -17,10 +21,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -40,22 +43,30 @@ public class OfferIngestionOrchestrator {
     private final DynamicConfigService dynamicConfigService;
     private final AiExecutionPolicy aiPolicy;
     private final OfferClassificationService classificationService;
+    private final ProviderErrorMetrics providerErrorMetrics;
 
     private final AtomicBoolean isIngestionRunning = new AtomicBoolean(false);
+
+    private volatile IngestionMetrics.Report lastReport;
+
+    public IngestionMetrics.Report lastReport() {
+        return lastReport;
+    }
 
     @Scheduled(cron = "${workdone.scheduling.ingestion-cron}", zone = "${workdone.scheduling.zone-id}")
     public void runIngestion() {
         if (!isIngestionRunning.compareAndSet(false, true)) return;
 
         IngestionMetrics metrics = new IngestionMetrics();
+        boolean completed = false;
         try {
             log.info("🚀 [INGESTION] Startujemy nowy run...");
             var budget = aiPolicy.startRun();
 
             float[] candidateVector = candidateProfileService.getCandidateVector();
             List<SearchContext> contexts = searchParametersProvider.getContexts();
-            List<JobOfferRecord> allNewOffers = new ArrayList<>();
-            Map<String, List<JobOfferRecord>> fetchCache = new HashMap<>();
+            List<SourcedOffer> allNewOffers = new ArrayList<>();
+            Set<String> fetchedRequests = new HashSet<>();
             Set<String> seenInRun = new HashSet<>();
 
             // KROK 1: Ingestia i Deduplikacja wstępna
@@ -74,75 +85,68 @@ public class OfferIngestionOrchestrator {
                     .build() : contexts.getFirst();
 
             for (JobProvider provider : globalProviders) {
-                fetchAndCollect(provider, fallbackContext, fetchCache, seenInRun, allNewOffers, metrics);
+                fetchAndCollect(provider, fallbackContext, fetchedRequests, seenInRun, allNewOffers, metrics);
             }
 
             for (SearchContext context : contexts) {
                 for (JobProvider provider : contextualProviders) {
-                    fetchAndCollect(provider, context, fetchCache, seenInRun, allNewOffers, metrics);
+                    fetchAndCollect(provider, context, fetchedRequests, seenInRun, allNewOffers, metrics);
                 }
             }
 
+            if (Thread.currentThread().isInterrupted()) return;
             if (allNewOffers.isEmpty()) {
-                log.info("🏁 [INGESTION] Koniec. Brak nowych ofert. {}", metrics);
+                completed = true;
                 return;
             }
 
-            // KROK 2: Faza 1 - Embedding i Szybki Scoring
-            List<OfferProcessor.ProcessingResult> candidates = new ArrayList<>();
-            List<float[]> vectors = embeddingService.embedOffers(allNewOffers);
-
+            List<SourcedOffer> staged = new ArrayList<>();
+            var vectors = embeddingService.embedOffers(allNewOffers.stream().map(SourcedOffer::offer).toList());
             for (int i = 0; i < allNewOffers.size(); i++) {
-                JobOfferRecord offer = allNewOffers.get(i);
-                float[] vector = (vectors.size() > i) ? vectors.get(i) : null;
-                // Local hashes are incompatible with historical remote vectors.
-                var result = offerProcessor.preProcess(offer, candidateVector, vector);
+                var candidate = allNewOffers.get(i);
+                float[] vector = vectors.size() > i ? vectors.get(i) : null;
+                var result = offerProcessor.preProcess(candidate.offer(), candidateVector, vector);
                 if (result.processed()) {
-                    metrics.processedPreAI++;
-                    candidates.add(result);
+                    staged.add(new SourcedOffer(result.offer(), candidate.row()));
                 } else {
-                    switch (result.outcome()) {
-                        case FILTERED -> metrics.failedMustHave++;
-                        case WRITE_FAILED -> metrics.writeFailures++;
-                        case UNCHANGED -> metrics.alreadyExists++;
-                        case PROCESSED -> throw new IllegalStateException("Processed offer missing from candidates");
-                    }
+                    recordOutcome(metrics, candidate.row(), result.outcome());
                 }
             }
 
-            List<OfferProcessor.ProcessingResult> finalResults = candidates.stream()
-                    .sorted(Comparator.comparing((OfferProcessor.ProcessingResult r) -> r.offer().matchingScore()).reversed())
-                    .map(res -> offerProcessor.complete(res.offer(), budget))
-                    .filter(result -> {
-                        if (result.outcome() == OfferProcessor.Outcome.WRITE_FAILED) metrics.writeFailures++;
-                        return result.processed();
-                    })
-                    .toList();
+            JobOfferRecord best = null;
+            for (var candidate : staged.stream()
+                    .sorted(Comparator.comparing((SourcedOffer candidate) -> candidate.offer().matchingScore()).reversed())
+                    .toList()) {
+                var result = offerProcessor.complete(candidate.offer(), budget);
+                recordOutcome(metrics, candidate.row(), result.outcome());
+                if (!result.processed()) continue;
 
-            for (var result : finalResults) {
                 Status status = result.analysis().status();
                 if (status == Status.AI) metrics.aiSuccesses++;
                 if (status == Status.FAILED) metrics.aiFailures++;
                 if (status == Status.SKIPPED) metrics.aiSkips++;
                 if (status == Status.LOCAL_ONLY) metrics.localOnly++;
                 if (result.band() == MatchingBand.INSTANT) metrics.instantFound++;
+
+                var offer = result.offer();
+                if (best == null || offer.priorityScore() > best.priorityScore()) best = offer;
             }
             metrics.aiAttempts = budget.attempts();
 
-            // KROK 4: Fallback na najlepszą ofertę (jeśli nie było INSTANT)
-            JobOfferRecord best = finalResults.stream()
-                    .map(OfferProcessor.ProcessingResult::offer)
-                    .max(Comparator.comparing(JobOfferRecord::priorityScore))
-                    .orElse(null);
-
             sendBestOfferFallbackIfNeeded(metrics.instantFound, best);
-
-            log.info("🏁 [INGESTION] Run zakończony. {}", metrics);
+            completed = true;
 
         } catch (RuntimeException e) {
             log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
         } finally {
-            isIngestionRunning.set(false);
+            try {
+                lastReport = metrics.report(completed);
+                log.info("Ingestion completed={} {}", completed, lastReport.totals());
+                lastReport.providers().forEach((provider, results) ->
+                        log.info("Provider {} {} sources={}", provider, results.total(), results.sources()));
+            } finally {
+                isIngestionRunning.set(false);
+            }
         }
     }
 
@@ -202,50 +206,59 @@ public class OfferIngestionOrchestrator {
         log.info("Best-offer fallback selected.");
     }
 
-    private void fetchAndCollect(JobProvider provider,
-                                 SearchContext context,
-                                 Map<String, List<JobOfferRecord>> fetchCache,
-                                 Set<String> seenInRun,
-                                 List<JobOfferRecord> allNewOffers,
-                                 IngestionMetrics metrics) {
-        String requestKey = provider.requestKey(context);
-        List<JobOfferRecord> raw;
-        if (fetchCache.containsKey(requestKey)) {
-            raw = fetchCache.get(requestKey);
-            log.debug("Provider {} request reused within ingestion cycle.", provider.sourceName());
-        } else {
-            try {
-                raw = provider.fetchOffers(context);
-                fetchCache.put(requestKey, raw);
-            } catch (Exception e) {
-                log.warn("Provider {} failed ({})", provider.sourceName(), e.getClass().getSimpleName());
-                return;
-            }
+    private void fetchAndCollect(JobProvider provider, SearchContext context, Set<String> fetchedRequests,
+            Set<String> seenInRun, List<SourcedOffer> allNewOffers, IngestionMetrics metrics) {
+        if (Thread.currentThread().isInterrupted()) return;
+        String name = provider.sourceName();
+        metrics.providers.row(name, null);
+        List<JobOfferRecord> offers;
+        try {
+            if (!fetchedRequests.add(provider.requestKey(context))) return;
+            offers = Objects.requireNonNull(provider.fetchOffers(context, metrics.providers));
+        } catch (RuntimeException e) {
+            var row = metrics.providers.row(name, null);
+            row.error(ProviderErrorType.OTHER);
+            providerErrorMetrics.increment(name, ProviderErrorType.OTHER);
+            log.warn("Provider {} failed outside HTTP ({})", name, e.getClass().getSimpleName());
+            return;
         }
 
-        metrics.totalFetched += raw.size();
+        metrics.returnedOffers += offers.size();
+        for (var raw : offers) {
+            Row row = metrics.providers.row(name, provider.sourceOf(raw));
+            JobOfferRecord offer = offerEnricher.cleanAndEnrich(raw);
+            if (seenInRun.contains(offer.sourceUrl()) || seenInRun.contains(offer.fingerprint())
+                    || store.existsBySourceOrFingerprint(offer)) {
+                recordOutcome(metrics, row, OfferProcessor.Outcome.UNCHANGED);
+                continue;
+            }
 
-        List<JobOfferRecord> unique = raw.stream()
-                .map(offerEnricher::cleanAndEnrich)
-                .filter(offer -> {
-                    boolean seen = seenInRun.contains(offer.sourceUrl()) || seenInRun.contains(offer.fingerprint());
-                    if (seen) {
-                        metrics.alreadyExists++;
-                        return false;
-                    }
-
-                    boolean exists = store.existsBySourceOrFingerprint(offer);
-                    if (exists) {
-                        metrics.alreadyExists++;
-                        return false;
-                    }
-
-                    seenInRun.add(offer.sourceUrl());
-                    seenInRun.add(offer.fingerprint());
-                    return true;
-                })
-                .toList();
-
-        allNewOffers.addAll(unique);
+            seenInRun.add(offer.sourceUrl());
+            seenInRun.add(offer.fingerprint());
+            allNewOffers.add(new SourcedOffer(offer, row));
+        }
     }
+
+    private void recordOutcome(IngestionMetrics metrics, Row row, OfferProcessor.Outcome outcome) {
+        switch (outcome) {
+            case FILTERED -> {
+                metrics.mustHaveFiltered++;
+                row.increment(Counter.MUST_HAVE_FILTERED);
+            }
+            case WRITE_FAILED -> {
+                metrics.writeFailures++;
+                row.increment(Counter.WRITE_FAILURES);
+            }
+            case UNCHANGED -> {
+                metrics.duplicates++;
+                row.increment(Counter.DUPLICATES);
+            }
+            case PROCESSED -> {
+                metrics.processed++;
+                row.increment(Counter.PROCESSED);
+            }
+        }
+    }
+
+    private record SourcedOffer(JobOfferRecord offer, Row row) {}
 }

@@ -28,7 +28,7 @@ class OwnerAccessTest {
 
     @Test
     void protectedRoutesRejectAnonymousAndInvalidCredentials() throws Exception {
-        for (String path : new String[]{"/api/admin/config/status", "/api/admin/test/provider-metrics",
+        for (String path : new String[]{"/api/admin/config/status", "/api/admin/test/provider-metrics", "/api/admin/test/ingestion-metrics",
                 "/v3/api-docs", "/swagger-ui/index.html", "/actuator", "/actuator/env",
                 "/actuator/health/db"}) {
             mvc.perform(get(path)).andExpect(status().isUnauthorized());

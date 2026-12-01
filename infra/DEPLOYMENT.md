@@ -70,7 +70,9 @@ URL-i webhooków w historii poleceń, logach proxy lub zgłoszeniach.
 Compose ustawia `DB_HOST=postgres-workdone`, `DB_PORT=5432` oraz stałą
 ścieżkę `WORKDONE_PROFILE_DIRECTORY` wewnątrz kontenera. Zmienne Discorda i
 dostawców ofert są opisane w [szablonie](.env.example). Domyślnie wysyłka
-Discord i wszystkie źródła są wyłączone. Aby przyjmować akcje Discord,
+Discord i wszystkie źródła są wyłączone. Po włączeniu RSS można osobno
+włączyć lub wyłączyć We Work Remotely i Remote OK. Zobacz
+[ustawienia i diagnostykę](../ReadME.md#źródła-i-diagnostyka). Aby przyjmować akcje Discord,
 skonfiguruj publiczny klucz aplikacji i identyfikatory właściciela, gildii
 oraz kanału interakcji. Kanał wysyłki bota ma osobny identyfikator.
 Przekaż callback przez TLS bez zmiany treści i nagłówków podpisu. Ruch do
@@ -147,6 +149,28 @@ PostgreSQL dopuszcza 20 połączeń i 64 MiB `shared_buffers`. Sprawdź
 `docker stats --no-stream` dla identyfikatorów obu usług pod obciążeniem,
 w tym podczas startu i migracji. To parametry startowe. Zużycie na QNAP
 nie zostało zmierzone.
+
+## Ręczna aktualizacja działającej instalacji
+
+Po udanym CI na `main` GitHub Container Registry publikuje ten sam obraz
+pod tagami `latest` i `sha-<pełny-commit>`. Zapisz dotychczasowy digest
+backendu do wycofania. Skopiuj bieżące pliki Compose i skrypt WorkDone na
+NAS. Zachowaj istniejący `.env`, obrazy bazy, katalog PGDATA i katalog CV.
+Jeśli chcesz użyć ruchomego tagu, ustaw w `.env`:
+
+```dotenv
+WORKDONE_BACKEND_IMAGE=ghcr.io/widlakolak/workdone/backend:latest
+```
+
+```sh
+sh infra/deploy.sh --check
+sh infra/deploy.sh --backend-only
+```
+
+Zachowaj `WORKDONE_USE_PROXY=true` przy obu poleceniach, jeśli instalacja
+korzysta z pliku proxy. Skrypt pobierze wybrany backend i poczeka na health.
+Po aktualizacji sprawdź health, uwierzytelnienie i raport po pierwszym
+skanie. Tag SHA lub digest pozwala powtórzyć konkretną wersję.
 
 ## Wycofanie
 

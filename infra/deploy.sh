@@ -80,8 +80,8 @@ case "$physical_profile_dir/" in "$physical_data_dir/"*) fail 'Profile directory
 case "$physical_data_dir/" in "$physical_profile_dir/"*) fail 'PostgreSQL data overlaps the profile directory' ;; esac
 
 printf '%s\n' "$backend_image" | grep -Eq \
-    '^ghcr\.io/widlakolak/workdone/backend(:sha-[0-9a-f]{40}|@sha256:[0-9a-f]{64})$' \
-    || fail 'Select a WorkDone sha-<commit> image or an immutable digest'
+    '^ghcr\.io/widlakolak/workdone/backend(:latest|:sha-[0-9a-f]{40}|@sha256:[0-9a-f]{64})$' \
+    || fail 'Select the WorkDone latest tag, a sha-<commit> tag or an immutable digest'
 printf '%s\n' "$db_image" | grep -Eq '^([A-Za-z0-9._:/-]+@)?sha256:[0-9a-f]{64}$' \
     || fail 'Pin PostgreSQL to a repository digest or an existing local image ID'
 docker image inspect "$db_image" >/dev/null 2>&1 || fail 'Load the pinned PostgreSQL image locally first'

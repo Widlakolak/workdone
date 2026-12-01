@@ -1,28 +1,31 @@
 package com.workdone.backend.joboffer.orchestration;
 
+import com.workdone.backend.ai.model.OfferAiProperties;
 import com.workdone.backend.common.config.WorkDoneProperties;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.OfferStatus;
+import com.workdone.backend.common.util.ProviderErrorMetrics;
+import com.workdone.backend.common.util.ProviderRunMetrics;
+import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
-import com.workdone.backend.joboffer.analysis.*;
+import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.joboffer.orchestration.OfferProcessor;
-import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
-import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.profile.service.CandidateProfileService;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.mock.env.MockEnvironment;
-import com.workdone.backend.ai.model.OfferAiProperties;
-import static com.workdone.backend.joboffer.orchestration.OfferProcessor.Outcome.*;
 
-import java.time.LocalDateTime;
-import java.util.List;
-
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
+import static com.workdone.backend.joboffer.orchestration.OfferProcessor.Outcome.WRITE_FAILED;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -71,7 +74,8 @@ class OfferIngestionOrchestratorFallbackTest {
                 searchParametersProvider,
                 dynamicConfigService,
                 aiPolicy,
-                classificationService
+                classificationService,
+                new ProviderErrorMetrics()
         );
     }
 
@@ -88,17 +92,17 @@ class OfferIngestionOrchestratorFallbackTest {
         when(candidateProfileService.getCandidateVector()).thenReturn(new float[]{0.1f});
         when(searchParametersProvider.getContexts()).thenReturn(List.of(context));
         when(provider.sourceName()).thenReturn("TEST_PROVIDER");
-        when(provider.fetchOffers(context)).thenReturn(List.of(rawOffer));
+        when(provider.fetchOffers(eq(context), any())).thenReturn(List.of(rawOffer));
         when(offerEnricher.cleanAndEnrich(rawOffer)).thenReturn(rawOffer);
         when(store.existsBySourceOrFingerprint(rawOffer)).thenReturn(false);
         when(embeddingService.embedOffers(any())).thenReturn(List.of(new float[]{0.1f}));
 
         // Mockujemy nową logikę OfferProcessor
         when(offerProcessor.preProcess(eq(rawOffer), any(), any()))
-                .thenReturn(new OfferProcessor.ProcessingResult(preProcessedOffer, null, PROCESSED, null));
+                .thenReturn(new OfferProcessor.ProcessingResult(preProcessedOffer, null, OfferProcessor.Outcome.PROCESSED, null));
 
         when(offerProcessor.complete(eq(preProcessedOffer), any()))
-                .thenReturn(new OfferProcessor.ProcessingResult(finalOffer, MatchingBand.DIGEST, PROCESSED, OfferScoringResult.localOnly()));
+                .thenReturn(new OfferProcessor.ProcessingResult(finalOffer, MatchingBand.DIGEST, OfferProcessor.Outcome.PROCESSED, OfferScoringResult.localOnly()));
         when(dynamicConfigService.isBestOfferFallbackEnabled()).thenReturn(true);
 
         orchestrator.runIngestion();
@@ -114,7 +118,7 @@ class OfferIngestionOrchestratorFallbackTest {
         when(candidateProfileService.getCandidateVector()).thenReturn(null);
         when(searchParametersProvider.getContexts()).thenReturn(List.of(context));
         when(provider.sourceName()).thenReturn("TEST_PROVIDER");
-        when(provider.fetchOffers(context)).thenReturn(List.of(rawOffer));
+        when(provider.fetchOffers(eq(context), any())).thenReturn(List.of(rawOffer));
         when(offerEnricher.cleanAndEnrich(rawOffer)).thenReturn(rawOffer);
         when(store.existsBySourceOrFingerprint(rawOffer)).thenReturn(false);
         when(embeddingService.embedOffers(any())).thenReturn(List.of(new float[]{0.1f}));
@@ -124,7 +128,7 @@ class OfferIngestionOrchestratorFallbackTest {
 
         orchestrator.runIngestion();
 
-        Mockito.verify(provider).fetchOffers(context);
+        Mockito.verify(provider).fetchOffers(eq(context), any());
     }
 
     @Test
@@ -134,20 +138,83 @@ class OfferIngestionOrchestratorFallbackTest {
         SearchContext context = SearchContext.builder().location("Poland").build();
         when(searchParametersProvider.getContexts()).thenReturn(List.of(context));
         when(provider.sourceName()).thenReturn("TEST_PROVIDER");
-        when(provider.fetchOffers(context)).thenReturn(List.of(failed, valid));
+        when(provider.fetchOffers(eq(context), any())).thenReturn(List.of(failed, valid));
         when(offerEnricher.cleanAndEnrich(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(embeddingService.embedOffers(any())).thenReturn(List.of());
         when(offerProcessor.preProcess(eq(failed), any(), any()))
                 .thenReturn(new OfferProcessor.ProcessingResult(failed, null, WRITE_FAILED, null));
         when(offerProcessor.preProcess(eq(valid), any(), any()))
-                .thenReturn(new OfferProcessor.ProcessingResult(valid, null, PROCESSED, null));
+                .thenReturn(new OfferProcessor.ProcessingResult(valid, null, OfferProcessor.Outcome.PROCESSED, null));
         when(offerProcessor.complete(eq(valid), any()))
-                .thenReturn(new OfferProcessor.ProcessingResult(valid, MatchingBand.TRACKING, PROCESSED, OfferScoringResult.localOnly()));
+                .thenReturn(new OfferProcessor.ProcessingResult(valid, MatchingBand.TRACKING, OfferProcessor.Outcome.PROCESSED, OfferScoringResult.localOnly()));
 
         orchestrator.runIngestion();
 
         Mockito.verify(offerProcessor, Mockito.never()).complete(eq(failed), any());
         Mockito.verify(offerProcessor).complete(eq(valid), any());
+    }
+
+    @Test
+    void failedProviderDoesNotStopTheNextAndCachedRequestsAreNotCountedTwice() {
+        JobProvider failed = mock(JobProvider.class);
+        when(failed.sourceName()).thenReturn("FAILED_PROVIDER");
+        when(failed.scope()).thenReturn(JobProvider.Scope.GLOBAL);
+        when(failed.requestKey(any())).thenReturn("failed");
+        when(failed.fetchOffers(any(), any())).thenThrow(new IllegalStateException("Synthetic private details"));
+
+        JobOfferRecord duplicate = createSampleOffer("duplicate");
+        JobOfferRecord filtered = createSampleOffer("filtered");
+        JobOfferRecord staged = createSampleOffer("staged");
+        JobOfferRecord writeFailed = createSampleOffer("write-failed");
+        JobOfferRecord completed = staged.withPriorityScore(70.0);
+        SearchContext context = SearchContext.builder().location("Fixture").build();
+
+        when(searchParametersProvider.getContexts()).thenReturn(List.of(context, context));
+        when(provider.sourceName()).thenReturn("RSS_AGGREGATOR");
+        when(provider.requestKey(any())).thenReturn("rss");
+        when(provider.sourceOf(any())).thenReturn("Test Feed");
+        when(provider.fetchOffers(any(), any())).thenAnswer(invocation -> {
+            ProviderRunMetrics metrics = invocation.getArgument(1);
+            var row = metrics.row("RSS_AGGREGATOR", "Test Feed");
+            row.increment(REQUESTS);
+            row.increment(SUCCESSFUL_REQUESTS);
+            row.add(RECEIVED_OFFERS, 5);
+            row.increment(LOCATION_FILTERED);
+            row.add(RETURNED_OFFERS, 4);
+            return List.of(duplicate, filtered, staged, writeFailed);
+        });
+        when(offerEnricher.cleanAndEnrich(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(store.existsBySourceOrFingerprint(duplicate)).thenReturn(true);
+        when(embeddingService.embedOffers(any())).thenReturn(List.of());
+        when(offerProcessor.preProcess(eq(filtered), any(), any())).thenReturn(OfferProcessor.ProcessingResult.skipped());
+        when(offerProcessor.preProcess(eq(writeFailed), any(), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(writeFailed, null, WRITE_FAILED, null));
+        when(offerProcessor.preProcess(eq(staged), any(), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(staged, null, OfferProcessor.Outcome.PROCESSED, null));
+        when(offerProcessor.complete(eq(staged), any()))
+                .thenReturn(new OfferProcessor.ProcessingResult(completed, MatchingBand.DIGEST, OfferProcessor.Outcome.PROCESSED,
+                        OfferScoringResult.localOnly()));
+
+        var orchestrator = new OfferIngestionOrchestrator(List.of(failed, provider), offerEnricher, store,
+                offerProcessor, candidateProfileService, notifier, embeddingService, searchParametersProvider,
+                dynamicConfigService, aiPolicy, classificationService, new ProviderErrorMetrics());
+        orchestrator.runIngestion();
+
+        Mockito.verify(provider).fetchOffers(eq(context), any());
+        var report = orchestrator.lastReport();
+        assertThat(report.completed()).isTrue();
+        assertThat(report.receivedOffers()).isEqualTo(5);
+        assertThat(report.returnedOffers()).isEqualTo(4);
+        assertThat(report.duplicates()).isOne();
+        assertThat(report.mustHaveFiltered()).isOne();
+        assertThat(report.processed()).isOne();
+        assertThat(report.writeFailures()).isOne();
+        assertThat(report.providers().get("FAILED_PROVIDER").total().errors())
+                .containsEntry(com.workdone.backend.common.util.ProviderErrorType.OTHER, 1L);
+        assertThat(report.providers().get("RSS_AGGREGATOR").sources().get("Test Feed").counts())
+                .containsEntry(REQUESTS, 1L).containsEntry(LOCATION_FILTERED, 1L)
+                .containsEntry(DUPLICATES, 1L).containsEntry(MUST_HAVE_FILTERED, 1L)
+                .containsEntry(PROCESSED, 1L).containsEntry(WRITE_FAILURES, 1L);
     }
 
     @Test

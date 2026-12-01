@@ -1,0 +1,75 @@
+package com.workdone.backend.common.util;
+
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+public final class ProviderRunMetrics {
+
+    public enum Counter {
+        REQUESTS, SUCCESSFUL_REQUESTS, FAILED_REQUESTS, RECEIVED_OFFERS, RETURNED_OFFERS,
+        LOCATION_FILTERED, KEYWORD_FILTERED, INVALID_OFFERS, DUPLICATES, MUST_HAVE_FILTERED,
+        PROCESSED, WRITE_FAILURES
+    }
+
+    private final Map<String, Map<String, Row>> providers = new LinkedHashMap<>();
+
+    public Row row(String provider, String source) {
+        return providers.computeIfAbsent(provider, ignored -> new LinkedHashMap<>())
+                .computeIfAbsent(source, ignored -> new Row());
+    }
+
+    public Map<String, ProviderSummary> snapshot() {
+        var summary = new LinkedHashMap<String, ProviderSummary>();
+        providers.forEach((provider, rows) -> {
+            var total = new Row();
+            var sources = new LinkedHashMap<String, Summary>();
+            rows.forEach((source, row) -> {
+                total.merge(row);
+                if (source != null) sources.put(source, row.snapshot());
+            });
+            summary.put(provider, new ProviderSummary(total.snapshot(), Map.copyOf(sources)));
+        });
+        return Map.copyOf(summary);
+    }
+
+    public record ProviderSummary(Summary total, Map<String, Summary> sources) {}
+
+    public record Summary(Map<Counter, Long> counts, Map<ProviderErrorType, Long> errors, long executionMillis) {}
+
+    public static final class Row {
+        private final EnumMap<Counter, Long> counts = new EnumMap<>(Counter.class);
+        private final EnumMap<ProviderErrorType, Long> errors = new EnumMap<>(ProviderErrorType.class);
+        private long executionNanos;
+
+        public void add(Counter counter, long amount) {
+            counts.merge(counter, amount, Long::sum);
+        }
+
+        public void increment(Counter counter) {
+            add(counter, 1);
+        }
+
+        public void error(ProviderErrorType type) {
+            errors.merge(type, 1L, Long::sum);
+        }
+
+        public void addElapsed(long startedNanos) {
+            executionNanos += System.nanoTime() - startedNanos;
+        }
+
+        private void merge(Row other) {
+            other.counts.forEach(this::add);
+            other.errors.forEach((type, count) -> errors.merge(type, count, Long::sum));
+            executionNanos += other.executionNanos;
+        }
+
+        private Summary snapshot() {
+            var values = new EnumMap<Counter, Long>(Counter.class);
+            for (Counter counter : Counter.values()) values.put(counter, counts.getOrDefault(counter, 0L));
+            return new Summary(Map.copyOf(values), Map.copyOf(errors),
+                    TimeUnit.NANOSECONDS.toMillis(executionNanos));
+        }
+    }
+}

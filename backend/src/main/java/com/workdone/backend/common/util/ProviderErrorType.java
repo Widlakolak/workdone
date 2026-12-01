@@ -2,8 +2,19 @@ package com.workdone.backend.common.util;
 
 public enum ProviderErrorType {
     TIMEOUT,
+    NETWORK,
     HTTP_4XX,
     HTTP_5XX,
+    HTTP_GONE,
+    RATE_LIMITED,
+    RATE_LIMIT_COOLDOWN,
+    REDIRECT,
+    INVALID_RESPONSE,
+    INVALID_FEED,
+    UNEXPECTED_CONTENT_TYPE,
+    RESPONSE_TOO_LARGE,
+    INVALID_CONFIGURATION,
+    INTERRUPTED,
     OTHER,
     CIRCUIT_OPEN
 }

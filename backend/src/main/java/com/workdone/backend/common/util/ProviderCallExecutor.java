@@ -1,145 +1,188 @@
 package com.workdone.backend.common.util;
 
+import com.workdone.backend.common.util.ProviderRunMetrics.Row;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.client.UnknownContentTypeException;
 
+import java.io.IOException;
+import java.net.SocketTimeoutException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeoutException;
+
+import static com.workdone.backend.common.util.ProviderErrorType.*;
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 
 @Slf4j
 @Component
 public class ProviderCallExecutor {
 
-    private static final int MAX_ATTEMPTS = 3;
     private static final long BACKOFF_MS = 350L;
     private static final int FAILURE_THRESHOLD = 4;
     private static final Duration CIRCUIT_OPEN_DURATION = Duration.ofSeconds(45);
+    private static final Duration DEFAULT_RATE_LIMIT = Duration.ofMinutes(1);
+    private static final Duration MAX_RATE_LIMIT = Duration.ofMinutes(15);
 
     private final ProviderErrorMetrics providerErrorMetrics;
+    private final Clock clock;
     private final ConcurrentHashMap<String, CircuitState> circuits = new ConcurrentHashMap<>();
 
-    public ProviderCallExecutor(ProviderErrorMetrics providerErrorMetrics) {
+    public ProviderCallExecutor(ProviderErrorMetrics providerErrorMetrics, Clock clock) {
         this.providerErrorMetrics = providerErrorMetrics;
+        this.clock = clock;
     }
 
-    public <T> T execute(String providerName, Callable<T> action) throws Exception {
-        CircuitState state = circuits.computeIfAbsent(providerName, ignored -> new CircuitState());
-        if (state.isOpen()) {
-            providerErrorMetrics.increment(providerName, ProviderErrorType.CIRCUIT_OPEN);
-            throw new ProviderCircuitBreakerOpenException(providerName, state.openUntil());
+    public <T> T execute(String source, Row row, boolean retryTransportFailure, Callable<T> action) throws Exception {
+        CircuitState state = circuits.computeIfAbsent(source, ignored -> new CircuitState());
+        var blocked = state.blocked(clock.instant());
+        if (blocked != null) {
+            recordError(source, row, blocked);
+            throw new RequestFailure(blocked);
         }
 
-        Exception lastException = null;
-
-        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        int maxAttempts = retryTransportFailure ? 2 : 1;
+        for (int attempt = 1; ; attempt++) {
+            if (Thread.currentThread().isInterrupted()) {
+                recordError(source, row, INTERRUPTED);
+                throw new InterruptedException();
+            }
+            row.increment(REQUESTS);
             try {
                 T result = action.call();
+                row.increment(SUCCESSFUL_REQUESTS);
                 state.onSuccess();
                 return result;
             } catch (Exception ex) {
-                lastException = ex;
-                providerErrorMetrics.increment(providerName, classify(ex));
-                boolean retryable = isRetryable(ex);
-                if (!retryable || attempt == MAX_ATTEMPTS) {
-                    state.onFailure();
+                var type = classify(ex);
+                row.increment(FAILED_REQUESTS);
+                recordError(source, row, type);
+                if (type == INTERRUPTED) Thread.currentThread().interrupt();
+                if (attempt >= maxAttempts || (type != TIMEOUT && type != NETWORK)) {
+                    if (type != INTERRUPTED) state.onFailure(type, clock.instant(), retryAfter(ex));
                     throw ex;
                 }
-                log.warn("⏱️ [{}] Próba {}/{} nieudana ({}). Retry za {} ms...",
-                        providerName, attempt, MAX_ATTEMPTS, ex.getClass().getSimpleName(), BACKOFF_MS);
-                sleepBackoff();
+                try {
+                    Thread.sleep(BACKOFF_MS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    recordError(source, row, INTERRUPTED);
+                    throw interrupted;
+                }
             }
         }
-
-        state.onFailure();
-        throw lastException;
     }
 
-    private boolean isRetryable(Exception ex) {
-        if (ex instanceof ResourceAccessException) {
-            return true;
+    public void recordError(String source, Row row, ProviderErrorType type) {
+        row.error(type);
+        providerErrorMetrics.increment(source, type);
+        if (type != CIRCUIT_OPEN && type != RATE_LIMIT_COOLDOWN) {
+            log.warn("Provider {} failed ({})", source, type);
         }
-        String message = ex.getMessage();
-        if (message == null) {
-            return false;
-        }
-        String normalized = message.toLowerCase();
-        return normalized.contains("timeout") || normalized.contains("timed out")
-                || normalized.contains("i/o error") || normalized.contains("connection reset");
     }
 
-    private void sleepBackoff() {
+    private static ProviderErrorType classify(Exception exception) {
+        if (Thread.currentThread().isInterrupted()) return INTERRUPTED;
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            switch (cause) {
+                case RequestFailure rejected -> { return rejected.type; }
+                case RestClientResponseException response -> { return httpType(response.getStatusCode().value()); }
+                case SocketTimeoutException timeout -> { return TIMEOUT; }
+                case TimeoutException timeout -> { return TIMEOUT; }
+                case InterruptedException interrupted -> { return INTERRUPTED; }
+                case HttpMessageConversionException invalid -> { return INVALID_RESPONSE; }
+                case UnknownContentTypeException invalidType -> { return UNEXPECTED_CONTENT_TYPE; }
+                case IOException io -> { return NETWORK; }
+                default -> { }
+            }
+        }
+        return OTHER;
+    }
+
+    private static ProviderErrorType httpType(int status) {
+        if (status == 410) return HTTP_GONE;
+        if (status == 429) return RATE_LIMITED;
+        if (status >= 500) return HTTP_5XX;
+        if (status >= 400) return HTTP_4XX;
+        if (status >= 300) return REDIRECT;
+        return INVALID_RESPONSE;
+    }
+
+    private static String retryAfter(Exception exception) {
+        if (exception instanceof RequestFailure failure) return failure.retryAfter;
+        if (exception instanceof RestClientResponseException response && response.getResponseHeaders() != null) {
+            return response.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        }
+        return null;
+    }
+
+    private static Duration rateLimitDelay(String value, Instant now) {
+        if (value == null || value.length() > 128) return DEFAULT_RATE_LIMIT;
         try {
-            Thread.sleep(BACKOFF_MS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
+            String trimmed = value.strip();
+            Duration delay = trimmed.matches("[0-9]{1,18}")
+                    ? Duration.ofSeconds(Long.parseLong(trimmed))
+                    : Duration.between(now, ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant());
+            if (delay.isZero() || delay.isNegative()) return Duration.ofSeconds(1);
+            return delay.compareTo(MAX_RATE_LIMIT) > 0 ? MAX_RATE_LIMIT : delay;
+        } catch (DateTimeParseException e) {
+            return DEFAULT_RATE_LIMIT;
         }
     }
 
-    private ProviderErrorType classify(Exception ex) {
-        if (isTimeout(ex)) {
-            return ProviderErrorType.TIMEOUT;
+    public static final class RequestFailure extends RuntimeException {
+        private final ProviderErrorType type;
+        private final String retryAfter;
+
+        public RequestFailure(ProviderErrorType type) {
+            this(type, null);
         }
-        if (ex instanceof RestClientResponseException responseException) {
-            int status = responseException.getStatusCode().value();
-            if (status >= 500) {
-                return ProviderErrorType.HTTP_5XX;
-            }
-            if (status >= 400) {
-                return ProviderErrorType.HTTP_4XX;
-            }
+
+        private RequestFailure(ProviderErrorType type, String retryAfter) {
+            super(type.name());
+            this.type = type;
+            this.retryAfter = retryAfter;
         }
-        return ProviderErrorType.OTHER;
+
+        public static RequestFailure http(int status, String retryAfter) {
+            return new RequestFailure(httpType(status), retryAfter);
+        }
     }
 
-    private boolean isTimeout(Exception ex) {
-        if (ex instanceof ResourceAccessException) {
-            return true;
-        }
-        String message = ex.getMessage();
-        if (message == null) {
-            return false;
-        }
-        String normalized = message.toLowerCase();
-        return normalized.contains("timeout") || normalized.contains("timed out")
-                || normalized.contains("i/o error") || normalized.contains("connection reset");
-    }
+    private static final class CircuitState {
+        private int consecutiveFailures;
+        private Instant blockedUntil = Instant.MIN;
+        private ProviderErrorType blockedReason;
 
-    private final class CircuitState {
-        private int consecutiveFailures = 0;
-        private Instant openUntil;
-
-        synchronized boolean isOpen() {
-            if (openUntil == null) {
-                return false;
-            }
-            if (Instant.now().isAfter(openUntil)) {
-                openUntil = null;
-                consecutiveFailures = 0;
-                return false;
-            }
-            return true;
+        synchronized ProviderErrorType blocked(Instant now) {
+            if (now.isBefore(blockedUntil)) return blockedReason;
+            return null;
         }
 
         synchronized void onSuccess() {
             consecutiveFailures = 0;
-            openUntil = null;
+            blockedUntil = Instant.MIN;
         }
 
-        synchronized void onFailure() {
-            consecutiveFailures++;
-            if (consecutiveFailures >= FAILURE_THRESHOLD) {
-                openUntil = Instant.now().plus(CIRCUIT_OPEN_DURATION);
+        synchronized void onFailure(ProviderErrorType type, Instant now, String retryAfter) {
+            if (type == RATE_LIMITED) {
+                blockedUntil = now.plus(rateLimitDelay(retryAfter, now));
+                blockedReason = RATE_LIMIT_COOLDOWN;
                 consecutiveFailures = 0;
-                log.warn("🧯 Circuit OPEN dla providera na {}s", CIRCUIT_OPEN_DURATION.toSeconds());
+            } else if (++consecutiveFailures >= FAILURE_THRESHOLD) {
+                blockedUntil = now.plus(CIRCUIT_OPEN_DURATION);
+                blockedReason = CIRCUIT_OPEN;
+                consecutiveFailures = 0;
             }
-        }
-
-        synchronized Instant openUntil() {
-            return openUntil;
         }
     }
 }

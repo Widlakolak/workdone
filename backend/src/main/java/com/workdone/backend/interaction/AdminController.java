@@ -5,6 +5,8 @@ import com.workdone.backend.common.util.ProviderErrorType;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
+import com.workdone.backend.joboffer.orchestration.IngestionMetrics;
+import org.springframework.http.ResponseEntity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,6 +54,12 @@ public class AdminController {
         return discordNotifier.sendControlPanel()
                 ? "✅ Panel wysłany na Discorda."
                 : "Panel nie został wysłany. Sprawdź konfigurację Discorda.";
+    }
+
+    @GetMapping("/ingestion-metrics")
+    public ResponseEntity<IngestionMetrics.Report> ingestionMetrics() {
+        var report = orchestrator.lastReport();
+        return report == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(report);
     }
 
     @GetMapping("/provider-metrics")
