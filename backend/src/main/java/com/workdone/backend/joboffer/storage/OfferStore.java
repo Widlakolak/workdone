@@ -13,7 +13,7 @@ public interface OfferStore {
 
     List<Claim> claimPending();
 
-    boolean finish(Claim claim, ProcessingResult result);
+    Completion finish(Claim claim, ProcessingResult result);
 
     boolean fail(Claim claim);
 
@@ -29,6 +29,14 @@ public interface OfferStore {
 
     enum Decision { APPLIED, REJECTED }
 
+    enum Completion {
+        STALE, STORED, NOTIFICATION_ELIGIBLE;
+
+        public boolean stored() {
+            return this != STALE;
+        }
+    }
+
     record Observation(ObservationState state, UUID offerId, long revisionId) {
         public static Observation ignored(ObservationState state) {
             return new Observation(state, null, 0);
@@ -39,9 +47,9 @@ public interface OfferStore {
 
     record NotificationCandidate(long revisionId, JobOfferRecord offer) {}
 
-    record ProcessingResult(Double match, Double priority, MatchingBand band, boolean filtered, boolean allowNotification) {
+    record ProcessingResult(Double match, Double priority, MatchingBand band, boolean filtered) {
         public static ProcessingResult rejected() {
-            return new ProcessingResult(null, null, null, true, false);
+            return new ProcessingResult(null, null, null, true);
         }
     }
 }

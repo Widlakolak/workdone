@@ -383,10 +383,22 @@ fixture_jar=$(CDPATH= cd -P "$infra/../backend/build/libs" && pwd)/workdone-post
 [ -r "$fixture_jar" ] || fail 'build postgresFixtures with Gradle before running smoke tests'
 cp "$fixture_jar" "$scratch/fixture.jar"
 chmod 644 "$scratch/fixture.jar"
-legacy_compose run --rm --no-deps -T --entrypoint java -v "$scratch/fixture.jar:/fixture.jar:ro" backend-workdone \
-    -XX:ActiveProcessorCount=1 -Xmx192m -Dloader.path=/fixture.jar \
-    -Dloader.main=com.workdone.backend.joboffer.storage.PostgresOfferProbe \
-    -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher
+run_java_probe() {
+    legacy_compose run --rm --no-deps -T --entrypoint java -v "$scratch/fixture.jar:/fixture.jar:ro" backend-workdone \
+        -XX:ActiveProcessorCount=1 -Xmx192m -Dloader.path=/fixture.jar \
+        -Dloader.main=com.workdone.backend.joboffer.storage.PostgresOfferProbe \
+        -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"
+}
+run_java_probe
+
+backend_before_restart=$(legacy_compose ps -q backend-workdone)
+legacy_compose up -d --wait --wait-timeout 180 --pull never --force-recreate --no-deps backend-workdone \
+    > "$scratch/up.log" 2>&1 || fail 'backend did not restart with the deferred notification batch'
+backend_after_restart=$(legacy_compose ps -q backend-workdone)
+[ -n "$backend_before_restart" ] && [ -n "$backend_after_restart" ] \
+    && [ "$backend_before_restart" != "$backend_after_restart" ] || fail 'backend was not recreated between batch runs'
+request 200 "$health/actuator/health"
+run_java_probe resume-notification-batch
 
 # A successful old-image start cannot imply write compatibility.
 if WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose up -d --wait --wait-timeout 180 --pull never \

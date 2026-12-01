@@ -53,6 +53,7 @@ public class InMemoryOfferStore implements OfferStore {
         if (result != ObservationState.UNCHANGED) {
             entry.revision = ++revision;
             entry.reset();
+            entry.allowed = result == ObservationState.CREATED;
             entry.offer = offer.withId(entry.id.toString());
         } else {
             entry.offer = entry.offer.withSourceUrl(offer.sourceUrl());
@@ -81,6 +82,7 @@ public class InMemoryOfferStore implements OfferStore {
         for (Entry entry : ready) {
             entry.token = null;
             entry.due = null;
+            if (entry.attempt > 0) entry.allowed = false;
             if (entry.attempt == 3) continue;
             entry.attempt++;
             entry.token = UUID.randomUUID();
@@ -91,15 +93,16 @@ public class InMemoryOfferStore implements OfferStore {
     }
 
     @Override
-    public synchronized boolean finish(Claim claim, ProcessingResult result) {
+    public synchronized Completion finish(Claim claim, ProcessingResult result) {
         Entry entry = entries.get(claim.offerId());
-        if (entry == null || !entry.matches(claim) || !entry.due.isAfter(Instant.now())) return false;
+        if (entry == null || !entry.matches(claim) || !entry.due.isAfter(Instant.now())) return Completion.STALE;
         entry.token = null;
         entry.due = null;
         entry.offer = entry.offer.withMatchingScore(result.match()).withPriorityScore(result.priority());
         entry.band = result.band();
-        entry.allowed = !result.filtered() && result.allowNotification() && entry.decision == null && !entry.attempted;
-        return true;
+        entry.processed = !result.filtered();
+        entry.allowed = entry.allowed && entry.processed && entry.attempt == 1 && entry.decision == null && !entry.attempted;
+        return entry.allowed ? Completion.NOTIFICATION_ELIGIBLE : Completion.STORED;
     }
 
     @Override
@@ -107,6 +110,7 @@ public class InMemoryOfferStore implements OfferStore {
         Entry entry = entries.get(claim.offerId());
         if (entry == null || !entry.matches(claim)) return false;
         entry.token = null;
+        entry.allowed = false;
         entry.due = switch (entry.attempt) {
             case 1 -> Instant.now().plusSeconds(60);
             case 2 -> Instant.now().plusSeconds(300);
@@ -129,6 +133,7 @@ public class InMemoryOfferStore implements OfferStore {
         Entry entry = exact.get(url);
         if (entry == null) return false;
         entry.decision = decision;
+        entry.allowed = false;
         return true;
     }
 
@@ -160,6 +165,7 @@ public class InMemoryOfferStore implements OfferStore {
         private UUID token;
         private MatchingBand band;
         private boolean allowed;
+        private boolean processed;
         private boolean attempted;
 
         Entry(UUID id) { this.id = id; }
@@ -169,10 +175,11 @@ public class InMemoryOfferStore implements OfferStore {
             attempt = 0;
             band = null;
             allowed = false;
+            processed = false;
             due = Instant.now();
         }
 
         boolean matches(Claim claim) { return revision == claim.revisionId() && Objects.equals(token, claim.token()); }
-        boolean eligible() { return allowed && !attempted && decision == null; }
+        boolean eligible() { return processed && allowed && !attempted && decision == null; }
     }
 }
