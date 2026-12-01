@@ -41,7 +41,8 @@ użyj osobnej bazy i syntetycznych dokumentów w katalogu wskazanym przez
   parsowane lokalnie i służy wyłącznie do lokalnego embeddingu w pamięci.
   Ekstrakcja metadanych z CV, zewnętrzny scoring i embeddingi oraz wektorowa
   deduplikacja są nieaktywne w standardowym uruchomieniu. Działa filtrowanie
-  regułowe, lokalne porównanie wektorów i deduplikacja dokładna. Dotychczasowe
+  regułowe, lokalne porównanie wektorów i rozpoznawanie tożsamości po ID
+  dostawcy lub URL. Dotychczasowe
   dane i cache pozostają w bazie.
 
 REST nie używa sesji, ciasteczek ani HTTP Basic. Nagłówek właściciela klient
@@ -56,7 +57,7 @@ i potwierdzają je prywatną odpowiedzią przed rozpoczęciem pracy.
 
 ```bash
 cd backend
-bash ./gradlew --no-daemon test bootJar
+bash ./gradlew --no-daemon test bootJar postgresFixtures
 # Po pobraniu zależności ten sam zestaw działa z --offline.
 ```
 
@@ -77,10 +78,10 @@ sh infra/smoke-test.sh workdone-local:smoke
 ```
 
 Skrypt używa lokalnego Dockera, osobnego projektu Compose, syntetycznych
-danych i sieci wewnętrznych. [Schemat V8, testy obu wersji i rollback](infra/PERSISTENCE.md)
-opisują osobne tabele cyklu życia ofert, wersji profili i historii ocen oraz
-warunki ich późniejszego włączenia. Działający backend odczytuje i zapisuje
-statusy w `job_offers`.
+danych i sieci wewnętrznych. V9 włącza rozpoznawanie ofert po ID dostawcy
+lub URL, zapis rewizji i kolejkę wznawianą po przerwaniu cyklu. Oferty
+odrzucone lokalnie zachowują treść i oznaczenie `FILTERED`.
+Po V9 stary backend nie może prowadzić zapisów. [Schemat, testy i rollback](infra/PERSISTENCE.md)
 
 Do ręcznego smoke testu uruchom JAR na loopback z osobną bazą, syntetycznym
 katalogiem profilu i wyłączonymi integracjami. Ustaw `WORKDONE_BASE_URL` na
@@ -111,8 +112,8 @@ administracyjnych i profilu wymaga ograniczenia ich do zaufanej sieci.
 
 1. **Multi-Location Policy** – możesz utrzymywać wiele polityk lokalizacji naraz (remote/hybrid/onsite + max dni w biurze).
 2. **Dynamiczny panel Discord** – status i konfiguracja „w locie” bez restartu aplikacji.
-3. **Fallback „najlepsza oferta po skanie”** – opcjonalny tryb: jeśli po skanie nie było żadnej oferty INSTANT, system może wysłać jedną najlepszą ofertę.
-4. **Pending Queue** – oferty `ANALYZED` czekają na decyzję (`Aplikowano` / `Odrzuć`).
+3. **Fallback „najlepsza oferta po skanie”** – przy braku nowej oferty `INSTANT` cykl może wysłać najlepszą kwalifikującą się nową ofertę.
+4. **Do decyzji** – panel może wysłać nowe, przetworzone oferty bez decyzji i bez wcześniejszej próby wysłania.
 
 ---
 
@@ -158,7 +159,10 @@ Właściciel może odczytać ostatni raport przez
 `GET /api/admin/test/ingestion-metrics`. Raport rozdziela dostawców i feedy.
 `REQUESTS` to próby HTTP wraz z ponowieniami. `RECEIVED_OFFERS` obejmuje
 rekordy z odpowiedzi przed filtrowaniem klienta, a `RETURNED_OFFERS`
-oferty przekazane do ingestii. `PROCESSED` liczy zapisy zakończonych ofert.
+oferty przekazane do ingestii. `PROCESSED` liczy zakończone dopasowania.
+Liczniki `CREATED`, `CHANGED`,
+`RESUMED` i `IDENTITY_CONFLICTS` rozróżniają zapis obserwacji od wznowienia
+pracy i konfliktu tożsamości.
 Raport pokazuje odrzucenia przed i po przekazaniu do ingestii oraz czas
 pobrania, parsowania i filtrowania. Wstrzymane próby mają kategorię błędu
 bez zwiększania licznika żądań. `/api/admin/test/provider-metrics` nadal
@@ -166,12 +170,11 @@ zwraca zbiorcze błędy od uruchomienia procesu. Raporty nie przeżywają restar
 
 ## ⚙️ Jak działa pipeline ofert
 
-CV i oferty mają lokalne wektory z haszowanych tokenów. Reguły i podobieństwo
-cosinusowe kwalifikują ofertę do zapisu jako `NEW`, z pustym priorytetem.
-Błąd zapisu jest widoczny w metrykach i kończy przetwarzanie tylko tej oferty.
-Dalsza klasyfikacja opiera się na lokalnym wyniku i regułach priorytetu.
-Powiadomienia oznaczają bieżący tryb jako lokalny. Starsze zapisane wyniki
-mogą pochodzić z wcześniejszego scoringu.
+Nowe i zmienione oferty są zapisywane jako rewizje przed dopasowaniem.
+Cykl dopasowuje najwyżej 32 pozycje, również z kolejki po wcześniejszych
+uruchomieniach. CV i oferty mają lokalne wektory z haszowanych tokenów.
+Odrzucone rewizje zachowują stan `FILTERED`. Po dopasowaniu zapisywane są
+wyniki i pasmo bieżącej rewizji, z zachowaniem decyzji użytkownika.
 
 Skala dopasowania, priorytetu i progów to **0–100 pkt**. Dopasowanie z cosinusa
 jest skalowane raz i wynosi zero dla brakujących, zerowych, ujemnych lub
@@ -185,39 +188,15 @@ Progi z docelowego planu będą ocenione po kalibracji lokalnego modelu w Stage 
 
 ```mermaid
 flowchart TD
-
-    A[Offers Scored] --> B{Score Band}
-
-    %% ===== CLASSIFICATION =====
-    B -->|>= 90| C[INSTANT]
-    B -->|60-89| D[DIGEST]
-    B -->|40-59| E[STORE ONLY]
-    B -->|< 40| F[ARCHIVE]
-
-    %% ===== STORAGE =====
-    C --> G[Save Offer]
-    D --> G
-    E --> G
-    F --> G
-
-    %% ===== GLOBAL CONTEXT =====
-    G --> H[Batch Context<br/>All Offers in Run]
-
-    %% ===== DECISION =====
-    H --> I{Any INSTANT?}
-
-    %% ===== INSTANT PATH =====
-    I -->|YES| J[Send INSTANT alerts]
-
-    %% ===== FALLBACK =====
-    I -->|NO| K[Select BEST OFFER<br/>from ALL offers]
-    K --> L[Send fallback notification]
-
-    %% ===== DIGEST =====
-    D --> M[Daily Digest Queue]
+    A[Oferty od dostawców] --> B[Identyfikacja i zapis rewizji]
+    B --> C[Kolejka bieżących rewizji]
+    C --> D[Lokalne dopasowanie]
+    D -->|Odrzucona| E[FILTERED]
+    D -->|Zakończona| F[Wyniki i pasmo]
+    D -->|Błąd| G[Ograniczone ponowienie]
+    G --> C
+    F -->|Nowa oferta spełnia warunki wysyłki| H[INSTANT lub kolejka digestu]
 ```
-
-> Uwaga: fallback „najlepszej oferty” **nie zastępuje** INSTANTów. INSTANTy nadal idą normalnie.
 
 ---
 

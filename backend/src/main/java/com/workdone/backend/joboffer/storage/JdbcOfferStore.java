@@ -4,191 +4,260 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
+import com.workdone.backend.joboffer.analysis.MatchingBand;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.postgresql.util.PGobject;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.sql.Types;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 
-@Slf4j
 @Repository
 @RequiredArgsConstructor
 @Profile("!test")
 public class JdbcOfferStore implements OfferStore {
+    private static final long IDENTITY_LOCK = 0x574F524B444F4E45L;
+    private static final int NOTIFICATION_LIMIT = 20;
 
-    private final JdbcTemplate jdbcTemplate;
-    private final ObjectMapper objectMapper;
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
 
     @Override
-    public boolean existsBySourceOrFingerprint(JobOfferRecord offer) {
-        String sql = "SELECT COUNT(*) FROM job_offers WHERE fingerprint = ? OR source_url = ?";
-        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, offer.fingerprint(), offer.sourceUrl());
-        return count != null && count > 0;
+    @Transactional
+    public Observation observe(JobOfferRecord offer) {
+        var identity = OfferIdentity.of(offer.sourceUrl(), offer.sourcePlatform(), offer.externalId());
+        if (identity == null) return Observation.ignored(ObservationState.INVALID);
+
+        // The three identity lookups and their unique keys are resolved in a short writer transaction.
+        jdbc.query("SELECT pg_advisory_xact_lock(?)", ps -> ps.setLong(1, IDENTITY_LOCK), rs -> {});
+        UUID exact = jdbc.query("SELECT offer_id FROM offer_url_alias WHERE source_url = ?",
+                (rs, row) -> rs.getObject(1, UUID.class), offer.sourceUrl()).stream().findFirst().orElse(null);
+        UUID providerMatch = identity.externalId() == null ? null : jdbc.query("""
+                SELECT offer_id FROM offer_provider_identity WHERE provider_namespace = ? AND external_id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), identity.namespace(), identity.externalId())
+                .stream().findFirst().orElse(null);
+        UUID urlMatch = exact;
+        if (exact == null) {
+            var owners = jdbc.query("""
+                    SELECT DISTINCT offer_id FROM offer_url_alias WHERE canonical_url = ? LIMIT 2
+                    """, (rs, row) -> rs.getObject(1, UUID.class), identity.canonicalUrl());
+            if (owners.size() > 1) return Observation.ignored(ObservationState.CONFLICT);
+            urlMatch = owners.isEmpty() ? null : owners.getFirst();
+        }
+        if (providerMatch != null && urlMatch != null && !providerMatch.equals(urlMatch)) {
+            return Observation.ignored(ObservationState.CONFLICT);
+        }
+
+        UUID offerId = providerMatch == null ? urlMatch : providerMatch;
+        Current current = offerId == null ? null : jdbc.queryForObject("""
+                SELECT l.current_revision_id, r.content_hash, r.source_platform, p.provider_namespace, p.external_id,
+                    l.processing_state <> 'UNKNOWN' OR coalesce(l.legacy_status IN ('APPLIED', 'REJECTED'), FALSE)
+                FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
+                LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id WHERE l.offer_id = ? FOR UPDATE OF l
+                """, (rs, row) -> new Current(rs.getLong(1), rs.getString(2), rs.getString(3),
+                    rs.getString(4), rs.getString(5), rs.getBoolean(6)), offerId);
+        if (current != null && current.conflictsWith(identity)) return Observation.ignored(ObservationState.CONFLICT);
+
+        String stack = encode(offer.techStack());
+        String salary = encode(offer.rawSalary());
+        OffsetDateTime published = offer.publishedAt() == null ? null
+                : offer.publishedAt().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
+        String hash = jdbc.queryForObject("""
+                SELECT workdone_revision_hash_v1(?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::timestamptz, ?, ?)
+                """, String.class, offer.title(), offer.companyName(), offer.location(), offer.rawDescription(),
+                stack, offer.salaryRange(), salary, published, offer.sourceDate(), offer.sourcePlatform());
+
+        if (offerId == null) {
+            offerId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO job_offers (id, fingerprint, source_url, matching_score)
+                    VALUES (?, ?, ?, NULL)
+                    """, offerId, "offer:" + offerId, offer.sourceUrl());
+        }
+        if (exact == null) jdbc.update("INSERT INTO offer_url_alias VALUES (?, ?, ?)",
+                offer.sourceUrl(), identity.canonicalUrl(), offerId);
+        if (identity.externalId() != null && providerMatch == null) {
+            jdbc.update("INSERT INTO offer_provider_identity VALUES (?, ?, ?)", identity.namespace(), identity.externalId(), offerId);
+        }
+
+        if (current != null && current.hash().equals(hash)) {
+            jdbc.update("""
+                    UPDATE offer_lifecycle SET actionable_url = ? WHERE offer_id = ? AND actionable_url IS DISTINCT FROM ?
+                    """, offer.sourceUrl(), offerId, offer.sourceUrl());
+            return new Observation(ObservationState.UNCHANGED, offerId, current.revision());
+        }
+
+        long revision = Objects.requireNonNull(jdbc.queryForObject("""
+                INSERT INTO offer_content_revision (offer_id, provenance, content_hash, title, company, location,
+                    description, tech_stack, salary, raw_salary, published_at, source_date, source_platform, source_url,
+                    similarity_fingerprint, ingestion_provider)
+                VALUES (?, 'PROVIDER', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) RETURNING id
+                """, Long.class, offerId, hash, offer.title(), offer.companyName(), offer.location(), offer.rawDescription(),
+                stack, offer.salaryRange(), salary, published, offer.sourceDate(), offer.sourcePlatform(), offer.sourceUrl(),
+                offer.fingerprint(), offer.ingestionProvider()));
+        if (current == null) {
+            jdbc.update("""
+                    INSERT INTO offer_lifecycle (offer_id, current_revision_id, actionable_url, processing_state,
+                        recommendation_band, user_decision, notification_state, work_due_at)
+                    VALUES (?, ?, ?, 'PENDING', 'UNCLASSIFIED', 'NONE', 'NOT_SENT', statement_timestamp())
+                    """, offerId, revision, offer.sourceUrl());
+            return new Observation(ObservationState.CREATED, offerId, revision);
+        }
+        jdbc.update("""
+                UPDATE offer_lifecycle SET current_revision_id = ?, actionable_url = ?, processing_state = ?,
+                    recommendation_band = ?, matching_score = NULL, priority_score = NULL, attempts = 0,
+                    work_due_at = CASE WHEN ? THEN statement_timestamp() END, claim_token = NULL, notifications_allowed = FALSE
+                WHERE offer_id = ?
+                """, revision, offer.sourceUrl(), current.reprocessable() ? "PENDING" : "UNKNOWN",
+                current.reprocessable() ? "UNCLASSIFIED" : "UNKNOWN", current.reprocessable(), offerId);
+        return new Observation(ObservationState.UPDATED, offerId, revision);
     }
 
     @Override
-    public boolean upsert(JobOfferRecord offer) {
-        String metadataJson = "{}";
+    @Transactional
+    public List<Claim> claimPending() {
+        jdbc.update("""
+                WITH expired AS (
+                    SELECT offer_id FROM offer_lifecycle WHERE processing_state = 'CLAIMED' AND attempts = 3
+                      AND work_due_at <= statement_timestamp() ORDER BY work_due_at, offer_id LIMIT ? FOR UPDATE SKIP LOCKED
+                )
+                UPDATE offer_lifecycle l SET processing_state = 'FAILED', claim_token = NULL, work_due_at = NULL
+                FROM expired WHERE l.offer_id = expired.offer_id
+                """, BATCH_SIZE);
+        return jdbc.query("""
+                WITH due AS (
+                    SELECT offer_id, work_due_at FROM offer_lifecycle
+                    WHERE work_due_at <= statement_timestamp() AND attempts < 3
+                    ORDER BY work_due_at, offer_id LIMIT ? FOR UPDATE SKIP LOCKED
+                ), claimed AS (
+                    UPDATE offer_lifecycle l SET processing_state = 'CLAIMED', claim_token = gen_random_uuid(),
+                        attempts = l.attempts + 1, work_due_at = statement_timestamp() + INTERVAL '10 minutes'
+                    FROM due WHERE l.offer_id = due.offer_id RETURNING l.*, due.work_due_at AS original_due
+                )
+                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, l.claim_token, l.attempts,
+                    p.external_id FROM claimed l JOIN offer_content_revision r ON r.id = l.current_revision_id
+                    LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
+                ORDER BY l.original_due, l.offer_id
+                """, (rs, row) -> new Claim(rs.getObject("offer_id", UUID.class), rs.getLong("id"),
+                    rs.getObject("claim_token", UUID.class), rs.getInt("attempts"), readOffer(rs)), BATCH_SIZE);
+    }
+
+    @Override
+    public boolean finish(Claim claim, ProcessingResult result) {
+        return jdbc.update("""
+                UPDATE offer_lifecycle AS active SET processing_state = ?, recommendation_band = ?, matching_score = ?,
+                    priority_score = ?, work_due_at = NULL, claim_token = NULL,
+                    notifications_allowed = (? AND user_decision = 'NONE' AND NOT ghost_job AND attempts = 1
+                        AND legacy_status IS NULL AND notification_state = 'NOT_SENT' AND NOT EXISTS (
+                            SELECT 1 FROM offer_content_revision history
+                            WHERE history.offer_id = active.offer_id AND history.id < active.current_revision_id
+                        ))
+                WHERE offer_id = ? AND current_revision_id = ? AND claim_token = ? AND work_due_at > statement_timestamp()
+                """, result.filtered() ? "FILTERED" : "PROCESSED", result.band() == null ? "UNCLASSIFIED" : result.band().name(),
+                result.match(), result.priority(), !result.filtered() && result.allowNotification(),
+                claim.offerId(), claim.revisionId(), claim.token()) == 1;
+    }
+
+    @Override
+    public boolean fail(Claim claim) {
+        return jdbc.update("""
+                UPDATE offer_lifecycle SET processing_state = 'FAILED', claim_token = NULL,
+                    work_due_at = CASE attempts WHEN 1 THEN statement_timestamp() + INTERVAL '1 minute'
+                        WHEN 2 THEN statement_timestamp() + INTERVAL '5 minutes' END
+                WHERE offer_id = ? AND current_revision_id = ? AND claim_token = ?
+                """, claim.offerId(), claim.revisionId(), claim.token()) == 1;
+    }
+
+    @Override
+    public boolean requeue(UUID offerId, long revisionId) {
+        return jdbc.update("""
+                UPDATE offer_lifecycle SET processing_state = 'PENDING', recommendation_band = 'UNCLASSIFIED',
+                    attempts = 0, work_due_at = statement_timestamp(), notifications_allowed = FALSE,
+                    matching_score = NULL, priority_score = NULL
+                WHERE offer_id = ? AND current_revision_id = ? AND processing_state IN ('UNKNOWN', 'FAILED', 'FILTERED', 'PROCESSED')
+                """, offerId, revisionId) == 1;
+    }
+
+    @Override
+    public boolean decide(String sourceUrl, Decision decision) {
+        return jdbc.update("""
+                UPDATE offer_lifecycle l SET user_decision = ? FROM offer_url_alias a
+                WHERE a.source_url = ? AND a.offer_id = l.offer_id
+                """, decision.name(), sourceUrl) == 1;
+    }
+
+    @Override
+    public List<NotificationCandidate> notificationCandidates(MatchingBand band) {
+        return jdbc.query("""
+                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id
+                FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
+                LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
+                WHERE notifications_allowed AND l.processing_state = 'PROCESSED' AND l.user_decision = 'NONE'
+                    AND l.notification_state = 'NOT_SENT' AND l.notification_attempted_at IS NULL
+                    AND l.recommendation_band IN ('INSTANT','DIGEST','TRACKING')
+                    AND (?::text IS NULL OR l.recommendation_band = ?)
+                ORDER BY l.priority_score DESC NULLS LAST, l.offer_id LIMIT ?
+                """, (rs, row) -> new NotificationCandidate(rs.getLong("id"), readOffer(rs)),
+                band == null ? null : band.name(), band == null ? null : band.name(), NOTIFICATION_LIMIT);
+    }
+
+    @Override
+    public boolean reserveNotification(UUID offerId, long revisionId) {
+        return jdbc.update("""
+                UPDATE offer_lifecycle SET notification_state = 'UNKNOWN', notification_attempted_at = statement_timestamp()
+                WHERE offer_id = ? AND current_revision_id = ? AND notifications_allowed
+                    AND processing_state = 'PROCESSED' AND user_decision = 'NONE'
+                    AND notification_state = 'NOT_SENT' AND notification_attempted_at IS NULL
+                """, offerId, revisionId) == 1;
+    }
+
+    private JobOfferRecord readOffer(ResultSet rs) throws SQLException {
+        var date = rs.getObject("published_at", OffsetDateTime.class);
+        return JobOfferRecord.builder().id(rs.getString("offer_id")).externalId(rs.getString("external_id"))
+                .fingerprint(rs.getString("similarity_fingerprint")).sourceUrl(rs.getString("actionable_url"))
+                .title(rs.getString("title")).companyName(rs.getString("company")).location(rs.getString("location"))
+                .rawDescription(rs.getString("description")).salaryRange(rs.getString("salary"))
+                .rawSalary(decode(rs.getString("raw_salary"), new TypeReference<Map<String, String>>() {}))
+                .techStack(decode(rs.getString("tech_stack"), new TypeReference<List<String>>() {}))
+                .sourcePlatform(rs.getString("source_platform")).ingestionProvider(rs.getString("ingestion_provider"))
+                .sourceDate(rs.getString("source_date"))
+                .publishedAt(date == null ? null : date.toInstant()).matchingScore(rs.getObject("matching_score", Double.class))
+                .priorityScore(rs.getObject("priority_score", Double.class)).build();
+    }
+
+    private String encode(Object value) {
+        if (value == null) return null;
         try {
-            metadataJson = objectMapper.writeValueAsString(Map.of(
-                    "company", offer.companyName() != null ? offer.companyName() : "",
-                    "sourcePlatform", offer.sourcePlatform() != null ? offer.sourcePlatform() : ""
-            ));
+            return json.writeValueAsString(value);
         } catch (JsonProcessingException e) {
-            log.error("Błąd serializacji metadanych dla oferty {}: {}", offer.id(), e.getClass().getSimpleName());
+            throw new IllegalArgumentException("Invalid offer revision JSON", e);
         }
-
-        final String finalMetadataJson = metadataJson;
-
-        String sql = """
-            INSERT INTO job_offers (id, fingerprint, title, company, location, matching_score, priority_score, status,
-                                    source_url, raw_description, tech_stack, published_at, metadata, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-            ON CONFLICT (fingerprint) DO UPDATE SET
-                title = EXCLUDED.title,
-                company = EXCLUDED.company,
-                location = EXCLUDED.location,
-                matching_score = EXCLUDED.matching_score,
-                priority_score = EXCLUDED.priority_score,
-                status = EXCLUDED.status,
-                source_url = EXCLUDED.source_url,
-                raw_description = EXCLUDED.raw_description,
-                tech_stack = EXCLUDED.tech_stack,
-                published_at = EXCLUDED.published_at,
-                metadata = EXCLUDED.metadata,
-                updated_at = NOW()
-            WHERE job_offers.status IN ('NEW', 'ANALYZED', 'ARCHIVED')
-              AND (EXCLUDED.status <> 'NEW' OR job_offers.status = 'NEW')
-              AND (job_offers.status <> EXCLUDED.status
-                OR (EXCLUDED.priority_score IS NOT NULL AND
-                    (job_offers.priority_score IS NULL OR job_offers.priority_score < EXCLUDED.priority_score))
-                OR (EXCLUDED.status = 'NEW' AND job_offers.matching_score IS DISTINCT FROM EXCLUDED.matching_score))
-            """;
-
-        return jdbcTemplate.update(connection -> {
-            var ps = connection.prepareStatement(sql);
-            ps.setObject(1, offer.id() != null ? UUID.fromString(offer.id()) : UUID.randomUUID());
-            ps.setString(2, offer.fingerprint());
-            ps.setString(3, offer.title());
-            ps.setString(4, offer.companyName());
-            ps.setString(5, offer.location());
-            ps.setObject(6, offer.matchingScore(), Types.DOUBLE);
-            ps.setObject(7, offer.priorityScore(), Types.DOUBLE);
-            ps.setString(8, offer.status().name());
-            ps.setString(9, offer.sourceUrl());
-            ps.setString(10, offer.rawDescription());
-            ps.setObject(11, toJsonbObject(offer.techStack() != null ? toJsonb(offer.techStack()) : "[]"));
-            ps.setTimestamp(12, Timestamp.valueOf(offer.publishedAt() != null ? offer.publishedAt() : LocalDateTime.now()));
-            ps.setObject(13, toJsonbObject(finalMetadataJson));
-            return ps;
-        }) > 0;
     }
 
-    @Override
-    public List<JobOfferRecord> findForDigest(LocalDate date) {
-        LocalDateTime startOfDay = date.atStartOfDay();
-        LocalDateTime endOfDay = date.atTime(LocalTime.MAX);
-        String sql = "SELECT * FROM job_offers WHERE published_at BETWEEN ? AND ?";
-        return jdbcTemplate.query(sql, this::mapRowToJobOfferRecord, startOfDay, endOfDay);
-    }
-
-    @Override
-    public boolean updateStatusBySourceUrl(String sourceUrl, OfferStatus newStatus) {
-        String sql = "UPDATE job_offers SET status = ?, updated_at = NOW() WHERE source_url = ?";
-        if (newStatus == OfferStatus.SENT) sql += " AND status IN ('NEW', 'ANALYZED')";
-        int updatedRows = jdbcTemplate.update(sql, newStatus.name(), sourceUrl);
-        return updatedRows > 0;
-    }
-
-    @Override
-    public Optional<JobOfferRecord> findBySourceUrl(String sourceUrl) {
-        String sql = "SELECT * FROM job_offers WHERE source_url = ?";
-        return jdbcTemplate.query(sql, this::mapRowToJobOfferRecord, sourceUrl).stream().findFirst();
-    }
-
-    @Override
-    public List<JobOfferRecord> findByStatus(OfferStatus status) {
-        String sql = "SELECT * FROM job_offers WHERE status = ?";
-        return jdbcTemplate.query(sql, this::mapRowToJobOfferRecord, status.name());
-    }
-
-    private JobOfferRecord mapRowToJobOfferRecord(ResultSet rs, int rowNum) throws SQLException {
-        Timestamp publishedAt = rs.getTimestamp("published_at");
-        return JobOfferRecord.builder()
-                .id(rs.getString("id"))
-                .fingerprint(rs.getString("fingerprint"))
-                .title(rs.getString("title"))
-                .companyName(rs.getString("company"))
-                .location(rs.getString("location"))
-                .matchingScore(rs.getObject("matching_score", Double.class))
-                .priorityScore(rs.getObject("priority_score", Double.class))
-                .status(OfferStatus.valueOf(rs.getString("status")))
-                .sourceUrl(rs.getString("source_url"))
-                .rawDescription(rs.getString("raw_description"))
-                .techStack(fromJsonb(rs.getString("tech_stack")))
-                .publishedAt(publishedAt == null ? null : publishedAt.toLocalDateTime())
-                .sourcePlatform(extractSourcePlatformFromMetadata(rs.getString("metadata")))
-                .build();
-    }
-
-    // Helper do konwersji List<String> na JSONB string
-    private String toJsonb(List<String> list) {
+    private <T> T decode(String value, TypeReference<T> type) {
+        if (value == null) return null;
         try {
-            return objectMapper.writeValueAsString(list);
+            return json.readValue(value, type);
         } catch (JsonProcessingException e) {
-            log.error("Błąd konwersji List<String> na JSONB: {}", e.getClass().getSimpleName());
-            return "[]";
-        }
-    }
-
-    private PGobject toJsonbObject(String json) {
-        PGobject jsonObject = new PGobject();
-        jsonObject.setType("jsonb");
-        try {
-            jsonObject.setValue(json);
-        } catch (SQLException e) {
-            throw new IllegalStateException("Nie udało się zmapować wartości JSONB", e);
-        }
-        return jsonObject;
-    }
-
-    // Helper do konwersji JSONB string na List<String>
-    private List<String> fromJsonb(String jsonb) {
-        if (jsonb == null) return List.of();
-        try {
-            return objectMapper.readValue(jsonb, objectMapper.getTypeFactory().constructCollectionType(List.class, String.class));
-        } catch (JsonProcessingException e) {
-            log.warn("Błąd konwersji JSONB na List<String>: {}", e.getClass().getSimpleName());
-            return List.of();
-        }
-    }
-
-    // Helper do ekstrakcji sourcePlatform z JSONB metadata
-    private String extractSourcePlatformFromMetadata(String metadataJson) {
-        if (metadataJson == null || metadataJson.isBlank()) {
+            // Legacy JSONB remains available in the imported revision.
             return null;
         }
-        try {
-            Map<String, Object> metadata = objectMapper.readValue(metadataJson, new TypeReference<Map<String, Object>>() {});
-            Object platform = metadata.get("sourcePlatform");
-            return platform != null ? platform.toString() : null;
-        } catch (JsonProcessingException e) {
-            log.warn("Błąd parsowania metadanych JSONB: {}", e.getClass().getSimpleName());
-            return null;
+    }
+
+    private record Current(long revision, String hash, String source, String namespace, String externalId, boolean reprocessable) {
+        boolean conflictsWith(OfferIdentity incoming) {
+            String owner = namespace == null ? OfferIdentity.namespace(source) : namespace;
+            return (owner != null && incoming.namespace() != null && !owner.equals(incoming.namespace()))
+                    || (externalId != null && incoming.externalId() != null && !externalId.equals(incoming.externalId()));
         }
     }
 }

@@ -3,7 +3,6 @@ package com.workdone.backend.joboffer.analysis;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.analysis.OfferClassificationService;
-import com.workdone.backend.common.model.OfferStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -43,6 +42,5 @@ class OfferClassificationServiceTest {
         assertThat(service.classify(70.0)).isEqualTo(MatchingBand.DIGEST);
         assertThat(service.classify(45.0)).isEqualTo(MatchingBand.TRACKING);
         assertThat(service.classify(20.0)).isEqualTo(MatchingBand.ARCHIVED);
-        assertThat(service.toStatus(MatchingBand.ARCHIVED)).isEqualTo(OfferStatus.ARCHIVED);
     }
 }

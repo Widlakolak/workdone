@@ -14,15 +14,9 @@ import java.util.Locale;
 @Component
 public class OfferFingerprintFactory {
 
-    /**
-     * Tworzę unikalny skrót (fingerprint) oferty na podstawie tytułu, firmy i lokalizacji.
-     * Dzięki temu wiem, że to ta sama oferta, nawet jeśli zmienił się jej URL na portalu.
-     */
     public String createFrom(String title, String company, String location) {
         String normalized = normalize(title) + "|" + normalize(company) + "|" + normalize(location);
-        String fingerprint = sha256(normalized);
-        log.trace("Generated fingerprint {} for {} | {} | {}", fingerprint, title, company, location);
-        return fingerprint;
+        return sha256(normalized);
     }
 
     private String normalize(String value) {

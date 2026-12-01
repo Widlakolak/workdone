@@ -4,7 +4,6 @@ import com.rometools.rome.feed.synd.SyndEntry;
 import com.rometools.rome.io.FeedException;
 import com.rometools.rome.io.SyndFeedInput;
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
 import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.common.util.ProviderRunMetrics;
@@ -26,12 +25,10 @@ import javax.xml.parsers.ParserConfigurationException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -173,16 +170,14 @@ public class RssJobProvider implements JobProvider {
     private JobOfferRecord toRecord(SyndEntry entry, String platform) {
         if (httpUri(entry.getLink()) == null) return null;
         return JobOfferRecord.builder()
-                .id(UUID.randomUUID().toString())
-                .title(entry.getTitle() == null ? "Bez tytułu" : entry.getTitle().replaceAll("\\s+", " ").trim())
-                .companyName(entry.getAuthor() == null || entry.getAuthor().isBlank() ? platform : entry.getAuthor().trim())
+                .title(entry.getTitle())
+                .companyName(entry.getAuthor() == null || entry.getAuthor().isBlank() ? platform : entry.getAuthor())
                 .sourceUrl(entry.getLink())
                 .location("Remote")
                 .rawDescription(entry.getDescription() == null ? "" : entry.getDescription().getValue())
                 .techStack(List.of())
-                .status(OfferStatus.NEW)
                 .publishedAt(entry.getPublishedDate() == null ? null
-                        : entry.getPublishedDate().toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime())
+                        : entry.getPublishedDate().toInstant())
                 .sourcePlatform(platform)
                 .build();
     }
