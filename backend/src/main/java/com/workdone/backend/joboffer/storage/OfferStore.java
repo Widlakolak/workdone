@@ -1,26 +1,47 @@
 package com.workdone.backend.joboffer.storage;
 
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
-import java.time.LocalDate;
+import com.workdone.backend.joboffer.analysis.MatchingBand;
+
 import java.util.List;
-import java.util.Optional;
+import java.util.UUID;
 
-/**
- * Interfejs do zarządzania ofertami pracy. 
- * Abstrahuje dostęp do bazy danych, żeby łatwo było podmienić implementację (np. z SQL na NoSQL).
- */
 public interface OfferStore {
-    boolean existsBySourceOrFingerprint(JobOfferRecord offer);
+    int BATCH_SIZE = 32;
 
-    // False means the existing row did not meet the update predicate.
-    boolean upsert(JobOfferRecord offer);
+    Observation observe(JobOfferRecord offer);
 
-    List<JobOfferRecord> findForDigest(LocalDate date);
+    List<Claim> claimPending();
 
-    boolean updateStatusBySourceUrl(String sourceUrl, OfferStatus newStatus);
+    boolean finish(Claim claim, ProcessingResult result);
 
-    Optional<JobOfferRecord> findBySourceUrl(String sourceUrl);
+    boolean fail(Claim claim);
 
-    List<JobOfferRecord> findByStatus(OfferStatus status);
+    boolean requeue(UUID offerId, long revisionId);
+
+    boolean decide(String sourceUrl, Decision decision);
+
+    List<NotificationCandidate> notificationCandidates(MatchingBand band);
+
+    boolean reserveNotification(UUID offerId, long revisionId);
+
+    enum ObservationState { CREATED, UPDATED, UNCHANGED, CONFLICT, INVALID }
+
+    enum Decision { APPLIED, REJECTED }
+
+    record Observation(ObservationState state, UUID offerId, long revisionId) {
+        public static Observation ignored(ObservationState state) {
+            return new Observation(state, null, 0);
+        }
+    }
+
+    record Claim(UUID offerId, long revisionId, UUID token, int attempt, JobOfferRecord offer) {}
+
+    record NotificationCandidate(long revisionId, JobOfferRecord offer) {}
+
+    record ProcessingResult(Double match, Double priority, MatchingBand band, boolean filtered, boolean allowNotification) {
+        public static ProcessingResult rejected() {
+            return new ProcessingResult(null, null, null, true, false);
+        }
+    }
 }

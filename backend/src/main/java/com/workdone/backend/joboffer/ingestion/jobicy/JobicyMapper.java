@@ -8,10 +8,12 @@ import org.mapstruct.Named;
 import org.mapstruct.ReportingPolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Przerabiam DTO-sy z Jobicy na mój wewnętrzny format. 
@@ -22,7 +24,10 @@ public abstract class JobicyMapper {
     @Autowired
     protected TechStackExtractor techStackExtractor;
 
-    @Mapping(target = "id", expression = "java(java.util.UUID.randomUUID().toString())")
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "externalId", source = "id")
+    @Mapping(target = "sourceDate", source = "pubDate")
+    @Mapping(target = "rawSalary", expression = "java(rawSalary(dto))")
     @Mapping(target = "fingerprint", ignore = true)
     @Mapping(target = "title", source = "jobTitle")
     @Mapping(target = "companyName", source = "companyName")
@@ -33,19 +38,28 @@ public abstract class JobicyMapper {
     @Mapping(target = "techStack", expression = "java(extractTechStack(dto))")
     @Mapping(target = "matchingScore", ignore = true)
     @Mapping(target = "priorityScore", ignore = true)
-    @Mapping(target = "status", expression = "java(com.workdone.backend.common.model.OfferStatus.NEW)")
     @Mapping(target = "publishedAt", source = "pubDate", qualifiedByName = "parseDateTime")
     @Mapping(target = "sourcePlatform", constant = "JOBICY")
     public abstract JobOfferRecord toDomain(JobicyJobDto dto);
 
     @Named("parseDateTime")
-    protected LocalDateTime parseDateTime(String pubDate) {
+    protected Instant parseDateTime(String pubDate) {
         if (pubDate == null || pubDate.isBlank()) return null;
         try {
-            return OffsetDateTime.parse(pubDate, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toLocalDateTime();
+            return OffsetDateTime.parse(pubDate, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant();
         } catch (Exception e) {
             return null;
         }
+    }
+
+    protected Map<String, String> rawSalary(JobicyJobDto dto) {
+        var fields = new LinkedHashMap<String, String>();
+        fields.put("salaryMin", dto.getSalaryMin());
+        fields.put("salaryMax", dto.getSalaryMax());
+        fields.put("salaryCurrency", dto.getSalaryCurrency());
+        fields.put("salaryPeriod", dto.getSalaryPeriod());
+        fields.values().removeIf(java.util.Objects::isNull);
+        return fields.isEmpty() ? null : fields;
     }
 
     protected String formatSalary(JobicyJobDto dto) {

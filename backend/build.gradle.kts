@@ -97,3 +97,10 @@ tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
 springBoot {
     buildInfo()
 }
+
+tasks.register<Jar>("postgresFixtures") {
+    description = "Packages the isolated PostgreSQL integration probe"
+    from(sourceSets.test.get().output)
+    include("com/workdone/backend/joboffer/storage/PostgresOfferProbe*.class")
+    archiveFileName.set("workdone-postgres-fixtures.jar")
+}

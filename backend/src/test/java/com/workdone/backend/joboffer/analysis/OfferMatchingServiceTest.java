@@ -4,11 +4,10 @@ import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.MustHaveGroupConfig;
 import com.workdone.backend.joboffer.analysis.OfferMatchingService;
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,8 +35,7 @@ class OfferMatchingServiceTest {
                 .techStack(List.of("Java", "Spring Boot"))
                 .matchingScore(0.0)
                 .priorityScore(0.0)
-                .status(OfferStatus.NEW)
-                .publishedAt(LocalDateTime.now())
+                .publishedAt(Instant.now())
                 .sourcePlatform("TEST")
                 .build();
 
@@ -68,8 +66,7 @@ class OfferMatchingServiceTest {
                 .techStack(List.of("Java", "Spring Boot"))
                 .matchingScore(0.0)
                 .priorityScore(0.0)
-                .status(OfferStatus.NEW)
-                .publishedAt(LocalDateTime.now())
+                .publishedAt(Instant.now())
                 .sourcePlatform("TEST")
                 .build();
 

@@ -12,11 +12,14 @@ import org.springframework.web.client.RestClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Pattern;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * Serwis od powiadomień. 
@@ -43,16 +46,21 @@ public class DiscordNotifier {
         this.client = builder.clone().build();
     }
 
-    public void sendInstant(JobOfferRecord offer) {
+    public void sendInstant(JobOfferRecord offer, BooleanSupplier permitSend) {
         if (!properties.discord().instant().enabled()) return;
         String content = contentBuilder.buildInstantMessage(offer);
-        postMessage(properties.discord().instant().url(), instantPayload(content, offer.sourceUrl()));
+        if (permitSend.getAsBoolean()) {
+            postMessage(properties.discord().instant().url(), instantPayload(content, offer.sourceUrl()));
+        }
     }
 
-    public boolean sendDigest(List<JobOfferRecord> offers) {
+    public boolean sendDigest(List<JobOfferRecord> offers, Predicate<JobOfferRecord> permitSend) {
         if (!properties.discord().digest().enabled()) return false;
-        String content = contentBuilder.buildDigestMessage(offers);
-        return postMessage(properties.discord().digest().url(), Map.of("content", content));
+        var included = offers.stream()
+                .sorted(Comparator.comparing(JobOfferRecord::priorityScore, Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
+                .limit(20).filter(permitSend).toList();
+        if (included.isEmpty()) return false;
+        return postMessage(properties.discord().digest().url(), Map.of("content", contentBuilder.buildDigestMessage(included)));
     }
 
     public void sendAiAlert(String message) {

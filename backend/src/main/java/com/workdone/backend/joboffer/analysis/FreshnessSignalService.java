@@ -5,7 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Slf4j
 @Service
@@ -17,7 +17,7 @@ public class FreshnessSignalService {
             return 0;
         }
 
-        long hours = Duration.between(offer.publishedAt(), LocalDateTime.now()).toHours();
+        long hours = Duration.between(offer.publishedAt(), Instant.now()).toHours();
         // Za każdą godzinę od publikacji odejmuję 0.1 pkt - im starsza oferta, tym mniejsza szansa na sukces
         double penalty = hours * 0.1;
         

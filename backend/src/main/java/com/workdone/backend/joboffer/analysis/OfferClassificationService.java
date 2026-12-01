@@ -1,6 +1,5 @@
 package com.workdone.backend.joboffer.analysis;
 
-import com.workdone.backend.common.model.OfferStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -17,14 +16,5 @@ public class OfferClassificationService {
         if (score >= thresholds.digest()) return MatchingBand.DIGEST;
         if (score >= thresholds.archive()) return MatchingBand.TRACKING;
         return MatchingBand.ARCHIVED;
-    }
-
-    public OfferStatus toStatus(MatchingBand band) {
-        return switch (band) {
-            case INSTANT -> OfferStatus.ANALYZED; // Natychmiast wysłane, czekają na decyzję
-            case DIGEST -> OfferStatus.ANALYZED;   // Wysłane w podsumowaniu, czekają na decyzję
-            case TRACKING -> OfferStatus.ANALYZED; // Śledzone, czekają na decyzję
-            case ARCHIVED -> OfferStatus.ARCHIVED; // Odrzucone przez system
-        };
     }
 }

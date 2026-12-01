@@ -2,8 +2,8 @@ package com.workdone.backend.interaction.discord;
 
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
-import com.workdone.backend.common.model.OfferStatus;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
+import com.workdone.backend.joboffer.storage.OfferStore.Decision;
+import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +23,7 @@ public class DiscordInteractionService {
     private final DynamicConfigService dynamicConfig;
     private final CandidateProfileService profileService;
     private final OfferIngestionOrchestrator orchestrator;
-    private final DiscordNotifier discordNotifier;
+    private final OfferNotifications notifications;
 
     boolean requiresBackground(String action) {
         return switch (action) {
@@ -34,8 +34,7 @@ public class DiscordInteractionService {
 
     boolean handleBackgroundAction(String action) {
         switch (action) {
-            case "config|pending" -> store.findByStatus(OfferStatus.ANALYZED)
-                    .forEach(discordNotifier::sendInstant);
+            case "config|pending" -> notifications.pending();
             case "config|refresh_cv" -> {
                 return profileService.refreshProfile();
             }
@@ -73,15 +72,15 @@ public class DiscordInteractionService {
         ParsedAction action = parse(customId);
         if (action == null) return "❌ Coś nie tak z tą akcją (błąd parsowania).";
 
-        OfferStatus newStatus = switch (action.action()) {
-            case "applied" -> OfferStatus.APPLIED;
-            case "reject" -> OfferStatus.REJECTED;
+        Decision decision = switch (action.action()) {
+            case "applied" -> Decision.APPLIED;
+            case "reject" -> Decision.REJECTED;
             default -> null;
         };
 
-        if (newStatus == null) return "❌ Nie wiem, co mam zrobić z tą ofertą.";
+        if (decision == null) return "❌ Nie wiem, co mam zrobić z tą ofertą.";
 
-        boolean updated = store.updateStatusBySourceUrl(action.sourceUrl(), newStatus);
+        boolean updated = store.decide(action.sourceUrl(), decision);
         return updated ? "✅ Zapisałem wybór: " + action.action() + "." : "❌ Nie znalazłem tej oferty w bazie (może stara?).";
     }
 

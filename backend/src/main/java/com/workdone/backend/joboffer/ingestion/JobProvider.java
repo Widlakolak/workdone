@@ -51,7 +51,7 @@ public interface JobProvider {
             } catch (IllegalArgumentException e) {
                 offer = null;
             }
-            if (offer == null) row.increment(INVALID_OFFERS);
+            if (offer == null || offer.sourceUrl() == null || offer.sourceUrl().isBlank()) row.increment(INVALID_OFFERS);
             else if (!keywords.test(offer)) row.increment(KEYWORD_FILTERED);
             else if (!location.test(offer)) row.increment(LOCATION_FILTERED);
             else offers.add(offer);

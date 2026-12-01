@@ -3,15 +3,13 @@ package com.workdone.backend.interaction.discord;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
-import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
+import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.InMemoryOfferStore;
 import org.junit.jupiter.api.Test;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import org.mockito.Mockito;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,7 +22,7 @@ class DiscordInteractionServiceTest {
         config.init();
         var service = new DiscordInteractionService(new InMemoryOfferStore(), config,
                 Mockito.mock(CandidateProfileService.class), Mockito.mock(OfferIngestionOrchestrator.class),
-                Mockito.mock(DiscordNotifier.class));
+                Mockito.mock(OfferNotifications.class));
 
         assertThat(service.handleCustomId("config|instant|0.8")).contains("0–100");
         assertThat(service.handleCustomId("config|digest|100")).contains("instant > digest");
@@ -38,38 +36,15 @@ class DiscordInteractionServiceTest {
 
     @Test
     void shouldUpdateOfferStatusWhenCustomIdIsValid() {
-        InMemoryOfferStore store = new InMemoryOfferStore();
-        DynamicConfigService dynamicConfig = Mockito.mock(DynamicConfigService.class);
-        CandidateProfileService profileService = Mockito.mock(CandidateProfileService.class);
-        OfferIngestionOrchestrator orchestrator = Mockito.mock(OfferIngestionOrchestrator.class);
-        DiscordNotifier discordNotifier = Mockito.mock(DiscordNotifier.class);
-        
-        String targetUrl = "https://example.com/job/1";
-        
-        store.upsert(JobOfferRecord.builder()
-                .id("id-1")
-                .fingerprint("fp-1")
-                .title("Java Developer")
-                .companyName("ACME")
-                .sourceUrl(targetUrl)
-                .location("Łódź")
-                .rawDescription("desc")
-                .techStack(List.of("Java"))
-                .matchingScore(95.0)
-                .priorityScore(95.0)
-                .status(OfferStatus.ANALYZED)
-                .publishedAt(LocalDateTime.now())
-                .sourcePlatform("JUST_JOIN_IT")
-                .build());
+        OfferStore store = Mockito.mock(OfferStore.class);
+        String alias = "https://example.com/job/old";
+        Mockito.when(store.decide(alias, OfferStore.Decision.APPLIED)).thenReturn(true);
+        var service = new DiscordInteractionService(store, Mockito.mock(DynamicConfigService.class),
+                Mockito.mock(CandidateProfileService.class), Mockito.mock(OfferIngestionOrchestrator.class),
+                Mockito.mock(OfferNotifications.class));
 
-        DiscordInteractionService service = new DiscordInteractionService(store, dynamicConfig, profileService, orchestrator, discordNotifier);
-        String result = service.handleCustomId("applied|" + targetUrl);
-
-        // Poprawiłem asercję, żeby pasowała do faktycznego komunikatu z serwisu
-        assertThat(result).contains("✅ Zapisałem wybór: applied.");
-        
-        JobOfferRecord updated = store.findBySourceUrl(targetUrl).orElseThrow();
-        assertThat(updated.status()).isEqualTo(OfferStatus.APPLIED);
+        assertThat(service.handleCustomId("applied|" + alias)).contains("Zapisałem wybór: applied");
+        Mockito.verify(store).decide(alias, OfferStore.Decision.APPLIED);
     }
 
     @Test
@@ -78,7 +53,7 @@ class DiscordInteractionServiceTest {
         DynamicConfigService dynamicConfig = Mockito.mock(DynamicConfigService.class);
         CandidateProfileService profileService = Mockito.mock(CandidateProfileService.class);
         OfferIngestionOrchestrator orchestrator = Mockito.mock(OfferIngestionOrchestrator.class);
-        DiscordNotifier discordNotifier = Mockito.mock(DiscordNotifier.class);
+        OfferNotifications discordNotifier = Mockito.mock(OfferNotifications.class);
         Mockito.when(profileService.getSuggestedKeywords()).thenReturn(List.of());
 
         DiscordInteractionService service = new DiscordInteractionService(store, dynamicConfig, profileService, orchestrator, discordNotifier);
@@ -94,7 +69,7 @@ class DiscordInteractionServiceTest {
         DynamicConfigService dynamicConfig = Mockito.mock(DynamicConfigService.class);
         CandidateProfileService profileService = Mockito.mock(CandidateProfileService.class);
         OfferIngestionOrchestrator orchestrator = Mockito.mock(OfferIngestionOrchestrator.class);
-        DiscordNotifier discordNotifier = Mockito.mock(DiscordNotifier.class);
+        OfferNotifications discordNotifier = Mockito.mock(OfferNotifications.class);
         Mockito.when(profileService.refreshProfile()).thenReturn(false);
 
         DiscordInteractionService service = new DiscordInteractionService(store, dynamicConfig, profileService, orchestrator, discordNotifier);

@@ -1,19 +1,21 @@
 package com.workdone.backend.joboffer.orchestration;
 
-import com.workdone.backend.joboffer.analysis.*;
-import com.workdone.backend.joboffer.analysis.OfferScoringResult.Status;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.util.ProviderErrorMetrics;
+import com.workdone.backend.common.util.ProviderErrorType;
+import com.workdone.backend.common.util.ProviderRunMetrics.Row;
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy;
+import com.workdone.backend.joboffer.analysis.DynamicConfigService;
+import com.workdone.backend.joboffer.analysis.MatchingBand;
+import com.workdone.backend.joboffer.analysis.OfferEmbeddingService;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
-import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.OfferStatus;
-import com.workdone.backend.common.util.ProviderErrorMetrics;
-import com.workdone.backend.common.util.ProviderErrorType;
-import com.workdone.backend.common.util.ProviderRunMetrics.Counter;
-import com.workdone.backend.common.util.ProviderRunMetrics.Row;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
-import com.workdone.backend.profile.service.CandidateProfileService;
+import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.joboffer.storage.OfferStore.Claim;
+import com.workdone.backend.joboffer.storage.OfferStore.ProcessingResult;
+import com.workdone.backend.profile.service.CandidateProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,32 +23,32 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class OfferIngestionOrchestrator {
-
     private final List<JobProvider> providers;
-    private final OfferEnricher offerEnricher;
+    private final OfferEnricher enricher;
     private final OfferStore store;
-    private final OfferProcessor offerProcessor;
-    private final CandidateProfileService candidateProfileService;
-    private final DiscordNotifier notifier;
-    private final OfferEmbeddingService embeddingService;
-    private final JobSearchParametersProvider searchParametersProvider;
-    private final DynamicConfigService dynamicConfigService;
+    private final OfferProcessor processor;
+    private final CandidateProfileService candidateProfile;
+    private final OfferNotifications notifications;
+    private final OfferEmbeddingService embeddings;
+    private final JobSearchParametersProvider searchParameters;
+    private final DynamicConfigService config;
     private final AiExecutionPolicy aiPolicy;
-    private final OfferClassificationService classificationService;
-    private final ProviderErrorMetrics providerErrorMetrics;
+    private final ProviderErrorMetrics providerErrors;
 
-    private final AtomicBoolean isIngestionRunning = new AtomicBoolean(false);
-
+    private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile IngestionMetrics.Report lastReport;
 
     public IngestionMetrics.Report lastReport() {
@@ -55,97 +57,25 @@ public class OfferIngestionOrchestrator {
 
     @Scheduled(cron = "${workdone.scheduling.ingestion-cron}", zone = "${workdone.scheduling.zone-id}")
     public void runIngestion() {
-        if (!isIngestionRunning.compareAndSet(false, true)) return;
-
-        IngestionMetrics metrics = new IngestionMetrics();
+        if (!running.compareAndSet(false, true)) return;
+        var metrics = new IngestionMetrics();
         boolean completed = false;
+        var budget = aiPolicy.startRun();
         try {
-            log.info("🚀 [INGESTION] Startujemy nowy run...");
-            var budget = aiPolicy.startRun();
-
-            float[] candidateVector = candidateProfileService.getCandidateVector();
-            List<SearchContext> contexts = searchParametersProvider.getContexts();
-            List<SourcedOffer> allNewOffers = new ArrayList<>();
-            Set<String> fetchedRequests = new HashSet<>();
-            Set<String> seenInRun = new HashSet<>();
-
-            // KROK 1: Ingestia i Deduplikacja wstępna
-            List<JobProvider> globalProviders = providers.stream()
-                    .filter(p -> p.scope() == JobProvider.Scope.GLOBAL)
-                    .toList();
-            List<JobProvider> contextualProviders = providers.stream()
-                    .filter(p -> p.scope() == JobProvider.Scope.CONTEXTUAL)
-                    .toList();
-
-            SearchContext fallbackContext = contexts.isEmpty() ? SearchContext.builder()
-                    .keywords(List.of("java"))
-                    .location(SearchContext.REMOTE_GLOBAL)
-                    .remoteOnly(true)
-                    .maxResults(100)
-                    .build() : contexts.getFirst();
-
-            for (JobProvider provider : globalProviders) {
-                fetchAndCollect(provider, fallbackContext, fetchedRequests, seenInRun, allNewOffers, metrics);
-            }
-
-            for (SearchContext context : contexts) {
-                for (JobProvider provider : contextualProviders) {
-                    fetchAndCollect(provider, context, fetchedRequests, seenInRun, allNewOffers, metrics);
-                }
-            }
-
-            if (Thread.currentThread().isInterrupted()) return;
-            if (allNewOffers.isEmpty()) {
-                completed = true;
-                return;
-            }
-
-            List<SourcedOffer> staged = new ArrayList<>();
-            var vectors = embeddingService.embedOffers(allNewOffers.stream().map(SourcedOffer::offer).toList());
-            for (int i = 0; i < allNewOffers.size(); i++) {
-                var candidate = allNewOffers.get(i);
-                float[] vector = vectors.size() > i ? vectors.get(i) : null;
-                var result = offerProcessor.preProcess(candidate.offer(), candidateVector, vector);
-                if (result.processed()) {
-                    staged.add(new SourcedOffer(result.offer(), candidate.row()));
-                } else {
-                    recordOutcome(metrics, candidate.row(), result.outcome());
-                }
-            }
-
-            JobOfferRecord best = null;
-            for (var candidate : staged.stream()
-                    .sorted(Comparator.comparing((SourcedOffer candidate) -> candidate.offer().matchingScore()).reversed())
-                    .toList()) {
-                var result = offerProcessor.complete(candidate.offer(), budget);
-                recordOutcome(metrics, candidate.row(), result.outcome());
-                if (!result.processed()) continue;
-
-                Status status = result.analysis().status();
-                if (status == Status.AI) metrics.aiSuccesses++;
-                if (status == Status.FAILED) metrics.aiFailures++;
-                if (status == Status.SKIPPED) metrics.aiSkips++;
-                if (status == Status.LOCAL_ONLY) metrics.localOnly++;
-                if (result.band() == MatchingBand.INSTANT) metrics.instantFound++;
-
-                var offer = result.offer();
-                if (best == null || offer.priorityScore() > best.priorityScore()) best = offer;
-            }
-            metrics.aiAttempts = budget.attempts();
-
-            sendBestOfferFallbackIfNeeded(metrics.instantFound, best);
-            completed = true;
-
+            var observations = collect(metrics);
+            if (!Thread.currentThread().isInterrupted()) process(observations, metrics, budget);
+            completed = !Thread.currentThread().isInterrupted();
         } catch (RuntimeException e) {
             log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
         } finally {
             try {
+                metrics.aiAttempts = budget.attempts();
                 lastReport = metrics.report(completed);
                 log.info("Ingestion completed={} {}", completed, lastReport.totals());
                 lastReport.providers().forEach((provider, results) ->
                         log.info("Provider {} {} sources={}", provider, results.total(), results.sources()));
             } finally {
-                isIngestionRunning.set(false);
+                running.set(false);
             }
         }
     }
@@ -153,112 +83,186 @@ public class OfferIngestionOrchestrator {
     @Scheduled(cron = "${workdone.scheduling.digest-cron}", zone = "${workdone.scheduling.zone-id}")
     public void sendDailyDigest() {
         try {
-            deliverDailyDigest();
+            notifications.digest();
         } catch (RuntimeException e) {
             log.warn("Digest cycle failed ({})", e.getClass().getSimpleName());
         }
     }
 
-    private void deliverDailyDigest() {
-        log.info("📊 Przygotowuję Daily Digest...");
-
-        // 1. Pobieramy oferty z pasma DIGEST (status ANALYZED)
-        List<JobOfferRecord> digestBand = store.findByStatus(OfferStatus.ANALYZED).stream()
-                .filter(offer -> classificationService.classify(offer.priorityScore()) == MatchingBand.DIGEST)
-                .toList();
-
-        // 2. Pobieramy Top 10 "najlepszych z reszty" (Status: NEW, posortowane po semantyce)
-        List<JobOfferRecord> bestOfRest = store.findByStatus(OfferStatus.NEW).stream()
-                .sorted(Comparator.comparing(JobOfferRecord::matchingScore, Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
-                .limit(10) // Limitujemy, żeby nie spamować
-                .toList();
-
-        // 3. Łączymy listy (najpierw pasmo DIGEST)
-        List<JobOfferRecord> allDigestOffers = new ArrayList<>();
-        allDigestOffers.addAll(digestBand);
-        allDigestOffers.addAll(bestOfRest);
-
-        if (!allDigestOffers.isEmpty()) {
-            if (!notifier.sendDigest(allDigestOffers)) {
-                log.debug("Discord digest skipped or not delivered.");
-                return;
+    private Map<Long, Seen> collect(IngestionMetrics metrics) {
+        List<SearchContext> contexts = searchParameters.getContexts();
+        var observations = new HashMap<Long, Seen>();
+        var requests = new HashSet<String>();
+        SearchContext fallback = contexts.isEmpty() ? SearchContext.builder().keywords(List.of("java"))
+                .location(SearchContext.REMOTE_GLOBAL).remoteOnly(true).maxResults(100).build() : contexts.getFirst();
+        for (JobProvider provider : providers) {
+            if (provider.scope() == JobProvider.Scope.GLOBAL) fetch(provider, fallback, requests, observations, metrics);
+        }
+        for (SearchContext context : contexts) {
+            for (JobProvider provider : providers) {
+                if (provider.scope() == JobProvider.Scope.CONTEXTUAL) fetch(provider, context, requests, observations, metrics);
             }
-            log.info("📊 Wysłano digest: {} (Digest: {}, New: {})",
-                    allDigestOffers.size(), digestBand.size(), bestOfRest.size());
-
-            markAsSent(allDigestOffers);
-        } else {
-            log.info("📊 Brak nowych ofert do wysłania w digest.");
         }
+        return observations;
     }
 
-    private void markAsSent(List<JobOfferRecord> offers) {
-        for (JobOfferRecord offer : offers) {
-            store.updateStatusBySourceUrl(offer.sourceUrl(), OfferStatus.SENT);
-        }
-    }
-
-    private void sendBestOfferFallbackIfNeeded(int instantOffersSent, JobOfferRecord bestOfferThisRun) {
-        if (!dynamicConfigService.isBestOfferFallbackEnabled() || instantOffersSent > 0 || bestOfferThisRun == null) {
-            return;
-        }
-        notifier.sendInstant(bestOfferThisRun);
-        log.info("Best-offer fallback selected.");
-    }
-
-    private void fetchAndCollect(JobProvider provider, SearchContext context, Set<String> fetchedRequests,
-            Set<String> seenInRun, List<SourcedOffer> allNewOffers, IngestionMetrics metrics) {
+    private void fetch(JobProvider provider, SearchContext context, Set<String> requests,
+                       Map<Long, Seen> observations, IngestionMetrics metrics) {
         if (Thread.currentThread().isInterrupted()) return;
         String name = provider.sourceName();
-        metrics.providers.row(name, null);
+        Row summary = metrics.providers.row(name, null);
         List<JobOfferRecord> offers;
         try {
-            if (!fetchedRequests.add(provider.requestKey(context))) return;
-            offers = Objects.requireNonNull(provider.fetchOffers(context, metrics.providers));
+            if (!requests.add(provider.requestKey(context))) return;
+            offers = java.util.Objects.requireNonNull(provider.fetchOffers(context, metrics.providers));
         } catch (RuntimeException e) {
-            var row = metrics.providers.row(name, null);
-            row.error(ProviderErrorType.OTHER);
-            providerErrorMetrics.increment(name, ProviderErrorType.OTHER);
+            summary.error(ProviderErrorType.OTHER);
+            providerErrors.increment(name, ProviderErrorType.OTHER);
             log.warn("Provider {} failed outside HTTP ({})", name, e.getClass().getSimpleName());
             return;
         }
-
         metrics.returnedOffers += offers.size();
-        for (var raw : offers) {
-            Row row = metrics.providers.row(name, provider.sourceOf(raw));
-            JobOfferRecord offer = offerEnricher.cleanAndEnrich(raw);
-            if (seenInRun.contains(offer.sourceUrl()) || seenInRun.contains(offer.fingerprint())
-                    || store.existsBySourceOrFingerprint(offer)) {
-                recordOutcome(metrics, row, OfferProcessor.Outcome.UNCHANGED);
+        for (JobOfferRecord offer : offers) {
+            if (Thread.currentThread().isInterrupted()) return;
+            Row row = metrics.providers.row(name, provider.sourceOf(offer));
+            try {
+                var raw = offer.withIngestionProvider(name);
+                if (raw.sourcePlatform() == null) raw = raw.withSourcePlatform(name);
+                var result = store.observe(enricher.withSimilarityHint(raw));
+                switch (result.state()) {
+                    case CREATED -> {
+                        metrics.created++;
+                        row.increment(CREATED);
+                        observations.put(result.revisionId(), new Seen(row, true));
+                    }
+                    case UPDATED -> {
+                        metrics.changed++;
+                        row.increment(CHANGED);
+                        observations.put(result.revisionId(), new Seen(row, false));
+                    }
+                    case UNCHANGED -> {
+                        metrics.duplicates++;
+                        row.increment(DUPLICATES);
+                    }
+                    case CONFLICT -> {
+                        metrics.identityConflicts++;
+                        row.increment(IDENTITY_CONFLICTS);
+                    }
+                    case INVALID -> {
+                        metrics.invalidObservations++;
+                        row.increment(INVALID_OBSERVATIONS);
+                    }
+                }
+            } catch (RuntimeException e) {
+                recordFailure(metrics, row, e);
+            }
+        }
+    }
+
+    private void process(Map<Long, Seen> observations, IngestionMetrics metrics, AiExecutionPolicy.RunBudget budget) {
+        List<Claim> claims = store.claimPending();
+        if (claims.isEmpty()) return;
+        float[] candidateVector = candidateProfile.getCandidateVector();
+        var prepared = new ArrayList<Prepared>();
+        for (Claim claim : claims) {
+            if (Thread.currentThread().isInterrupted()) return;
+            Seen observation = observations.get(claim.revisionId());
+            Row row = observation == null ? recoveredFrom(claim.offer(), metrics) : observation.row();
+            if (observation == null || claim.attempt() > 1) {
+                metrics.resumed++;
+                row.increment(RESUMED);
+            }
+            boolean notify = observation != null && observation.created() && claim.attempt() == 1;
+            try {
+                var offer = enricher.cleanAndEnrich(claim.offer());
+                var scored = processor.prepare(offer, candidateVector, embeddings.embedOffer(offer));
+                if (scored != null) {
+                    prepared.add(new Prepared(claim, scored, row, notify));
+                } else if (store.finish(claim, ProcessingResult.rejected())) {
+                    metrics.mustHaveFiltered++;
+                    row.increment(MUST_HAVE_FILTERED);
+                }
+            } catch (RuntimeException e) {
+                fail(claim, metrics, row, e);
+            }
+        }
+        prepared.sort(Comparator.comparing((Prepared work) -> work.offer().matchingScore()).reversed());
+        Prepared best = null;
+        boolean initialInstant = false;
+        for (Prepared work : prepared) {
+            if (Thread.currentThread().isInterrupted()) return;
+            JobOfferRecord graded;
+            MatchingBand band;
+            try {
+                graded = processor.grade(work.offer());
+                band = processor.band(graded);
+                if (!store.finish(work.claim(), new ProcessingResult(graded.matchingScore(), graded.priorityScore(),
+                        band, false, work.notifyInitial()))) continue;
+            } catch (RuntimeException e) {
+                fail(work.claim(), metrics, work.row(), e);
                 continue;
             }
-
-            seenInRun.add(offer.sourceUrl());
-            seenInRun.add(offer.fingerprint());
-            allNewOffers.add(new SourcedOffer(offer, row));
+            metrics.processed++;
+            work.row().increment(PROCESSED);
+            if (band == MatchingBand.INSTANT) {
+                metrics.instantFound++;
+                if (work.notifyInitial()) {
+                    initialInstant = true;
+                    send(graded, work.claim().revisionId());
+                }
+            }
+            if (work.notifyInitial() && (best == null || graded.priorityScore() > best.offer().priorityScore())) {
+                best = new Prepared(work.claim(), graded, work.row(), true);
+            }
+            try {
+                switch (processor.analyze(work.offer(), budget).status()) {
+                    case AI -> metrics.aiSuccesses++;
+                    case FAILED -> metrics.aiFailures++;
+                    case SKIPPED -> metrics.aiSkips++;
+                    case LOCAL_ONLY -> metrics.localOnly++;
+                }
+            } catch (RuntimeException e) {
+                metrics.aiFailures++;
+                log.warn("Optional offer analysis failed ({})", e.getClass().getSimpleName());
+            }
+        }
+        if (best != null && !initialInstant && config.isBestOfferFallbackEnabled()) {
+            send(best.offer(), best.claim().revisionId());
         }
     }
 
-    private void recordOutcome(IngestionMetrics metrics, Row row, OfferProcessor.Outcome outcome) {
-        switch (outcome) {
-            case FILTERED -> {
-                metrics.mustHaveFiltered++;
-                row.increment(Counter.MUST_HAVE_FILTERED);
-            }
-            case WRITE_FAILED -> {
-                metrics.writeFailures++;
-                row.increment(Counter.WRITE_FAILURES);
-            }
-            case UNCHANGED -> {
-                metrics.duplicates++;
-                row.increment(Counter.DUPLICATES);
-            }
-            case PROCESSED -> {
-                metrics.processed++;
-                row.increment(Counter.PROCESSED);
-            }
+    private Row recoveredFrom(JobOfferRecord offer, IngestionMetrics metrics) {
+        String provider = offer.ingestionProvider();
+        String source = offer.sourcePlatform();
+        if (provider == null) return metrics.providers.row(source == null ? "RECOVERY" : source, null);
+        return metrics.providers.row(provider, provider.equals(source) ? null : source);
+    }
+
+    private void send(JobOfferRecord offer, long revision) {
+        try {
+            notifications.instant(offer, revision);
+        } catch (RuntimeException e) {
+            log.warn("Offer notification failed ({})", e.getClass().getSimpleName());
         }
     }
 
-    private record SourcedOffer(JobOfferRecord offer, Row row) {}
+    private void fail(Claim claim, IngestionMetrics metrics, Row row, RuntimeException error) {
+        if (error instanceof org.springframework.dao.DataAccessException) recordFailure(metrics, row, error);
+        else log.warn("Offer processing failed ({})", error.getClass().getSimpleName());
+        try {
+            store.fail(claim);
+        } catch (RuntimeException e) {
+            // A failed failure write leaves the lease available for recovery.
+            recordFailure(metrics, row, e);
+        }
+    }
+
+    private void recordFailure(IngestionMetrics metrics, Row row, RuntimeException error) {
+        metrics.writeFailures++;
+        row.increment(WRITE_FAILURES);
+        log.warn("Offer write failed ({})", error.getClass().getSimpleName());
+    }
+
+    private record Seen(Row row, boolean created) {}
+    private record Prepared(Claim claim, JobOfferRecord offer, Row row, boolean notifyInitial) {}
 }

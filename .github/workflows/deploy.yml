@@ -23,7 +23,7 @@ jobs:
         run: bash ./gradlew --no-daemon test
       - name: Build backend
         working-directory: backend
-        run: bash ./gradlew --no-daemon bootJar
+        run: bash ./gradlew --no-daemon bootJar postgresFixtures
       - name: Validate deployment scripts and build the runtime image
         run: |
           sh -n infra/deploy.sh

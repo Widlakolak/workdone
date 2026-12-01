@@ -50,8 +50,8 @@ być zgodny. Migracje wymagają `uuid-ossp` oraz pgvector z obsługą HNSW
 pgvector 0.8.2, przypiętym digestem
 `pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966`.
 Dla istniejącego klastra wybierz obraz zgodny z jego majorem. Test skryptu
-obejmuje też PostgreSQL 15.4 z pgvector 0.5.1 oraz przejścia V6 → V7 → V8.
-Przed wdrożeniem V8 sprawdź [warunki migracji i rollbacku](PERSISTENCE.md).
+obejmuje też PostgreSQL 15.4 z pgvector 0.5.1 oraz przejścia V6 → V7 → V8 → V9.
+Przed wdrożeniem V9 sprawdź [warunki migracji i rollbacku](PERSISTENCE.md).
 Przy braku historii Flyway albo starszych danych z niepustymi
 wektorami 768D w V1/V2 najpierw sprawdź migrację na odtworzonej kopii. Profil
 produkcyjny odrzuca schemat bez historii Flyway zamiast tworzyć w nim
@@ -154,6 +154,10 @@ nie zostało zmierzone.
 
 ## Ręczna aktualizacja działającej instalacji
 
+Pierwszy start V9 wymaga okna serwisowego. Zatrzymaj kontener poprzedniego
+backendu WorkDone, wykonaj i zweryfikuj kopię V8, a następnie uruchom nowy
+obraz. [Warunki przełączenia i wycofania V9](PERSISTENCE.md#v9-i-okno-przełączenia)
+
 Po udanym CI na `main` GitHub Container Registry publikuje ten sam obraz
 pod tagami `latest` i `sha-<pełny-commit>`. Zapisz dotychczasowy digest
 backendu do wycofania. Skopiuj bieżące pliki Compose i skrypt WorkDone na
@@ -176,7 +180,11 @@ skanie. Tag SHA lub digest pozwala powtórzyć konkretną wersję.
 
 ## Wycofanie
 
-Wpisz digest poprzedniego kompatybilnego backendu i uruchom
+Po V9 backend z PR #5 może odpowiadać na health i nadal odrzucać zapisy.
+Powrót do tego obrazu wymaga bazy V8 z osobno odtworzonej kopii. Po nowych
+zapisach preferowana jest poprawka do przodu.
+
+Jeśli poprzedni backend jest zgodny ze schematem, wpisz jego digest i uruchom
 `sh infra/deploy.sh --backend-only`, z tą samą konfiguracją proxy.
 Procedura zostawia kontener PostgreSQL i mount PGDATA w spokoju. Sprawdź
 health i uwierzytelnienie ponownie. Jeżeli cofasz system przez granicę
