@@ -1,11 +1,15 @@
 package com.workdone.backend.joboffer.ingestion.jooble;
 
-import com.workdone.backend.joboffer.analysis.LocationGuard;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.common.util.ProviderCallExecutor;
+import com.workdone.backend.common.util.ProviderRunMetrics;
+import com.workdone.backend.joboffer.analysis.LocationGuard;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
-import com.workdone.backend.common.model.JobOfferRecord;
-import lombok.extern.slf4j.Slf4j;
+import jakarta.annotation.PostConstruct;
+import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -13,12 +17,9 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-import jakarta.annotation.PostConstruct;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import static com.workdone.backend.common.util.ProviderErrorType.INVALID_CONFIGURATION;
+import static com.workdone.backend.common.util.ProviderErrorType.INVALID_RESPONSE;
 
-@Slf4j
 @Component
 @EnableConfigurationProperties(JoobleProperties.class)
 @ConditionalOnProperty(prefix = "workdone.providers.jooble", name = "enabled", havingValue = "true")
@@ -32,13 +33,13 @@ public class JoobleJobProvider implements JobProvider {
     private final LocationGuard locationGuard;
     private final ProviderCallExecutor callExecutor;
 
-    public JoobleJobProvider(@Qualifier("workDoneRestClientBuilder") RestClient.Builder restClientBuilder,
+    public JoobleJobProvider(@Qualifier("jobProviderRestClientBuilder") RestClient.Builder restClientBuilder,
                              JoobleProperties properties,
                              JoobleMapper mapper,
                              LocationGuard locationGuard,
                              ProviderCallExecutor callExecutor) {
         String baseUrl = properties.resolvedUrl();
-        this.restClient = restClientBuilder
+        this.restClient = restClientBuilder.clone()
                 .baseUrl(baseUrl != null ? baseUrl : "")
                 .build();
         this.properties = properties;
@@ -66,44 +67,41 @@ public class JoobleJobProvider implements JobProvider {
     }
 
     @Override
-    public List<JobOfferRecord> fetchOffers(SearchContext context) {
-        String apiKey = properties.apiKey();
-        String baseUrl = properties.resolvedUrl();
-        if (baseUrl == null || baseUrl.isBlank()) {
-            log.error("❌ Jooble fetch skipped: provider URL is missing (workdone.providers.jooble.url / base-url)");
-            return Collections.emptyList();
-        }
-        if (apiKey == null || apiKey.isBlank()) {
-            log.error("❌ Jooble fetch skipped: API key is missing (workdone.providers.jooble.api-key)");
-            return Collections.emptyList();
-        }
+    public String requestKey(SearchContext context) {
+        return SOURCE_NAME + "|" + normalizeLocation(context.location()) + "|" + context.keywords();
+    }
 
-        String fullUrl = baseUrl.endsWith("/") ? baseUrl + apiKey : baseUrl + "/" + apiKey;
-        String location = normalizeLocation(context.location());
-
+    @Override
+    public List<JobOfferRecord> fetchOffers(SearchContext context, ProviderRunMetrics metrics) {
+        var row = metrics.row(SOURCE_NAME, null);
+        long started = System.nanoTime();
         try {
-            JoobleResponse response = callExecutor.execute(SOURCE_NAME, () -> restClient.post()
-                    .uri(java.net.URI.create(fullUrl))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "keywords", String.join(" ", context.keywords()),
-                            "location", location
-                    ))
-                    .retrieve()
-                    .body(JoobleResponse.class));
-
-            if (response == null || response.jobs() == null || response.jobs().isEmpty()) {
-                return Collections.emptyList();
+            String apiKey = properties.apiKey();
+            String base = properties.resolvedUrl();
+            if (base == null || apiKey == null || apiKey.isBlank()) {
+                callExecutor.recordError(SOURCE_NAME, row, INVALID_CONFIGURATION);
+                return List.of();
             }
-
-            return response.jobs().stream()
-                    .map(mapper::toDomain)
-                    .filter(locationGuard::isAccepted)
-                    .toList();
-
-        } catch (Exception e) {
-            log.warn("Offer provider request failed ({})", e.getClass().getSimpleName());
-            return Collections.emptyList();
+            String fullUrl = base.endsWith("/") ? base + apiKey : base + "/" + apiKey;
+            JoobleResponse response;
+            try {
+                response = callExecutor.execute(SOURCE_NAME, row, false, () -> {
+                    var body = restClient.post()
+                            .uri(java.net.URI.create(fullUrl))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(Map.of("keywords", String.join(" ", context.keywords()),
+                                    "location", normalizeLocation(context.location())))
+                            .retrieve().body(JoobleResponse.class);
+                    if (body == null || body.jobs() == null) throw new RequestFailure(INVALID_RESPONSE);
+                    return body;
+                });
+            } catch (Exception e) {
+                return List.of();
+            }
+            return JobProvider.collectOffers(response.jobs(), mapper::toDomain, offer -> true,
+                    locationGuard::isAccepted, row);
+        } finally {
+            row.addElapsed(started);
         }
     }
 

@@ -1,23 +1,21 @@
 package com.workdone.backend.joboffer.ingestion.remotive;
 
-import com.workdone.backend.joboffer.analysis.LocationGuard;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.common.util.ProviderCallExecutor;
+import com.workdone.backend.common.util.ProviderRunMetrics;
+import com.workdone.backend.joboffer.analysis.LocationGuard;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
-import com.workdone.backend.common.model.JobOfferRecord;
-import lombok.extern.slf4j.Slf4j;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.util.UriComponentsBuilder;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.stream.Collectors;
+import static com.workdone.backend.common.util.ProviderErrorType.INVALID_RESPONSE;
 
-@Slf4j
 @Component
 @EnableConfigurationProperties(RemotiveProperties.class)
 @ConditionalOnProperty(prefix = "workdone.providers.remotive", name = "enabled", havingValue = "true")
@@ -26,20 +24,18 @@ public class RemotiveJobProvider implements JobProvider {
     private static final String SOURCE_NAME = "REMOTIVE";
 
     private final RestClient restClient;
-    private final RemotiveProperties properties;
     private final RemotiveMapper mapper;
     private final LocationGuard locationGuard;
     private final ProviderCallExecutor callExecutor;
 
-    public RemotiveJobProvider(@Qualifier("workDoneRestClientBuilder") RestClient.Builder restClientBuilder,
+    public RemotiveJobProvider(@Qualifier("jobProviderRestClientBuilder") RestClient.Builder restClientBuilder,
                                RemotiveProperties properties,
                                RemotiveMapper mapper,
                                LocationGuard locationGuard,
                                ProviderCallExecutor callExecutor) {
-        this.restClient = restClientBuilder
+        this.restClient = restClientBuilder.clone()
                 .baseUrl(properties.baseUrl())
                 .build();
-        this.properties = properties;
         this.mapper = mapper;
         this.locationGuard = locationGuard;
         this.callExecutor = callExecutor;
@@ -51,36 +47,33 @@ public class RemotiveJobProvider implements JobProvider {
     }
 
     @Override
-    public List<JobOfferRecord> fetchOffers(SearchContext context) {
-        // Remotive to portal TYLKO zdalny. Jeśli kontekst nie dopuszcza pracy zdalnej, nie ma sensu pytać.
-        if (!context.remoteOnly()) {
-            return Collections.emptyList();
-        }
+    public String requestKey(SearchContext context) {
+        return SOURCE_NAME + "|" + context.remoteOnly();
+    }
 
-        log.info("🚀 Pobieranie z Remotive (tylko zdalne)...");
-
+    @Override
+    public List<JobOfferRecord> fetchOffers(SearchContext context, ProviderRunMetrics metrics) {
+        if (!context.remoteOnly()) return List.of();
+        var row = metrics.row(SOURCE_NAME, null);
+        long started = System.nanoTime();
         try {
-            String uri = UriComponentsBuilder.fromPath("/remote-jobs")
-                    .queryParam("category", "software-dev")
-                    .toUriString();
-
-            RemotiveResponse response = callExecutor.execute(SOURCE_NAME, () -> restClient.get()
-                    .uri(uri)
-                    .retrieve()
-                    .body(RemotiveResponse.class));
-
-            if (response == null || response.getJobs() == null) {
-                return Collections.emptyList();
+            RemotiveResponse response;
+            try {
+                response = callExecutor.execute(SOURCE_NAME, row, true, () -> {
+                    var body = restClient.get()
+                            .uri(builder -> builder.path("/remote-jobs").queryParam("category", "software-dev").build())
+                            .retrieve().body(RemotiveResponse.class);
+                    if (body == null || body.getJobs() == null) throw new RequestFailure(INVALID_RESPONSE);
+                    return body;
+                });
+            } catch (Exception e) {
+                return List.of();
             }
-
-            return response.getJobs().stream()
-                    .map(mapper::toDomain)
-                    .filter(locationGuard::isAccepted)
-                    .collect(Collectors.toList());
-
-        } catch (Exception e) {
-            log.warn("Offer provider request failed ({})", e.getClass().getSimpleName());
-            return Collections.emptyList();
+            return JobProvider.collectOffers(response.getJobs(), mapper::toDomain, offer -> true,
+                    locationGuard::isAccepted, row);
+        } finally {
+            row.addElapsed(started);
         }
     }
+
 }

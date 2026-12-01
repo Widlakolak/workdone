@@ -8,7 +8,9 @@ unset DB_NAME DB_USERNAME DB_PASSWORD WORKDONE_OWNER_TOKEN WORKDONE_PROFILE_HOST
     WORKDONE_INGESTION_CRON WORKDONE_DIGEST_CRON DISCORD_TOKEN DISCORD_PUBLIC_KEY \
     DISCORD_OWNER_ID DISCORD_GUILD_ID DISCORD_CHANNEL_ID DISCORD_INTERACTION_CHANNEL_ID \
     DISCORD_INSTANT_ENABLED DISCORD_INSTANT_URL DISCORD_DIGEST_ENABLED DISCORD_DIGEST_URL \
-    JOOBLE_API_KEY WORKDONE_JOOBLE_ENABLED WORKDONE_RSS_ENABLED WORKDONE_REMOTIVE_ENABLED WORKDONE_JOBICY_ENABLED
+    JOOBLE_API_KEY WORKDONE_JOOBLE_ENABLED WORKDONE_RSS_ENABLED WORKDONE_REMOTIVE_ENABLED WORKDONE_JOBICY_ENABLED \
+    WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED WORKDONE_RSS_REMOTE_OK_ENABLED WORKDONE_RSS_REQUEST_TIMEOUT \
+    WORKDONE_RSS_MAX_RESPONSE_BYTES
 export COMPOSE_REMOVE_ORPHANS=false
 
 fail() {
@@ -16,11 +18,12 @@ fail() {
     exit 1
 }
 
-image=${1:?Usage: smoke-test.sh LOCAL_BACKEND_IMAGE}
+image=${1:?Usage: smoke-test.sh LOCAL_BACKEND_IMAGE [POSTGRES_FIXTURE_IMAGE [PGVECTOR_VERSION]]}
 infra=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 project=workdone-smoke-$$
-database_image=pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
+database_image=${2:-pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966}
+vector_version=${3:-0.8.2}
 owner_token=synthetic-owner-for-stage-02c-smoke
 password=synthetic-db-password-for-02c
 profile_text=synthetic-private-profile-02c
@@ -135,6 +138,9 @@ for variant in (base, proxy, isolated):
     assert all(env[name] == "false" for name in (
         "DISCORD_INSTANT_ENABLED", "DISCORD_DIGEST_ENABLED", "WORKDONE_JOOBLE_ENABLED",
         "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED"))
+    assert env["WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED"] == "true"
+    assert env["WORKDONE_RSS_REMOTE_OK_ENABLED"] == "false"
+    assert env["WORKDONE_RSS_REQUEST_TIMEOUT"] == "8s" and env["WORKDONE_RSS_MAX_RESPONSE_BYTES"] == "2097152"
     assert all(not env[name] for name in ("DISCORD_TOKEN", "DISCORD_PUBLIC_KEY", "DISCORD_INSTANT_URL",
                                           "DISCORD_DIGEST_URL", "JOOBLE_API_KEY"))
 assert "reverse-proxy" not in base["networks"]
@@ -183,6 +189,24 @@ request 401 "$health/api/admin/config/status"
 request 401 --header='X-WorkDone-Owner-Token: invalid' "$health/api/admin/config/status"
 request 200 --header="$owner" "$health/api/admin/config/status"
 request 403 --header="$owner" "$health/unknown-route"
+request 401 "$health/api/admin/test/ingestion-metrics"
+request 204 --header="$owner" "$health/api/admin/test/ingestion-metrics"
+request 200 --header="$owner" --post-data='' "$health/api/admin/test/run-ingestion"
+for count in 1 2 3 4 5; do
+    compose exec -T backend-workdone wget -q -Y off -O - --header="$owner" "$health/api/admin/test/ingestion-metrics" \
+        > "$scratch/ingestion.json" 2>/dev/null || true
+    if [ -s "$scratch/ingestion.json" ]; then break; fi
+    sleep 1
+done
+python3 - "$scratch/ingestion.json" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+report = json.loads(Path(sys.argv[1]).read_text())
+assert report["completed"] and report["returnedOffers"] == 0 and report["aiAttempts"] == 0
+assert report["providers"] == {}
+PYTEST
 request 401 "$health/actuator/env"
 request 401 --post-data='{"type":1}' "$health/api/discord/interactions"
 request 200 --header="$owner" --post-data='' "$health/api/profile/rebuild"
@@ -190,7 +214,7 @@ grep -Fxq '{"refreshed":true}' "$scratch/response" || fail 'non-root profile reb
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
 expect_sql 7 workdone_clean -c 'SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL'
-expect_sql 0.8.2 workdone_clean -c "SELECT extversion FROM pg_extension WHERE extname='vector'"
+expect_sql "$vector_version" workdone_clean -c "SELECT extversion FROM pg_extension WHERE extname='vector'"
 expect_sql 0 workdone_clean -c "SELECT '[1,2]'::vector <-> '[1,2]'::vector"
 compose logs --no-color > "$scratch/app.log" 2>&1 || fail 'cannot inspect clean startup logging'
 if compose run --rm --no-deps -T -e WORKDONE_OWNER_TOKEN=invalid backend-workdone \

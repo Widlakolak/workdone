@@ -112,11 +112,15 @@ workdone:
   providers:
     rss:
       enabled: ${WORKDONE_RSS_ENABLED:false}
+      request-timeout: ${WORKDONE_RSS_REQUEST_TIMEOUT:8s}
+      max-response-bytes: ${WORKDONE_RSS_MAX_RESPONSE_BYTES:2097152}
       sources:
-        - name: "RemoteOK"
-          url: "https://remoteok.com/remote-java-jobs.rss" 
-        - name: "WeWorkRemotely"
+        - name: WeWorkRemotely
           url: "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss"
+          enabled: ${WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED:true}
+        - name: RemoteOK
+          url: "https://remoteok.com/remote-jobs.rss"
+          enabled: ${WORKDONE_RSS_REMOTE_OK_ENABLED:false}
     remotive:
       enabled: ${WORKDONE_REMOTIVE_ENABLED:false}
       base-url: "https://remotive.com/api"
