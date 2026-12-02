@@ -168,6 +168,15 @@ pobrania, parsowania i filtrowania. Wstrzymane próby mają kategorię błędu
 bez zwiększania licznika żądań. `/api/admin/test/provider-metrics` nadal
 zwraca zbiorcze błędy od uruchomienia procesu. Raporty nie przeżywają restartu.
 
+## Konfiguracja wyszukiwania
+
+Ustawienia używane przez bieżącą ingestię są zapisywane jako niezmienne
+rewizje w PostgreSQL. REST i podpisane akcje Discord używają tej samej
+aktywnej rewizji. Każdy cykl przypina ustawienia na czas własnej pracy.
+V10 przygotowuje dziewięć wyłączonych szablonów profili. Ich rewizje
+można wybierać w konfiguracji, a dostawcy i scoring nadal korzystają z
+bieżących ustawień legacy. [Endpointy, dziedziczenie i rollback](infra/PERSISTENCE.md#konfiguracja-od-v10)
+
 ## ⚙️ Jak działa pipeline ofert
 
 Nowe i zmienione oferty są zapisywane jako rewizje przed dopasowaniem.

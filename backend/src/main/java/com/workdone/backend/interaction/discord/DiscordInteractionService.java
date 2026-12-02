@@ -46,20 +46,20 @@ public class DiscordInteractionService {
 
     public String handleCustomId(String customId) {
         if (customId.startsWith("config|")) {
-            String[] parts = customId.split("\\|");
+            String[] parts = customId.split("\\|", -1);
 
             if (parts.length == 2) {
                 switch (parts[1]) {
                     case "status" -> { return dynamicConfig.getCurrentStatus(); }
                     case "help" -> { return getHelpMessage(); }
+                    case "clear_locations" -> { return dynamicConfig.updateConfig("clear_locations", "").message(); }
                     case "use_cv_skills" -> {
                         var keywords = profileService.getSuggestedKeywords();
                         if (keywords == null || keywords.isEmpty()) {
                             return "❌ Brak słów kluczowych z CV. Ekstrakcja z CV jest wyłączona.";
                         }
                         var skills = String.join(",", keywords);
-                        dynamicConfig.updateConfig("musthave", skills);
-                        return "✅ Aktywowano słowa kluczowe z CV jako Must-Have: " + skills;
+                        return dynamicConfig.updateConfig("musthave", skills).message();
                     }
                 }
             }

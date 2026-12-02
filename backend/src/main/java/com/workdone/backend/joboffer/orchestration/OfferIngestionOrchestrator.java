@@ -62,7 +62,7 @@ public class OfferIngestionOrchestrator {
         var metrics = new IngestionMetrics();
         boolean completed = false;
         var budget = aiPolicy.startRun();
-        try {
+        try (var settings = config.pinLegacySettings()) {
             var observations = collect(metrics);
             if (!Thread.currentThread().isInterrupted()) process(observations, metrics, budget);
             completed = !Thread.currentThread().isInterrupted();
