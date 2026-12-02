@@ -107,8 +107,8 @@ public class JdbcOfferStore implements OfferStore {
         if (current == null) {
             jdbc.update("""
                     INSERT INTO offer_lifecycle (offer_id, current_revision_id, actionable_url, processing_state,
-                        recommendation_band, user_decision, notification_state, work_due_at)
-                    VALUES (?, ?, ?, 'PENDING', 'UNCLASSIFIED', 'NONE', 'NOT_SENT', statement_timestamp())
+                        recommendation_band, user_decision, notification_state, work_due_at, notifications_allowed)
+                    VALUES (?, ?, ?, 'PENDING', 'UNCLASSIFIED', 'NONE', 'NOT_SENT', statement_timestamp(), TRUE)
                     """, offerId, revision, offer.sourceUrl());
             return new Observation(ObservationState.CREATED, offerId, revision);
         }
@@ -130,7 +130,8 @@ public class JdbcOfferStore implements OfferStore {
                     SELECT offer_id FROM offer_lifecycle WHERE processing_state = 'CLAIMED' AND attempts = 3
                       AND work_due_at <= statement_timestamp() ORDER BY work_due_at, offer_id LIMIT ? FOR UPDATE SKIP LOCKED
                 )
-                UPDATE offer_lifecycle l SET processing_state = 'FAILED', claim_token = NULL, work_due_at = NULL
+                UPDATE offer_lifecycle l SET processing_state = 'FAILED', claim_token = NULL, work_due_at = NULL,
+                    notifications_allowed = FALSE
                 FROM expired WHERE l.offer_id = expired.offer_id
                 """, BATCH_SIZE);
         return jdbc.query("""
@@ -140,7 +141,8 @@ public class JdbcOfferStore implements OfferStore {
                     ORDER BY work_due_at, offer_id LIMIT ? FOR UPDATE SKIP LOCKED
                 ), claimed AS (
                     UPDATE offer_lifecycle l SET processing_state = 'CLAIMED', claim_token = gen_random_uuid(),
-                        attempts = l.attempts + 1, work_due_at = statement_timestamp() + INTERVAL '10 minutes'
+                        attempts = l.attempts + 1, work_due_at = statement_timestamp() + INTERVAL '10 minutes',
+                        notifications_allowed = l.notifications_allowed AND l.attempts = 0
                     FROM due WHERE l.offer_id = due.offer_id RETURNING l.*, due.work_due_at AS original_due
                 )
                 SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, l.claim_token, l.attempts,
@@ -152,25 +154,25 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     @Override
-    public boolean finish(Claim claim, ProcessingResult result) {
-        return jdbc.update("""
-                UPDATE offer_lifecycle AS active SET processing_state = ?, recommendation_band = ?, matching_score = ?,
+    public Completion finish(Claim claim, ProcessingResult result) {
+        return jdbc.query("""
+                UPDATE offer_lifecycle SET processing_state = ?, recommendation_band = ?, matching_score = ?,
                     priority_score = ?, work_due_at = NULL, claim_token = NULL,
-                    notifications_allowed = (? AND user_decision = 'NONE' AND NOT ghost_job AND attempts = 1
-                        AND legacy_status IS NULL AND notification_state = 'NOT_SENT' AND NOT EXISTS (
-                            SELECT 1 FROM offer_content_revision history
-                            WHERE history.offer_id = active.offer_id AND history.id < active.current_revision_id
-                        ))
+                    notifications_allowed = (notifications_allowed AND ? AND user_decision = 'NONE' AND NOT ghost_job
+                        AND attempts = 1 AND legacy_status IS NULL AND notification_state = 'NOT_SENT'
+                        AND notification_attempted_at IS NULL)
                 WHERE offer_id = ? AND current_revision_id = ? AND claim_token = ? AND work_due_at > statement_timestamp()
-                """, result.filtered() ? "FILTERED" : "PROCESSED", result.band() == null ? "UNCLASSIFIED" : result.band().name(),
-                result.match(), result.priority(), !result.filtered() && result.allowNotification(),
-                claim.offerId(), claim.revisionId(), claim.token()) == 1;
+                RETURNING notifications_allowed
+                """, (rs, row) -> rs.getBoolean(1) ? Completion.NOTIFICATION_ELIGIBLE : Completion.STORED,
+                result.filtered() ? "FILTERED" : "PROCESSED", result.band() == null ? "UNCLASSIFIED" : result.band().name(),
+                result.match(), result.priority(), !result.filtered(), claim.offerId(), claim.revisionId(), claim.token())
+                .stream().findFirst().orElse(Completion.STALE);
     }
 
     @Override
     public boolean fail(Claim claim) {
         return jdbc.update("""
-                UPDATE offer_lifecycle SET processing_state = 'FAILED', claim_token = NULL,
+                UPDATE offer_lifecycle SET processing_state = 'FAILED', claim_token = NULL, notifications_allowed = FALSE,
                     work_due_at = CASE attempts WHEN 1 THEN statement_timestamp() + INTERVAL '1 minute'
                         WHEN 2 THEN statement_timestamp() + INTERVAL '5 minutes' END
                 WHERE offer_id = ? AND current_revision_id = ? AND claim_token = ?
@@ -190,7 +192,7 @@ public class JdbcOfferStore implements OfferStore {
     @Override
     public boolean decide(String sourceUrl, Decision decision) {
         return jdbc.update("""
-                UPDATE offer_lifecycle l SET user_decision = ? FROM offer_url_alias a
+                UPDATE offer_lifecycle l SET user_decision = ?, notifications_allowed = FALSE FROM offer_url_alias a
                 WHERE a.source_url = ? AND a.offer_id = l.offer_id
                 """, decision.name(), sourceUrl) == 1;
     }

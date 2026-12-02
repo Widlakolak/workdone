@@ -175,6 +175,8 @@ Cykl dopasowuje najwyżej 32 pozycje, również z kolejki po wcześniejszych
 uruchomieniach. CV i oferty mają lokalne wektory z haszowanych tokenów.
 Odrzucone rewizje zachowują stan `FILTERED`. Po dopasowaniu zapisywane są
 wyniki i pasmo bieżącej rewizji, z zachowaniem decyzji użytkownika.
+Nowa oferta oczekująca na pierwsze przetworzenie zachowuje uprawnienie do
+powiadomienia również w kolejnym cyklu i po restarcie aplikacji.
 
 Skala dopasowania, priorytetu i progów to **0–100 pkt**. Dopasowanie z cosinusa
 jest skalowane raz i wynosi zero dla brakujących, zerowych, ujemnych lub

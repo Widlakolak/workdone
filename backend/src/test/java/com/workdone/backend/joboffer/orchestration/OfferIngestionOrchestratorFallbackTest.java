@@ -41,13 +41,14 @@ class OfferIngestionOrchestratorFallbackTest {
     }
 
     @Test
-    void recoversWithoutProvidersAndSuppressesAlert() {
+    void firstAttemptRetainsFallbackEligibilityWithoutProviderObservations() {
         store.observe(offer("persisted"));
+        when(config.isBestOfferFallbackEnabled()).thenReturn(true);
         var job = orchestrator(List.of());
         job.runIngestion();
         assertThat(job.lastReport().resumed()).isOne();
         assertThat(job.lastReport().processed()).isOne();
-        verifyNoInteractions(notifications);
+        verify(notifications).instant(argThat(value -> value.sourceUrl().endsWith("/persisted")), anyLong());
     }
 
     @Test

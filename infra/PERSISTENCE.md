@@ -74,17 +74,24 @@ embeddingów jest kluczowany tekstem przekazywanym do lokalnego modelu.
 Ocena eksperymentalna pomija stary cache oparty o fingerprint. Istniejące
 wpisy cache pozostają dostępne do analizy.
 
-Powiadomienia są dozwolone dla nowych ofert przetworzonych w pierwszej
-próbie w cyklu obserwacji. Pomijane są dane historyczne, wznowienia,
-zaktualizowane rewizje i oferty odfiltrowane. Digest wybiera ukończone
-oferty z pasma `DIGEST`. Panel oczekujących wybiera nowe oferty z pasm
-`INSTANT`, `DIGEST` lub `TRACKING`. Bezpośrednio przed próbą wysłania
-sprawdzana jest bieżąca decyzja i rewizja. Po zarezerwowaniu próby wynik
-dostawy pozostaje `UNKNOWN`. Pomiędzy zapisem rezerwacji i wysyłką
-pozostaje krótkie okno na zmianę decyzji. Awaria po rezerwacji może
-pominąć wiadomość. Przyciski nadal zawierają URL i podlegają limitowi długości `custom_id`
-Discorda. Ponowienia, pełne rozliczanie digestu, krótkie identyfikatory
-i outbox należą do Stage 06.
+Nowa oferta otrzymuje `notifications_allowed` przy zapisie i zachowuje je
+do pierwszej próby przetwarzania, także po przekroczeniu limitu partii lub
+po restarcie. Licznik `RESUMED` obejmuje także takie oferty pobrane
+z kolejki w późniejszym cyklu. Uprawnienie jest wygaszane po zmianie
+treści, jawnym ponownym dodaniu do kolejki, odfiltrowaniu, decyzji
+użytkownika lub ponowieniu przerwanego albo nieudanego przetwarzania.
+Dane historyczne startują bez uprawnienia. Wiersze zapisane przez wcześniejszy
+backend zachowują zapisaną wartość. Sam stan kolejki nie pozwala odróżnić
+wcześniej odłożonych ofert od ofert jawnie dodanych ponownie do przetworzenia.
+
+Digest wybiera uprawnione, przetworzone oferty z pasma `DIGEST`. Panel
+oczekujących obejmuje również pasma `INSTANT` i `TRACKING`. Bezpośrednio
+przed wysyłką ponownie sprawdzana jest bieżąca decyzja i rewizja.
+Rezerwacja zapisuje jedną próbę i zmienia wynik dostawy na `UNKNOWN`.
+Pomiędzy rezerwacją a wysyłką pozostaje krótkie okno na zmianę decyzji.
+Awaria po rezerwacji może pominąć wiadomość. Przyciski nadal zawierają URL
+i podlegają limitowi długości `custom_id` Discorda. Ponowienia, pełne
+rozliczanie digestu, krótkie identyfikatory i outbox należą do Stage 06.
 
 ## V9 i okno przełączenia
 

@@ -14,6 +14,7 @@ import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore.Claim;
+import com.workdone.backend.joboffer.storage.OfferStore.Completion;
 import com.workdone.backend.joboffer.storage.OfferStore.ProcessingResult;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import lombok.RequiredArgsConstructor;
@@ -89,9 +90,9 @@ public class OfferIngestionOrchestrator {
         }
     }
 
-    private Map<Long, Seen> collect(IngestionMetrics metrics) {
+    private Map<Long, Row> collect(IngestionMetrics metrics) {
         List<SearchContext> contexts = searchParameters.getContexts();
-        var observations = new HashMap<Long, Seen>();
+        var observations = new HashMap<Long, Row>();
         var requests = new HashSet<String>();
         SearchContext fallback = contexts.isEmpty() ? SearchContext.builder().keywords(List.of("java"))
                 .location(SearchContext.REMOTE_GLOBAL).remoteOnly(true).maxResults(100).build() : contexts.getFirst();
@@ -107,7 +108,7 @@ public class OfferIngestionOrchestrator {
     }
 
     private void fetch(JobProvider provider, SearchContext context, Set<String> requests,
-                       Map<Long, Seen> observations, IngestionMetrics metrics) {
+                       Map<Long, Row> observations, IngestionMetrics metrics) {
         if (Thread.currentThread().isInterrupted()) return;
         String name = provider.sourceName();
         Row summary = metrics.providers.row(name, null);
@@ -133,12 +134,12 @@ public class OfferIngestionOrchestrator {
                     case CREATED -> {
                         metrics.created++;
                         row.increment(CREATED);
-                        observations.put(result.revisionId(), new Seen(row, true));
+                        observations.put(result.revisionId(), row);
                     }
                     case UPDATED -> {
                         metrics.changed++;
                         row.increment(CHANGED);
-                        observations.put(result.revisionId(), new Seen(row, false));
+                        observations.put(result.revisionId(), row);
                     }
                     case UNCHANGED -> {
                         metrics.duplicates++;
@@ -159,26 +160,25 @@ public class OfferIngestionOrchestrator {
         }
     }
 
-    private void process(Map<Long, Seen> observations, IngestionMetrics metrics, AiExecutionPolicy.RunBudget budget) {
+    private void process(Map<Long, Row> observations, IngestionMetrics metrics, AiExecutionPolicy.RunBudget budget) {
         List<Claim> claims = store.claimPending();
         if (claims.isEmpty()) return;
         float[] candidateVector = candidateProfile.getCandidateVector();
         var prepared = new ArrayList<Prepared>();
         for (Claim claim : claims) {
             if (Thread.currentThread().isInterrupted()) return;
-            Seen observation = observations.get(claim.revisionId());
-            Row row = observation == null ? recoveredFrom(claim.offer(), metrics) : observation.row();
+            Row observation = observations.get(claim.revisionId());
+            Row row = observation == null ? recoveredFrom(claim.offer(), metrics) : observation;
             if (observation == null || claim.attempt() > 1) {
                 metrics.resumed++;
                 row.increment(RESUMED);
             }
-            boolean notify = observation != null && observation.created() && claim.attempt() == 1;
             try {
                 var offer = enricher.cleanAndEnrich(claim.offer());
                 var scored = processor.prepare(offer, candidateVector, embeddings.embedOffer(offer));
                 if (scored != null) {
-                    prepared.add(new Prepared(claim, scored, row, notify));
-                } else if (store.finish(claim, ProcessingResult.rejected())) {
+                    prepared.add(new Prepared(claim, scored, row));
+                } else if (store.finish(claim, ProcessingResult.rejected()).stored()) {
                     metrics.mustHaveFiltered++;
                     row.increment(MUST_HAVE_FILTERED);
                 }
@@ -193,26 +193,29 @@ public class OfferIngestionOrchestrator {
             if (Thread.currentThread().isInterrupted()) return;
             JobOfferRecord graded;
             MatchingBand band;
+            Completion completion;
             try {
                 graded = processor.grade(work.offer());
                 band = processor.band(graded);
-                if (!store.finish(work.claim(), new ProcessingResult(graded.matchingScore(), graded.priorityScore(),
-                        band, false, work.notifyInitial()))) continue;
+                completion = store.finish(work.claim(), new ProcessingResult(graded.matchingScore(), graded.priorityScore(),
+                        band, false));
+                if (!completion.stored()) continue;
             } catch (RuntimeException e) {
                 fail(work.claim(), metrics, work.row(), e);
                 continue;
             }
             metrics.processed++;
             work.row().increment(PROCESSED);
+            boolean notificationEligible = completion == Completion.NOTIFICATION_ELIGIBLE;
             if (band == MatchingBand.INSTANT) {
                 metrics.instantFound++;
-                if (work.notifyInitial()) {
+                if (notificationEligible) {
                     initialInstant = true;
                     send(graded, work.claim().revisionId());
                 }
             }
-            if (work.notifyInitial() && (best == null || graded.priorityScore() > best.offer().priorityScore())) {
-                best = new Prepared(work.claim(), graded, work.row(), true);
+            if (notificationEligible && (best == null || graded.priorityScore() > best.offer().priorityScore())) {
+                best = new Prepared(work.claim(), graded, work.row());
             }
             try {
                 switch (processor.analyze(work.offer(), budget).status()) {
@@ -263,6 +266,5 @@ public class OfferIngestionOrchestrator {
         log.warn("Offer write failed ({})", error.getClass().getSimpleName());
     }
 
-    private record Seen(Row row, boolean created) {}
-    private record Prepared(Claim claim, JobOfferRecord offer, Row row, boolean notifyInitial) {}
+    private record Prepared(Claim claim, JobOfferRecord offer, Row row) {}
 }
