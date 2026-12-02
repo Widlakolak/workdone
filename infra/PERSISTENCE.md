@@ -80,9 +80,9 @@ po restarcie. Licznik `RESUMED` obejmuje także takie oferty pobrane
 z kolejki w późniejszym cyklu. Uprawnienie jest wygaszane po zmianie
 treści, jawnym ponownym dodaniu do kolejki, odfiltrowaniu, decyzji
 użytkownika lub ponowieniu przerwanego albo nieudanego przetwarzania.
-Dane historyczne startują bez uprawnienia. Oczekujące wiersze z wcześniejszej
-wersji testowej V9 zachowują zapisaną wartość. Sam stan kolejki nie pozwala
-odróżnić ich od ofert jawnie dodanych ponownie do przetworzenia.
+Dane historyczne startują bez uprawnienia. Wiersze zapisane przez wcześniejszy
+backend zachowują zapisaną wartość. Sam stan kolejki nie pozwala odróżnić
+wcześniej odłożonych ofert od ofert jawnie dodanych ponownie do przetworzenia.
 
 Digest wybiera uprawnione, przetworzone oferty z pasma `DIGEST`. Panel
 oczekujących obejmuje również pasma `INSTANT` i `TRACKING`. Bezpośrednio
