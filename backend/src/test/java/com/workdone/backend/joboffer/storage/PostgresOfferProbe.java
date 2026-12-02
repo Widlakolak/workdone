@@ -9,6 +9,9 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics;
+import com.workdone.backend.configuration.ConfigurationJson;
+import com.workdone.backend.configuration.ConfigurationStore;
+import com.workdone.backend.configuration.JdbcConfigurationStore;
 import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
@@ -49,10 +52,13 @@ public final class PostgresOfferProbe {
     private final OfferStore store;
     private final JdbcTemplate jdbc;
     private final OfferEmbeddingService embeddings;
+    private final DynamicConfigService config;
 
-    private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc) {
+    private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc, ConfigurationStore settings) {
         this.store = store;
         this.jdbc = jdbc;
+        this.config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), settings);
+        config.init();
         embeddings = new OfferEmbeddingService(new LocalHashEmbeddingModel(), new OfferContentBuilder(),
                 new JdbcEmbeddingCacheStore(jdbc));
     }
@@ -66,9 +72,9 @@ public final class PostgresOfferProbe {
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(datasource));
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(datasource));
-            context.register(Transactions.class, JdbcOfferStore.class);
+            context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class);
             context.refresh();
-            var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class));
+            var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class), context.getBean(ConfigurationStore.class));
             if (args.length == 1 && args[0].equals("resume-notification-batch")) {
                 probe.resumeNotificationBatch();
                 return;
@@ -338,8 +344,6 @@ public final class PostgresOfferProbe {
             public Scope scope() { return Scope.GLOBAL; }
             public List<JobOfferRecord> fetchOffers(SearchContext ignored, ProviderRunMetrics metrics) { return offers; }
         };
-        var config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null));
-        config.init();
         var profile = new CandidateProfileService(null, null) {
             @Override public float[] getCandidateVector() { return null; }
         };

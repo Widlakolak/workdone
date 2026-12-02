@@ -178,6 +178,13 @@ korzysta z pliku proxy. Skrypt pobierze wybrany backend i poczeka na health.
 Po aktualizacji sprawdź health, uwierzytelnienie i raport po pierwszym
 skanie. Tag SHA lub digest pozwala powtórzyć konkretną wersję.
 
+## Przełączenie konfiguracji V10
+
+Przed pierwszym startem V10 zweryfikuj kopię V9 i zapisz bieżące ustawienia
+legacy. Po starcie porównaj `/api/admin/config/status` z zapisanym stanem
+przed wznowieniem ingestii. Obraz z PR #7 może odpowiadać na health przy
+V10, ale zapisuje konfigurację tylko w pamięci. [Bootstrap i granica zgodności](PERSISTENCE.md#przełączenie-v9--v10)
+
 ## Wycofanie
 
 Po V9 backend z PR #5 może odpowiadać na health i nadal odrzucać zapisy.

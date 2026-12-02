@@ -8,6 +8,7 @@ import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.InMemoryOfferStore;
 import org.junit.jupiter.api.Test;
 import com.workdone.backend.common.config.WorkDoneProperties;
+import com.workdone.backend.configuration.InMemoryConfigurationStore;
 import org.mockito.Mockito;
 
 import java.util.List;
@@ -18,7 +19,7 @@ class DiscordInteractionServiceTest {
 
     @Test
     void discordUsesTheSameThresholdValidationAsRest() {
-        var config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null));
+        var config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), new InMemoryConfigurationStore());
         config.init();
         var service = new DiscordInteractionService(new InMemoryOfferStore(), config,
                 Mockito.mock(CandidateProfileService.class), Mockito.mock(OfferIngestionOrchestrator.class),

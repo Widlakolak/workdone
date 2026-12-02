@@ -141,3 +141,143 @@ Smoke test obejmuje PostgreSQL 17 z pgvector 0.8.2 oraz PostgreSQL 15.4 z
 pgvector 0.5.1. Używa produkcyjnego obrazu, rzeczywistych skryptów Flyway,
 repozytorium JDBC i podpisanych akcji na danych syntetycznych. Publikacja
 obrazu jest uruchamiana po przejściu obu zestawów.
+
+## Konfiguracja od V10
+
+`search_profile` przechowuje niezmienne UUID, klucz i czas utworzenia.
+Nazwa widoczna, stan włączenia, priorytet, role i preferencje są częścią
+`search_profile_revision`. Kategorie priorytetu to `MAIN`, `HIGH`,
+`MEDIUM` i `LOW`. V10 dodaje po jednej wyłączonej rewizji dla
+każdego szablonu:
+
+| Klucz | Nazwa |
+| --- | --- |
+| `JAVA_BACKEND` | Java Backend Developer |
+| `FULL_STACK` | Full Stack Developer |
+| `INTEGRATION_AUTOMATION` | Integration & Automation Specialist |
+| `QA_TESTING` | Software Tester / QA |
+| `DATA_ANALYST` | Data Analyst |
+| `TECHNICAL_SUPPORT` | Technical Support / Implementation |
+| `FREELANCE_DEVELOPER` | Freelance Developer |
+| `AI_TRAINING_EVALUATION` | AI Training & Evaluation |
+| `OTHER_INCOME` | Other income opportunities |
+
+Rewizja konfiguracji ma wersję schematu `1`. Zawiera ustawienia globalne,
+komplet dotychczasowych ustawień ingestii i odwołanie do dokładnie jednej
+rewizji każdego profilu. Powiązania zapisuje `configuration_search_profile`.
+Po zapisie rewizji jej powiązania są niezmienne. Klucze obce pilnują
+istnienia wskazanych rewizji, a odczyt historii korzysta z zapisanych
+numerów. Utworzenie rewizji profilu lub konfiguracji pozostawia aktywny
+wskaźnik bez zmiany.
+
+Preferencje lokalizacji rozdzielają tryb pracy i kraj dopuszczalny.
+Limit dni w biurze można zapisać dla całej sekcji oraz osobno dla miasta.
+Wynagrodzenie ma kwotę dziesiętną, walutę ISO, okres, podstawę i rodzaj
+umowy. Przy porównywalnym minimum i celu kwota celu musi być co najmniej
+równa minimum. Ustawienia doświadczenia opisują preferencje, a nie fakty
+potwierdzone w CV. Kategorie źródeł i preferencje dostarczania wiadomości
+nie zmieniają integracji, harmonogramu ani kanałów Discord.
+
+Brak pola lub `null` w kryteriach profilu oznacza dziedziczenie tej listy
+z konfiguracji globalnej. Pusta lista jawnie wyłącza odziedziczone wpisy.
+Sekcje `location`, `remuneration`, `experience` i `operations` dziedziczą
+w całości, gdy są pominięte. Podanie sekcji zastępuje ją jako całość, a
+brak pola w takiej sekcji oznacza brak ustalenia. Wartość `UNKNOWN` jawnie
+zapisuje nieznaną informację lub brak reguły dla nieznanej wartości.
+Aktywowany `OTHER_INCOME` musi mieć kryterium pozytywne i wykluczenia po
+uwzględnieniu dziedziczenia.
+
+### Start, zapis i cofnięcie konfiguracji
+
+Pierwszy start V10 tworzy aktywną konfigurację z obowiązujących wartości
+`workdone.matching` i `workdone.search` oraz dotychczasowych wartości
+startowych pozostałych pól. Szablony są już w bazie po migracji. Zmiany
+trzymane wcześniej w pamięci trzeba porównać i odtworzyć przed wznowieniem
+ingestii. Kolejny start odczytuje aktywną rewizję z PostgreSQL. Brak
+wskaźnika przy istniejących rewizjach lub niepoprawne zapisane dane
+zatrzymują start z krótkim komunikatem, bez ponownego użycia domyślnych.
+
+Dotychczasowe aktualizacje REST i podpisane akcje Discord zapisują pełną
+rewizję i przełączają wskaźnik w jednej transakcji. Krótka blokada
+transakcyjna szereguje zapisy, przydziela kolejny numer konfiguracji lub
+numer w obrębie profilu i pozwala zastosować starsze komendy do ostatniego
+aktywnego stanu. Jawna aktywacja wymaga `expectedActivationVersion`.
+Każde przełączenie zwiększa ten licznik, także przy powrocie do wcześniejszej
+rewizji. Do cofnięcia konfiguracji używa się tego samego endpointu aktywacji
+z numerem poprzedniej rewizji i aktualną wersją wskaźnika.
+
+Ingestia przypina dotychczasowe ustawienia na czas jednego cyklu. Zmiana
+w trakcie cyklu staje się widoczna przy następnym. Połączenie z bazą nie jest
+trzymane podczas pobierania ofert, scoringu ani wysyłki. Ustawienia nowych
+profili są przechowywane i wybierane przez konfigurację, a dostawcy i
+scoring nadal używają bieżącego modelu legacy. Aktywacja nie modyfikuje
+ofert, kolejki ani powiadomień.
+
+### Prywatna konfiguracja przez REST
+
+Wszystkie ścieżki poniżej mają prefiks `/api/admin/config` i wymagają
+`X-WorkDone-Owner-Token`. Odpowiedzi mają `Cache-Control: no-store`. Treść
+JSON ma limit 48 KiB i jest walidowana według schematu. `400` oznacza
+niepoprawne dane, `404` brak rewizji, a `409` konflikt wersji. Brak
+uprawnień jest obsługiwany przez istniejący filtr właściciela.
+
+| Metoda i ścieżka | Zastosowanie |
+| --- | --- |
+| `GET /status`, `GET /active` | Stan legacy lub komplet aktywnej rewizji i wersja wskaźnika. |
+| `POST /update` | Pola formularza `param`, `value` i opcjonalnie `expectedActivationVersion`. |
+| `GET /profiles` | Ostatnia zapisana rewizja każdego profilu. Aktywny wybór znajduje się w `/active`. |
+| `GET /profiles/{key}/revisions/{revision}` | Wskazana niezmienna rewizja profilu. |
+| `POST /profiles/{key}/revisions` | Nowa rewizja z `expectedLatestRevision` i `settings`. |
+| `GET /revisions?limit=20&before=4` | Historia uporządkowana od najnowszej. `before` jest wyłączny, a limit to 1–50. |
+| `GET /revisions/{revision}` | Zapisana konfiguracja i numery rewizji profili. |
+| `GET /revisions/{revision}/profiles/{key}` | Preferencje tego profilu po odziedziczeniu ustawień z wybranej konfiguracji. |
+| `POST /revisions` | Nowa konfiguracja z `settings` i mapą `profiles` zawierającą wszystkie dziewięć kluczy. |
+| `POST /revisions/{revision}/activate` | Aktywacja lub powrót do istniejącej rewizji z `expectedActivationVersion`. |
+
+Dane przygotuj poza repozytorium i ogranicz dostęp do plików. Odczytaj
+`/active`, zapisz kopię `revision.configuration`, a następnie zmień w
+tej kopii ustawienia lub numery rewizji. Przykładowy plik żądania dla
+`POST /profiles/JAVA_BACKEND/revisions`:
+
+```json
+{
+  "expectedLatestRevision": 1,
+  "settings": {
+    "schemaVersion": 1,
+    "displayName": "Profil testowy",
+    "enabled": false,
+    "priority": "MEDIUM",
+    "roles": ["JAVA_BACKEND"],
+    "criteria": { "keywords": [] }
+  }
+}
+```
+
+Prześlij plik po TLS i przekaż nagłówek przez stdin. Do utworzenia
+konfiguracji użyj w ten sam sposób ścieżki `/revisions`. Po sprawdzeniu
+odpowiedzi aktywuj wybrany numer z bieżącym `activationVersion`.
+
+```sh
+printf 'X-WorkDone-Owner-Token: %s\n' "$WORKDONE_OWNER_TOKEN" |
+  curl -fsS --header @- -H 'Content-Type: application/json' \
+    --data-binary "@$PRIVATE_CONFIGURATION_FILE" \
+    "$WORKDONE_BASE_URL/api/admin/config/profiles/JAVA_BACKEND/revisions"
+```
+
+### Przełączenie V9 → V10
+
+V10 dodaje powiązania konfiguracji, licznik aktywacji i wyłączone szablony.
+V1–V9 i dane ofert pozostają w dotychczasowym schemacie. Obraz z PR #7
+używa ustawień w pamięci, więc przywrócenie go zmienia zachowanie
+konfiguracji nawet wtedy, gdy przechodzi health check. Po aktywacji
+konfiguracji preferowana jest poprawka do przodu. Jeśli potrzebny jest
+powrót przed V10, odtwórz kopię V9 w osobnym klastrze i uzgodnij nowe
+zapisy ofert przed przełączeniem. Stare komendy konfiguracji nie przeniosą
+zmian zapisanych przez V10 do pamięci starszego obrazu.
+
+Przed wdrożeniem zapisz bieżące ustawienia legacy poza repozytorium,
+przećwicz aktualizację na kopii V9 i porównaj stan ofert, decyzji, kolejki
+oraz cache. Przed wznowieniem ingestii odczytaj `/status` i `/active`,
+potwierdź dziewięć profili, wykonaj autoryzowany zapis próbny i sprawdź
+jego trwałość po restarcie. Zakres kandydatów i obsługi dokumentów
+pozostaje w 03C2.

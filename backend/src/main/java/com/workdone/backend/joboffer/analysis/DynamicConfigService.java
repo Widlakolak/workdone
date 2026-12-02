@@ -2,144 +2,87 @@ package com.workdone.backend.joboffer.analysis;
 
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.LocationPolicy;
+import com.workdone.backend.configuration.ConfigurationException;
+import com.workdone.backend.configuration.ConfigurationStore;
+import com.workdone.backend.configuration.LegacySettings;
 import jakarta.annotation.PostConstruct;
-import lombok.Getter;
-import lombok.AccessLevel;
-import lombok.Setter;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.stream.Collectors;
 
-@Slf4j
 @Service
-@Getter
-@Setter
 public class DynamicConfigService {
-
     private final WorkDoneProperties properties;
+    private final ConfigurationStore store;
+    private final ThreadLocal<LegacySettings> ingestionSettings = new ThreadLocal<>();
 
-    @Setter(AccessLevel.NONE)
-    private volatile ScoreThresholds thresholds;
-    private List<String> mustHaveKeywords;
-    private List<LocationPolicy> locationPolicies = new ArrayList<>();
-    private boolean allowRemoteSearch;
-    private boolean bestOfferFallbackEnabled;
-    private String preferredSeniority;
-
-    public DynamicConfigService(WorkDoneProperties properties) {
+    public DynamicConfigService(WorkDoneProperties properties, ConfigurationStore store) {
         this.properties = properties;
+        this.store = store;
     }
 
     @PostConstruct
     public void init() {
-        var matching = properties.matching();
-        this.thresholds = matching == null ? ScoreThresholds.DEFAULTS : new ScoreThresholds(
-                matching.semanticThreshold(), matching.instantThreshold(), matching.digestThreshold(),
-                matching.archiveThreshold());
-        this.mustHaveKeywords = matching != null && matching.mustHaveKeywords() != null
-                ? List.copyOf(matching.mustHaveKeywords()) : List.of();
-        this.preferredSeniority = "junior";
-        this.allowRemoteSearch = properties.search() == null || properties.search().allowRemote();
-        this.bestOfferFallbackEnabled = true;
-
-        // Domyślna lokalizacja z propertiesów jako pierwsza polityka (akceptujemy wszystko)
-        String defaultLoc = properties.search() != null ? properties.search().defaultLocation() : "Poland";
-        this.locationPolicies.add(new LocationPolicy(defaultLoc, true, true, true, 5));
-
-        log.info("⚙️ Konfiguracja dynamiczna zainicjalizowana: Semantic={}%, Policies={}, Remote={}, Seniority={}", 
-                thresholds.semantic(), locationPolicies.size(), allowRemoteSearch, preferredSeniority);
+        try {
+            store.bootstrap(() -> LegacySettings.from(properties));
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Cannot initialize persisted runtime configuration (" + e.getClass().getSimpleName() + ")");
+        }
     }
+
+    public LegacySettings snapshot() {
+        var pinned = ingestionSettings.get();
+        return pinned != null ? pinned : active().revision().configuration().settings().legacy();
+    }
+
+    public ConfigurationStore.Active active() {
+        return store.active();
+    }
+
+    public SettingsScope pinLegacySettings() {
+        var previous = ingestionSettings.get();
+        ingestionSettings.set(snapshot());
+        return () -> {
+            if (previous == null) ingestionSettings.remove();
+            else ingestionSettings.set(previous);
+        };
+    }
+
+    @FunctionalInterface
+    public interface SettingsScope extends AutoCloseable {
+        @Override void close();
+    }
+
+    public ScoreThresholds getThresholds() { return snapshot().thresholds(); }
+    public List<String> getMustHaveKeywords() { return snapshot().mustHaveKeywords(); }
+    public List<LocationPolicy> getLocationPolicies() { return snapshot().locationPolicies(); }
+    public boolean isAllowRemoteSearch() { return snapshot().allowRemoteSearch(); }
+    public boolean isBestOfferFallbackEnabled() { return snapshot().bestOfferFallbackEnabled(); }
 
     public record UpdateResult(boolean accepted, String message) {}
 
-    public synchronized UpdateResult updateConfig(String param, String value) {
-        String key = param.toLowerCase(Locale.ROOT);
-        if (List.of("semantic", "instant", "digest", "archive").contains(key)) {
-            return updateThreshold(key, value);
-        }
-        try {
-            switch (key) {
-                case "musthave":
-                    this.mustHaveKeywords = List.of(value.split(",")).stream()
-                            .map(String::trim)
-                            .filter(keyword -> !keyword.isBlank())
-                            .toList();
-                    break;
-                case "location": parseAndAddLocation(value); break;
-                case "remote": this.allowRemoteSearch = Boolean.parseBoolean(value); break;
-                case "best_offer_fallback": this.bestOfferFallbackEnabled = Boolean.parseBoolean(value); break;
-                case "seniority": this.preferredSeniority = value; break;
-                case "clear_locations": this.locationPolicies.clear(); break;
-                default: return new UpdateResult(false, "❌ Nieznany parametr.");
-            }
-            log.info("🔄 Parametr {} zaktualizowany dynamicznie.", param);
-            return new UpdateResult(true, "✅ Parametr " + key + " zaktualizowany.");
-        } catch (Exception e) {
-            log.warn("Invalid runtime configuration update ({})", e.getClass().getSimpleName());
-            return new UpdateResult(false, "❌ Nieprawidłowa wartość konfiguracji.");
-        }
+    public UpdateResult updateConfig(String key, String value) {
+        return updateConfig(key, value, null);
     }
 
-    private UpdateResult updateThreshold(String key, String value) {
-        ScoreThresholds current = thresholds;
+    public UpdateResult updateConfig(String key, String value, Long expectedActivationVersion) {
+        if (expectedActivationVersion != null && expectedActivationVersion < 1)
+            return new UpdateResult(false, "Nieprawidłowa wersja aktywacji.");
         try {
-            double score = Double.parseDouble(value);
-            thresholds = switch (key) {
-                case "semantic" -> new ScoreThresholds(score, current.instant(), current.digest(), current.archive());
-                case "instant" -> new ScoreThresholds(current.semantic(), score, current.digest(), current.archive());
-                case "digest" -> new ScoreThresholds(current.semantic(), current.instant(), score, current.archive());
-                case "archive" -> new ScoreThresholds(current.semantic(), current.instant(), current.digest(), score);
-                default -> throw new IllegalArgumentException();
-            };
-            return new UpdateResult(true, "✅ Próg " + key + " zaktualizowany.");
-        } catch (IllegalArgumentException e) {
-            return new UpdateResult(false, ScoreThresholds.VALIDATION_MESSAGE);
-        }
-    }
-
-    private void parseAndAddLocation(String value) {
-        // Format: city:remote:hybrid:onsite:days (np. Lodz:true:true:true:2)
-        String[] parts = value.split(":");
-        if (parts.length >= 4) {
-            String city = parts[0];
-            boolean r = Boolean.parseBoolean(parts[1]);
-            boolean h = Boolean.parseBoolean(parts[2]);
-            boolean o = Boolean.parseBoolean(parts[3]);
-            Integer days = parts.length > 4 ? Integer.parseInt(parts[4]) : null;
-            
-            // Usuwamy starą politykę dla tego miasta, jeśli istnieje
-            locationPolicies.removeIf(p -> p.city().equalsIgnoreCase(city));
-            locationPolicies.add(new LocationPolicy(city, r, h, o, days));
+            var saved = store.updateLegacy(current -> current.patch(key, value), expectedActivationVersion);
+            return new UpdateResult(true, "Zapisano rewizję konfiguracji %d.".formatted(saved.revision().revision()));
+        } catch (ConfigurationException e) {
+            if (e.reason() != ConfigurationException.Reason.INVALID) throw e;
+            return new UpdateResult(false, e.getMessage());
         }
     }
 
     public String getCurrentStatus() {
-        ScoreThresholds current = thresholds;
-        String policies = locationPolicies.stream()
-                .map(p -> "- %s (R:%s, H:%s, O:%s, MaxDays:%s)".formatted(p.city(), p.allowRemote(), p.allowHybrid(), p.allowOnsite(), p.maxDaysInOffice()))
-                .collect(Collectors.joining("\n"));
-
-        return """
-                ⚙️ **Aktualna Konfiguracja:**
-                - Dopasowanie lokalne: %s pkt
-                - Instant / Digest / Tracking: %s / %s / %s pkt
-                - Must-Have Keywords: %s
-                - Allow Remote Search: %s
-                - Best Offer Fallback: %s
-                - Preferred Seniority: %s
-                - Location Policies:
-                %s
-                """.formatted(
-                current.semantic(), current.instant(), current.digest(), current.archive(),
-                mustHaveKeywords,
-                allowRemoteSearch,
-                bestOfferFallbackEnabled,
-                preferredSeniority,
-                policies
-        );
+        var active = active();
+        var legacy = active.revision().configuration().settings().legacy();
+        var thresholds = legacy.thresholds();
+        return "Konfiguracja %d. Progi lokalny / instant / digest / tracking: %s / %s / %s / %s pkt. Polityki lokalizacji: %d."
+                .formatted(active.revision().revision(), thresholds.semantic(), thresholds.instant(), thresholds.digest(),
+                        thresholds.archive(), legacy.locationPolicies().size());
     }
 }
