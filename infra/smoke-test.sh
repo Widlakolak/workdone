@@ -411,7 +411,14 @@ backend_after_restart=$(regression_compose ps -q backend-workdone)
     && [ "$backend_before_restart" != "$backend_after_restart" ] || fail 'backend was not recreated between batch runs'
 request 200 "$health/actuator/health"
 request 200 --header="$owner" "$profile_url/active"
-cmp -s "$scratch/candidate-active.json" "$scratch/response" || fail 'approved candidate profile changed after restart'
+python3 - "$scratch/candidate-active.json" "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+before, after = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
+assert before == after, "Approved candidate profile changed after restart"
+PYTEST
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
 
 verify_fixture_logging() {
