@@ -158,10 +158,14 @@ Pierwszy start V9 wymaga okna serwisowego. Zatrzymaj kontener poprzedniego
 backendu WorkDone, wykonaj i zweryfikuj kopię V8, a następnie uruchom nowy
 obraz. [Warunki przełączenia i wycofania V9](PERSISTENCE.md#v9-i-okno-przełączenia)
 
-Po udanym CI na `main` GitHub Container Registry publikuje ten sam obraz
-pod tagami `latest` i `sha-<pełny-commit>`. Zapisz dotychczasowy digest
-backendu do wycofania. Skopiuj bieżące pliki Compose i skrypt WorkDone na
-NAS. Zachowaj istniejący `.env`, obrazy bazy, katalog PGDATA i katalog CV.
+Po udanym sprawdzeniu obu wersji PostgreSQL publikacja z pushu na `main`
+wczytuje dokładnie ten sam artefakt i weryfikuje ID obrazu. Kolejkowane
+zadanie publikuje `sha-<pełny-commit>`. Tag `latest` aktualizuje tylko
+commit nadal wskazywany przez `main`. Wdrożenie jest ręczne.
+
+Zapisz dotychczasowy digest backendu do wycofania. Skopiuj bieżące pliki
+Compose i skrypt WorkDone na NAS. Zachowaj istniejący `.env`, obrazy bazy,
+katalog PGDATA i katalog CV.
 Jeśli chcesz użyć ruchomego tagu, ustaw w `.env`:
 
 ```dotenv

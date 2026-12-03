@@ -1,0 +1,207 @@
+# Historical stages used by the full regression in infra/smoke-test.sh.
+
+previous_image=ghcr.io/widlakolak/workdone/backend@sha256:0fe8bca682a9e2282794b11484b0a2812355095c6928695a454997964d44c464
+v9_image=ghcr.io/widlakolak/workdone/backend@sha256:c7eb3e111ec66f37e37b6c45d04f3b7b388e1eb3f24c496df98cf4653668c392
+
+send_decision() {
+    send_interaction "$1" "$3|https://fixture.invalid/$2"
+}
+
+update_legacy_status() {
+    send_decision "$1" "$2" "$3"
+    expect_sql "$4" workdone_legacy -c "SELECT status FROM job_offers WHERE fingerprint='fixture-$2'"
+}
+
+legacy_compose() {
+    signed_compose -f "$scratch/legacy.yml" "$@"
+}
+
+snapshot_legacy() {
+    sql workdone_legacy -f - < "$infra/test/v7-snapshot.sql"
+}
+
+snapshot_cutover() {
+    snapshot_legacy
+    sql workdone_legacy -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='8'"
+}
+
+prepare_historical_fixture() {
+    cat > "$scratch/legacy.yml" <<'YAML'
+services:
+  backend-workdone:
+    environment:
+      DB_NAME: workdone_legacy
+YAML
+    for version in 6 7 8; do
+        cat > "$scratch/v$version.yml" <<YAML
+services:
+  backend-workdone:
+    environment:
+      SPRING_FLYWAY_TARGET: "$version"
+YAML
+    done
+
+    local_docker image inspect "$previous_image" >/dev/null 2>&1 || local_docker pull "$previous_image" >/dev/null \
+        || fail 'pinned PR #5 backend image is unavailable'
+    local_docker image inspect "$v9_image" >/dev/null 2>&1 || local_docker pull "$v9_image" >/dev/null \
+        || fail 'pinned PR #7 backend image is unavailable'
+    sql workdone_clean -c 'CREATE DATABASE workdone_legacy' >/dev/null || fail 'cannot create migration fixture'
+    WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose -f "$scratch/v6.yml" up -d --wait --wait-timeout 180 --pull never \
+        --no-deps backend-workdone > "$scratch/up.log" 2>&1 || fail 'V6 fixture did not become healthy'
+    expect_migrations 6 workdone_legacy
+    sql workdone_legacy >/dev/null <<'SQL'
+INSERT INTO job_offers (fingerprint, source_url, content, status, matching_score, priority_score) VALUES
+  ('fixture-applied', 'https://fixture.invalid/applied', 'legacy text', 'APPLIED', 75.5, 86.5),
+  ('fixture-rejected', 'https://fixture.invalid/rejected', 'legacy text', 'REJECTED', 49, 50),
+  ('fixture-new', 'https://fixture.invalid/new', 'legacy text', 'NEW', 53, NULL);
+INSERT INTO ai_analysis_cache (fingerprint, ai_score, reasoning, model_name)
+  VALUES ('fixture-applied', 81, 'historical fixture', 'fixture-model');
+INSERT INTO embedding_cache (text_hash, vector) VALUES ('fixture-embedding', array_fill(1::real, ARRAY[1024])::vector);
+SQL
+
+    WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose -f "$scratch/v7.yml" up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V7 fixture did not become healthy'
+    expect_migrations 7 workdone_legacy
+    expect_sql t workdone_legacy -c "SELECT count(*) = 3 AND
+      bool_and(raw_description = 'legacy text') AND
+      count(*) FILTER (WHERE status='APPLIED' AND matching_score=75.5 AND priority_score=86.5) = 1 AND
+      count(*) FILTER (WHERE status='REJECTED' AND matching_score=49 AND priority_score=50) = 1 AND
+      count(*) FILTER (WHERE status='NEW' AND matching_score=53 AND priority_score IS NULL) = 1 FROM job_offers"
+    expect_sql t workdone_legacy -c "SELECT count(*) = 1 FROM ai_analysis_cache WHERE fingerprint='fixture-applied' AND ai_score=81"
+    expect_sql t workdone_legacy -c "SELECT count(*) = 1 FROM embedding_cache WHERE text_hash='fixture-embedding' AND vector_dims(vector)=1024"
+    printf 'V6 to V7 preserved offer decisions, NULL priority and historical caches.\n'
+
+    sql workdone_legacy -f - < "$infra/test/v7-fixture.sql" >/dev/null
+    expect_sql 11 workdone_legacy -c 'SELECT count(*) FROM job_offers'
+    snapshot_legacy > "$scratch/before-v8.json"
+
+    WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose -f "$scratch/v8.yml" up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V8 fixture did not become healthy'
+    expect_migrations 8 workdone_legacy
+    snapshot_legacy > "$scratch/after-v8.json"
+    cmp -s "$scratch/before-v8.json" "$scratch/after-v8.json" || fail 'V8 changed existing rows or migration history'
+    expect_sql t workdone_legacy -f - < "$infra/test/legacy-mapping.sql"
+    expect_sql t workdone_legacy -f - < "$infra/test/v8-empty.sql"
+    sql workdone_legacy -f - < "$infra/test/v8-constraints.sql" >/dev/null
+    printf 'V7 to V8 preserved all 11 offers and verified the historical fixture and V8 constraints.\n'
+
+    WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose up -d --wait --wait-timeout 180 --pull never \
+        --no-deps backend-workdone > "$scratch/up.log" 2>&1 || fail 'previous backend did not start on V8'
+    verify_flyway 8
+    request 200 --header="$owner" "$health/api/admin/config/status"
+    update_legacy_status 1001 writer-v8 applied APPLIED
+    sql workdone_legacy >/dev/null <<'SQL'
+INSERT INTO job_offers (fingerprint, source_url, status) VALUES
+    ('fixture-ambiguous-1', 'HTTPS://ambiguous.test/job', 'APPLIED'),
+    ('fixture-ambiguous-2', 'https://ambiguous.test/job', 'REJECTED');
+SQL
+    expect_sql t workdone_legacy -f - < "$infra/test/v8-empty.sql"
+    legacy_compose stop backend-workdone > "$scratch/stop.log" 2>&1 || fail 'cannot stop previous writer before cutover'
+
+    snapshot_cutover > "$scratch/before-v9.json"
+    compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v8.dump"
+    compose exec -T postgres-workdone pg_restore --list < "$scratch/v8.dump" >/dev/null
+    WORKDONE_BACKEND_IMAGE=$v9_image legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V9 fixture did not become healthy'
+    verify_flyway 9
+    expect_migrations 9 workdone_legacy
+    snapshot_cutover > "$scratch/after-v9.json"
+    cmp -s "$scratch/before-v9.json" "$scratch/after-v9.json" || fail 'V9 changed existing rows or migration history'
+    expect_sql t workdone_legacy -f - < "$infra/test/v9-backfill.sql"
+    printf 'V8 to V9 preserved 13 original offers, caches and V1–V8. The cutover captured the final PR #5 decisions.\n'
+    sql workdone_legacy -c "SELECT 'V9 relation bytes for 13 offers (lifecycle, revision, URL alias): ' ||
+      concat_ws(', ', pg_total_relation_size('offer_lifecycle'), pg_total_relation_size('offer_content_revision'),
+        pg_total_relation_size('offer_url_alias'))"
+
+    send_decision 1002 writer-restart reject
+    expect_sql REJECTED workdone_legacy -c "SELECT l.user_decision FROM offer_lifecycle l JOIN job_offers o ON o.id=l.offer_id WHERE o.fingerprint='fixture-writer-restart'"
+    expect_sql NEW workdone_legacy -c "SELECT status FROM job_offers WHERE fingerprint='fixture-writer-restart'"
+    sql workdone_legacy -f - < "$infra/test/v9-configuration-fixture.sql" >/dev/null
+
+    legacy_compose stop backend-workdone > "$scratch/stop.log" 2>&1 || fail 'cannot stop PR #7 before the V10 cutover'
+    snapshot_regression > "$scratch/before-v10.json"
+    compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v9.dump"
+    compose exec -T postgres-workdone pg_restore --list < "$scratch/v9.dump" >/dev/null
+    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V10 fixture did not become healthy'
+    verify_flyway 10
+    expect_migrations 10 workdone_legacy
+    snapshot_regression > "$scratch/after-v10.json"
+    cmp -s "$scratch/before-v10.json" "$scratch/after-v10.json" || fail 'V10 changed V9 data or history'
+
+    printf 'V10 upgrade preserved V9 data, leases and history.\n'
+}
+
+verify_previous_images() {
+    # The PR #7 backend can be healthy on V10 while using its own transient settings.
+    if WORKDONE_BACKEND_IMAGE=$v9_image legacy_compose up -d --wait --wait-timeout 180 --pull never \
+        --no-deps backend-workdone > "$scratch/up.log" 2>&1; then
+        request 200 "$health/actuator/health"
+        before_pointer=$(sql workdone_legacy -c 'SELECT to_jsonb(a) FROM active_configuration a')
+        request 200 --header="$owner" --post-data='param=semantic&value=78' "$config_url/update"
+        expect_sql "$before_pointer" workdone_legacy -c 'SELECT to_jsonb(a) FROM active_configuration a'
+        printf 'PR #7 accepted only a transient configuration update on V10. Image-only rollback is not configuration-compatible.\n'
+    else
+        compose logs --no-color backend-workdone | grep -Eq 'Detected applied migration not resolved locally: 10([.]|$)' \
+            || fail 'PR #7 backend failed on V10 for an unexpected reason'
+        printf 'PR #7 rejected V10 during Flyway validation.\n'
+    fi
+
+    # A successful old-image start cannot imply write compatibility.
+    if WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose up -d --wait --wait-timeout 180 --pull never \
+        --no-deps backend-workdone > "$scratch/up.log" 2>&1; then
+        request 200 "$health/actuator/health"
+        send_decision 1003 writer-pr4 applied
+        grep -Fq 'Action could not be completed' "$scratch/response" || fail 'previous writer was not refused at V9'
+    else
+        compose logs --no-color backend-workdone | grep -Eq 'Detected applied migration not resolved locally: 9([.]|$)' \
+            || fail 'previous backend failed for a reason other than Flyway rejecting V9'
+    fi
+    expect_sql NEW workdone_legacy -c "SELECT status FROM job_offers WHERE fingerprint='fixture-writer-pr4'"
+    if sql workdone_legacy -c "INSERT INTO job_offers (fingerprint, source_url) VALUES ('legacy-insert', 'https://fixture.invalid/legacy-insert')" \
+        > "$scratch/legacy-insert.log" 2>&1; then fail 'legacy insert bypassed lifecycle and revision'; fi
+    grep -Fq 'requires the active lifecycle and URL alias' "$scratch/legacy-insert.log" || fail 'legacy insert failed for another reason'
+    printf 'V9 rejected legacy writes and restart preserved the backfill.\n'
+}
+
+restore_fixture() {
+    restore_directory=$1
+    restore_archive=$2
+    restore_image=$3
+    legacy_compose down > "$scratch/down.log" 2>&1 || fail 'cannot stop the migrated fixture'
+    mkdir "$restore_directory"
+    WORKDONE_POSTGRES_DATA_DIR=$restore_directory DB_NAME=workdone_legacy legacy_compose up -d --wait --wait-timeout 180 \
+        --pull never postgres-workdone > "$scratch/up.log" 2>&1 || fail 'restore cluster did not start'
+    compose exec -T postgres-workdone pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+        -U fixture -d workdone_legacy < "$restore_archive"
+}
+
+start_restored_backend() {
+    WORKDONE_POSTGRES_DATA_DIR=$restore_directory DB_NAME=workdone_legacy WORKDONE_BACKEND_IMAGE=$restore_image \
+        legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'previous backend could not start from the restored cluster'
+    request 200 "$health/actuator/health"
+    request 200 --header="$owner" "$health/api/admin/config/status"
+}
+
+verify_backup_restoration() {
+    # Restore into fresh clusters and keep the original migrated PGDATA untouched.
+    restore_fixture "$scratch/restored-v9" "$scratch/v9.dump" "$v9_image"
+    snapshot_regression > "$scratch/restored-v9.json"
+    cmp -s "$scratch/before-v10.json" "$scratch/restored-v9.json" || fail 'V9 restore did not match the pre-V10 snapshot'
+    start_restored_backend
+    verify_flyway 9
+    expect_migrations 9 workdone_legacy
+    send_decision 1030 writer-pr4 applied
+    expect_sql APPLIED workdone_legacy -c "SELECT l.user_decision FROM offer_lifecycle l JOIN job_offers o ON o.id=l.offer_id WHERE o.fingerprint='fixture-writer-pr4'"
+    printf 'Pre-cutover V9 backup restored to a fresh cluster. PR #7 validated V9 and accepted an authorized write.\n'
+
+    restore_fixture "$scratch/restored" "$scratch/v8.dump" "$previous_image"
+    snapshot_cutover > "$scratch/restored-v8.json"
+    cmp -s "$scratch/before-v9.json" "$scratch/restored-v8.json" || fail 'logical restore did not match the pre-V9 snapshot'
+    start_restored_backend
+    verify_flyway 8
+    expect_migrations 8 workdone_legacy
+    update_legacy_status 1004 writer-pr4 applied APPLIED
+    printf 'Pre-cutover V8 backup restored to a fresh cluster. PR #5 validated V8 and accepted an authorized write.\n'
+}

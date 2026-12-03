@@ -129,18 +129,48 @@ i ACL.
 
 ## Testy
 
+`standard` uruchamia produkcyjny obraz na czystej bazie z bieżącym
+schematem. Sprawdza Flyway i pgvector, dostęp właściciela, izolację integracji,
+podpisane akcje Discord oraz trwałość konfiguracji i kolejki po restarcie.
+Sondy Java testują rzeczywiste repozytoria konfiguracji i ofert. Mała
+syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
+historycznej kolejki i rozpoznawania tożsamości ofert.
+
+`full` obejmuje te same kontrole, używając danych przepuszczonych przez
+migracje V6 → V7 → V8 → V9 → V10. Dodatkowo sprawdza zachowanie danych
+historycznych, zgodność obrazów z PR #5 i #7 oraz odtworzenie kopii V8 i V9.
+Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
+
 ```sh
-(cd backend && bash ./gradlew --no-daemon --offline clean test bootJar postgresFixtures)
+(cd backend && bash ./gradlew --no-daemon test bootJar postgresFixtures)
 docker build --platform linux/amd64 -t workdone-local:smoke ./backend
-sh infra/smoke-test.sh workdone-local:smoke
-sh infra/smoke-test.sh workdone-local:smoke \
+sh infra/smoke-test.sh --mode standard workdone-local:smoke
+sh infra/smoke-test.sh --mode full workdone-local:smoke \
   ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7 0.5.1
 ```
 
-Smoke test obejmuje PostgreSQL 17 z pgvector 0.8.2 oraz PostgreSQL 15.4 z
-pgvector 0.5.1. Używa produkcyjnego obrazu, rzeczywistych skryptów Flyway,
-repozytorium JDBC i podpisanych akcji na danych syntetycznych. Publikacja
-obrazu jest uruchamiana po przejściu obu zestawów.
+Pierwsze wywołanie używa przypiętego PostgreSQL 17 z pgvector 0.8.2, drugie
+PostgreSQL 15.4 z pgvector 0.5.1. Oba tryby działają na obu wersjach. Pełny
+tryb wymaga także dostępności przypiętych historycznych obrazów.
+
+CI dobiera zakres z różnicy względem bazy PR lub początku aktualizacji
+`main`. Zmiana infrastruktury, workflow, zależności, zasobów Springa,
+migracji, fixtur, repozytoriów lub orkiestracji wymaga trybu pełnego.
+Tryb standardowy obejmuje dokumentację, zwykłe testy i wskazane pakiety
+aplikacji, m.in. dostawców, analizę i zabezpieczenia. Klasy persystencji
+w tych pakietach oraz sondy PostgreSQL uruchamiają pełny tryb. Nieznane
+ścieżki i brak wiarygodnej różnicy wybierają pełny tryb. Obie strony
+przeniesionego pliku są brane pod uwagę. Szczegóły znajdują się w
+[`ci-regression-mode.py`](ci-regression-mode.py).
+
+Pełną regresję można uruchomić przez **Actions → Verify and publish
+WorkDone → Run workflow**. Harmonogram tygodniowy również wykonuje pełną
+regresję. Oba rodzaje uruchomień służą weryfikacji.
+
+Gradle buduje JAR i sondy raz. Dwa zadania PostgreSQL pobierają ten sam
+artefakt, sprawdzają ID obrazu, SHA commita i sumę JAR-a sond, a następnie
+uruchamiają wybrany tryb równolegle. Dotychczasowa kontrola `test`
+pozostaje wspólną bramką dla buildu i obu zadań PostgreSQL.
 
 ## Konfiguracja od V10
 

@@ -61,20 +61,19 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 # Po pobraniu zależności ten sam zestaw działa z --offline.
 ```
 
-`test` używa H2 i atrap. Osobne zadanie `liveTest` może połączyć się z
-dostawcami ofert i nie jest uruchamiane w CI. Po testach i zbudowaniu JAR-a
-workflow buduje obraz i sprawdza produkcyjny Compose na odizolowanym
-PostgreSQL 15.4 i 17 z pgvector. Test obejmuje migrację z istniejącej bazy,
-restart i próbę uruchomienia poprzedniego obrazu. Po przejściu sprawdzeń na
-`main` workflow publikuje ten sam przetestowany obraz pod tagami
-`sha-<pełny-commit>` i `latest`. Wdrożenie jest ręczne.
+`test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
+zadaniu opt-in `liveTest`. CI buduje jeden obraz i równolegle sprawdza go
+na PostgreSQL 15.4 i 17 z pgvector. Zwykłe zmiany przechodzą regresję
+standardową. Zmiany persystencji lub infrastruktury przechodzą również
+migracje historyczne i odtwarzanie kopii. Pełny przebieg można też
+uruchomić ręcznie w GitHub Actions. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
 
 Aby powtórzyć test kontenerów, najpierw zbuduj JAR. Następnie z katalogu
 głównego uruchom:
 
 ```sh
 docker build --platform linux/amd64 -t workdone-local:smoke ./backend
-sh infra/smoke-test.sh workdone-local:smoke
+sh infra/smoke-test.sh --mode standard workdone-local:smoke
 ```
 
 Skrypt używa lokalnego Dockera, osobnego projektu Compose, syntetycznych
