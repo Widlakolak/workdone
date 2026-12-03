@@ -33,7 +33,7 @@ dependencies {
     implementation("org.apache.httpcomponents.client5:httpclient5")
     implementation("com.cohere:cohere-java:1.10.1")
     implementation("org.springframework.ai:spring-ai-starter-vector-store-pgvector")
-    implementation("org.springframework.ai:spring-ai-tika-document-reader")
+    implementation("org.apache.pdfbox:pdfbox:3.0.5")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
 
     // === BAZA DANYCH ===
@@ -103,5 +103,6 @@ tasks.register<Jar>("postgresFixtures") {
     from(sourceSets.test.get().output)
     include("com/workdone/backend/joboffer/storage/PostgresOfferProbe*.class")
     include("com/workdone/backend/configuration/PostgresConfigurationProbe*.class")
+    include("com/workdone/backend/profile/storage/PostgresCandidateProbe*.class")
     archiveFileName.set("workdone-postgres-fixtures.jar")
 }

@@ -4,7 +4,6 @@ import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.MustHaveGroupConfig;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
-import com.workdone.backend.profile.service.CandidateProfileService;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -54,8 +53,7 @@ public final class PostgresConfigurationProbe {
     private void bootstrapAndProfiles() {
         var initial = store.active();
         var config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), store);
-        var candidate = new CandidateProfileService(null, null);
-        var search = new JobSearchParametersProvider(candidate, config, new MustHaveGroupConfig(candidate));
+        var search = new JobSearchParametersProvider(config, new MustHaveGroupConfig());
         var legacyContexts = search.getContexts();
         long countBefore = count("configuration_revision");
         store.bootstrap(() -> { throw new AssertionError("Existing configuration was replaced by defaults"); });

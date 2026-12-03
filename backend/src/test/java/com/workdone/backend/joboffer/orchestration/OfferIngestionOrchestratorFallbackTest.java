@@ -26,6 +26,7 @@ class OfferIngestionOrchestratorFallbackTest {
     private final DynamicConfigService config = mock(DynamicConfigService.class);
     private final ProviderErrorMetrics errors = new ProviderErrorMetrics();
     private final AiExecutionPolicy policy = mock(AiExecutionPolicy.class);
+    private final CandidateProfileService candidate = mock(CandidateProfileService.class);
 
     @Test
     void sendsFallbackOnlyForNewEligibleObservation() {
@@ -95,6 +96,31 @@ class OfferIngestionOrchestratorFallbackTest {
         assertThat(report.processed()).isOne();
     }
 
+    @Test
+    void waitsForApprovalWithoutClaimingAndPinsOneVersionAcrossProviderCollection() {
+        var job = orchestrator(List.of(provider));
+        when(candidate.approvedRepresentation()).thenReturn(java.util.Optional.empty());
+        when(provider.fetchOffers(any(), any())).thenReturn(List.of(offer("retained")));
+        job.runIngestion();
+        verify(store, never()).claimPending();
+        verifyNoInteractions(notifications);
+        assertThat(job.lastReport().waitingForCandidateApproval()).isTrue();
+        assertThat(job.lastReport().created()).isOne();
+
+        when(candidate.approvedRepresentation()).thenReturn(java.util.Optional.of(
+                new CandidateProfileService.Representation(1, 1, new float[]{1})));
+        when(provider.fetchOffers(any(), any())).thenAnswer(call -> {
+            when(candidate.approvedRepresentation()).thenReturn(java.util.Optional.of(
+                    new CandidateProfileService.Representation(2, 1, new float[]{2})));
+            return List.of(offer("next"));
+        });
+        job.runIngestion();
+        verify(processor, times(2)).prepare(any(), argThat(vector -> vector[0] == 1), any());
+        assertThat(job.lastReport().candidateProfileVersion()).isEqualTo(1);
+        assertThat(job.lastReport().processed()).isEqualTo(2);
+        verify(provider, times(2)).fetchOffers(any(), any());
+    }
+
     private OfferIngestionOrchestrator orchestrator(List<JobProvider> providers) {
         when(provider.scope()).thenReturn(JobProvider.Scope.CONTEXTUAL);
         when(provider.sourceName()).thenReturn("fixture");
@@ -107,8 +133,9 @@ class OfferIngestionOrchestratorFallbackTest {
         when(processor.grade(any())).thenAnswer(call -> call.<JobOfferRecord>getArgument(0).withPriorityScore(70.0));
         when(processor.band(any())).thenReturn(MatchingBand.DIGEST);
         when(processor.analyze(any(), any())).thenReturn(OfferScoringResult.localOnly());
+        when(candidate.approvedRepresentation()).thenReturn(java.util.Optional.of(new CandidateProfileService.Representation(1, 1, new float[1024])));
         return new OfferIngestionOrchestrator(providers, new OfferEnricher(new OfferFingerprintFactory()), store, processor,
-                mock(CandidateProfileService.class), notifications, mock(OfferEmbeddingService.class), search, config, policy, errors);
+                candidate, notifications, mock(OfferEmbeddingService.class), search, config, policy, errors);
     }
 
     private JobOfferRecord offer(String id) {

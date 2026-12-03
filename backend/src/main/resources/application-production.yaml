@@ -22,14 +22,11 @@ server:
       min-spare: 2
 
 workdone:
-  profile:
-    watch-enabled: false
 
 logging:
   level:
     root: WARN
     com.workdone.backend.ingestion: WARN
     com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator: INFO
-    org.apache.tika: "OFF"
     org.apache.pdfbox: "OFF"
     org.apache.poi: "OFF"

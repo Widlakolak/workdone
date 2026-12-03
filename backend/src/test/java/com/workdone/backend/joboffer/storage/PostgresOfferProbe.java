@@ -22,6 +22,9 @@ import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.joboffer.orchestration.OfferProcessor;
 import com.workdone.backend.profile.service.CandidateProfileService;
+import com.workdone.backend.profile.storage.CandidateJson;
+import com.workdone.backend.profile.storage.CandidateStore;
+import com.workdone.backend.profile.storage.JdbcCandidateStore;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -54,7 +57,10 @@ public final class PostgresOfferProbe {
     private final OfferEmbeddingService embeddings;
     private final DynamicConfigService config;
 
-    private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc, ConfigurationStore settings) {
+    private final CandidateProfileService candidate;
+
+    private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc, ConfigurationStore settings, CandidateStore candidates) {
+        this.candidate = new CandidateProfileService(candidates, null, new LocalHashEmbeddingModel(), null);
         this.store = store;
         this.jdbc = jdbc;
         this.config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), settings);
@@ -72,9 +78,13 @@ public final class PostgresOfferProbe {
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(datasource));
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(datasource));
-            context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class);
+            context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class, JdbcCandidateStore.class, CandidateJson.class);
             context.refresh();
-            var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class), context.getBean(ConfigurationStore.class));
+            var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class), context.getBean(ConfigurationStore.class), context.getBean(CandidateStore.class));
+            if (args.length == 1 && args[0].equals("wait-for-profile")) {
+                probe.waitForProfile();
+                return;
+            }
             if (args.length == 1 && args[0].equals("resume-notification-batch")) {
                 probe.resumeNotificationBatch();
                 return;
@@ -90,6 +100,21 @@ public final class PostgresOfferProbe {
 
     @EnableTransactionManagement
     static class Transactions {}
+
+    private void waitForProfile() {
+        var discord = new RecordingDiscord();
+        var before = jdbc.queryForObject("SELECT count(*) FROM offer_lifecycle WHERE processing_state='PENDING' AND attempts=0", Long.class);
+        var offer = offer("waiting-for-approval", "feed", "waiting-for-approval", "synthetic");
+        var cycle = orchestrator(List.of(offer), discord);
+        cycle.runIngestion();
+        check(cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
+                && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Unapproved profile blocked observation or processed offers");
+        check(jdbc.queryForObject("SELECT count(*) FROM offer_lifecycle WHERE processing_state='PENDING' AND attempts=0", Long.class) == before + 1,
+                "Waiting for candidate approval consumed a queue attempt");
+        check("true".equals(state(offer.sourceUrl(), "notifications_allowed")), "Observation lost initial eligibility");
+        check(store.decide(offer.sourceUrl(), OfferStore.Decision.APPLIED), "Could not decide while waiting");
+        System.out.println("Candidate approval gate retained unclaimed offers and their retry budget.");
+    }
 
     private void activeIngestion() {
         var discord = new RecordingDiscord();
@@ -344,10 +369,7 @@ public final class PostgresOfferProbe {
             public Scope scope() { return Scope.GLOBAL; }
             public List<JobOfferRecord> fetchOffers(SearchContext ignored, ProviderRunMetrics metrics) { return offers; }
         };
-        var profile = new CandidateProfileService(null, null) {
-            @Override public float[] getCandidateVector() { return null; }
-        };
-        var parameters = new JobSearchParametersProvider(null, null, null) {
+        var parameters = new JobSearchParametersProvider(null, null) {
             @Override public List<SearchContext> getContexts() { return List.of(); }
         };
         var processor = new OfferProcessor(null, null, null, new OfferAnalysisFacade(java.util.Optional.empty()), null, null) {
@@ -365,7 +387,7 @@ public final class PostgresOfferProbe {
         };
         var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null), new StandardEnvironment());
         return new OfferIngestionOrchestrator(offers.isEmpty() ? List.of() : List.of(provider),
-                new OfferEnricher(new OfferFingerprintFactory()), store, processor, profile,
+                new OfferEnricher(new OfferFingerprintFactory()), store, processor, candidate,
                 new OfferNotifications(store, discord), embeddings, parameters, config, ai, new ProviderErrorMetrics());
     }
 

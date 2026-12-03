@@ -132,13 +132,13 @@ i ACL.
 `standard` uruchamia produkcyjny obraz na czystej bazie z bieżącym
 schematem. Sprawdza Flyway i pgvector, dostęp właściciela, izolację integracji,
 podpisane akcje Discord oraz trwałość konfiguracji i kolejki po restarcie.
-Sondy Java testują rzeczywiste repozytoria konfiguracji i ofert. Mała
+Sondy Java testują rzeczywiste repozytoria konfiguracji, profilu kandydata i ofert. Mała
 syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10. Dodatkowo sprawdza zachowanie danych
-historycznych, zgodność obrazów z PR #5 i #7 oraz odtworzenie kopii V8 i V9.
+migracje V6 → V7 → V8 → V9 → V10 → V11. Dodatkowo sprawdza zachowanie danych
+historycznych, zgodność obrazów z PR #5, #7 i #8 oraz odtworzenie kopii V8, V9 i V10.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -311,3 +311,144 @@ oraz cache. Przed wznowieniem ingestii odczytaj `/status` i `/active`,
 potwierdź dziewięć profili, wykonaj autoryzowany zapis próbny i sprawdź
 jego trwałość po restarcie. Zakres kandydatów i obsługi dokumentów
 pozostaje w 03C2.
+
+
+## Profil kandydata od V11
+
+Profil kandydata opisuje fakty i ich pochodzenie. Profile wyszukiwania
+opisują oczekiwania wobec ofert. Aktywacja profilu kandydata nie aktualizuje
+konfiguracji wyszukiwania, ofert ani wcześniej zapisanych ocen.
+
+### Dokumenty i limity
+
+Skan obejmuje DOCX, PDF z warstwą tekstową, TXT i Markdown w UTF-8.
+Rozszerzenia są rozpoznawane bez względu na wielkość liter. Skan
+uruchamia się ręcznie przez REST lub podpisane polecenie Discord
+`refresh_cv`. Następny skan porównuje zawartość ze stanem zapisanym
+w bazie. Katalog jest montowany tylko do odczytu. Do zapisania nowego
+pliku w katalogu użyj tymczasowej nazwy i zmień ją po zakończeniu kopiowania.
+Obraz Alpine skanuje wyłącznie pliki bezpośrednio w katalogu montowania.
+Pliki modyfikowane w ostatnich 3 sekundach oraz pliki zmienione podczas
+odczytu są odraczane. Linki symboliczne, ukryte wpisy oraz nazwy
+rozpoczynające się od `~` lub `@` są pomijane.
+
+| Zakres | Limit |
+| --- | --- |
+| Skan | Jeden na instancję, maksymalnie 128 wpisów, 16 dokumentów i dwa poziomy podkatalogów |
+| Odczyt | 4 MiB na dokument, 20 MiB na skan |
+| Wynik ekstrakcji | 32 000 jednostek UTF-16 na dokument, 128 000 na skan |
+| Proces ekstrakcji | Jeden naraz, max 64 MiB sterty, 16 MiB pamięci bezpośredniej i 7 s na dokument |
+| Budżet skanu parsera | Kolejny proces nie startuje po 60 s |
+| DOCX i PDF | 128 części i 12 MiB po dekompresji DOCX, 30 stron PDF, tekst z treści dokumentu |
+| Szkic i API | 64 wpisy, do 12 źródeł na wpis i 192 KiB treści żądania |
+
+Ekstrakcja korzysta ze znanych nagłówków po polsku i angielsku oraz
+ograniczonego słownika technologii. Wpisy rozdzielone znakiem `|`
+umożliwiają proponowanie faktów z danymi stanowiska, edukacji, projektu
+i kursu. Przykład syntetyczny:
+
+```text
+Doświadczenie
+Studio Przykład | Programista | 2021-01 - 2022-05 | umowa o pracę
+Umiejętności
+Java, Postgres
+Edukacja
+Instytut Przykład | Informatyka | 2020 - 2021 | nieukończone
+Języki
+English
+```
+
+Niepasujące fragmenty wymagają ręcznego przeglądu. Sama wzmianka
+o technologii trafia do kontekstu `SELF_REPORTED`. Staż zawodowy, poziomy
+umiejętności, dyplomy i poziomy języka wymagają konkretnych danych.
+Daty zachowują precyzję roku, miesiąca lub dnia. Okresy zatrudnienia
+nie są sumowane. Skan PDF nie używa OCR, a parser DOCX czyta zwykły tekst
+głównego dokumentu.
+
+### Pochodzenie, przegląd i zatwierdzenie
+
+`candidate_document_revision` przechowuje SHA-256, format, wersję parsera,
+czas wykrycia, pierwszą ścieżkę względną i stan ekstrakcji. Bieżące ścieżki i ich dostępność
+są przechowywane oddzielnie. Identyczne bajty zachowują tę samą rewizję pod
+różnymi nazwami. Znana ścieżka ze zmienioną zawartością otrzymuje nową
+rewizję. Usunięcie pliku oznacza źródło jako niedostępne i zachowuje
+dowód w już zatwierdzonej wersji.
+
+Wpis szkicu zawiera typowany fakt, decyzję `PROPOSED`, `ACCEPTED` lub
+`REJECTED` oraz dowód `DOCUMENT` ze wskazaniem dokładnej rewizji albo
+`OWNER` jako deklarację właściciela. Powtórzone technologie są łączone
+w obrębie tego samego kontekstu. Zgodne stanowisko, organizacja i
+okres zatrudnienia mogą mieć wspólny wpis z wieloma dowodami. Nakładające
+się niezgodne okresy tego samego stanowiska i sprzeczne kwalifikacje
+są widoczne w szkicu. Rozstrzygnięcie polega na poprawieniu dowodu,
+ponownym połączeniu wpisów lub odrzuceniu sprzecznej propozycji.
+
+Skan zmienia szkic i nigdy nie przełącza aktywnego profilu. Zatwierdzenie
+wymaga ukończonego przeglądu i aktualnych numerów szkicu i aktywacji.
+Transakcja zapisuje niezmienny profil z dowodami oraz przełącza pojedynczy
+wskaźnik `active_candidate_profile`. Zatwierdzenie identycznej treści
+ponownie wybiera istniejącą wersję. Cofnięcie profilu przełącza wskaźnik
+na wcześniejszą zatwierdzoną wersję. Wcześniejsze rekordy tabeli
+`candidate_profile_version` nie otrzymują zatwierdzenia przy migracji.
+
+Dokumenty i surowy tekst nie są zapisywane w PostgreSQL. Rewizje zachowują
+metadane źródeł i ograniczone propozycje, a zatwierdzone wersje fakty oraz
+powiązania z dowodami. Są to dane prywatne, również w kopiach bazy. Ogranicz
+dostęp do bazy i backupów. Usuń dane kontaktowe i zbędne szczegóły z opisów
+przed zatwierdzeniem. Wektor lokalny ma 1024 wymiary, powstaje z zatwierdzonych
+faktów w ustalonej kolejności, z zachowaniem kontekstu doświadczenia.
+Aplikacja oblicza go w razie potrzeby i buforuje według numeru wersji.
+Tekst dopasowania, wektor i dowody nie trafiają do dostawców ani do AI.
+
+### API właściciela
+
+Wszystkie ścieżki mają prefiks `/api/profile`. Odpowiedzi są prywatne z
+`Cache-Control: no-store`. `400` oznacza nieprawidłowe dane, `404` brak
+rekordu, `409` konflikt rewizji lub skan w toku.
+
+| Metoda i ścieżka | Zastosowanie |
+| --- | --- |
+| `POST /scan`, `POST /rebuild` | Zleca skan i zwraca `202`. |
+| `GET /status`, `GET /scan` | Aktywna wersja, stan szkicu i ostatni skan bieżącego procesu. |
+| `GET /documents?limit=20&offset=0` | Inwentarz dokumentów z ograniczoną paginacją. |
+| `GET /documents/revisions/{id}` | Metadane dokładnej rewizji dowodu. |
+| `GET /draft` | Wpisy, decyzje i konflikty szkicu. |
+| `POST /draft` | Zastępuje listę wpisów z `expectedRevision`. Początkowa wartość to `0`. |
+| `POST /draft/approve` | Zatwierdza `expectedRevision` przy `expectedActivationVersion`. Pierwsza aktywacja ma oczekiwaną wartość `0`. |
+| `GET /active`, `GET /versions?limit=20&before=4` | Aktywny profil lub ograniczona historia, od najnowszych. |
+| `GET /versions/{version}` | Odczyt zatwierdzonej wersji. |
+| `POST /versions/{version}/activate` | Przełączenie na zatwierdzoną wersję przy `expectedActivationVersion`. |
+
+Polecenia poniżej zakładają zaufany endpoint TLS, token w środowisku
+i pliki prywatne poza repozytorium. Zapisz szkic, przygotuj
+`draft-edit.json` z numerem rewizji i pełną listą `entries`, uzupełnij
+decyzje i rozstrzygnij konflikty. Fakt dodany ręcznie wymaga dowodu
+`{"origin":"OWNER","documentRevision":null}`.
+
+```sh
+umask 077
+profile_api() {
+  printf 'X-WorkDone-Owner-Token: %s\n' "$WORKDONE_OWNER_TOKEN" |
+    curl -fsS --header @- "$@"
+}
+profile_api -X POST "$WORKDONE_BASE_URL/api/profile/scan"
+profile_api "$WORKDONE_BASE_URL/api/profile/scan"
+profile_api "$WORKDONE_BASE_URL/api/profile/draft" > draft-review.json
+profile_api -H 'Content-Type: application/json' --data-binary @draft-edit.json \
+  "$WORKDONE_BASE_URL/api/profile/draft"
+```
+
+Odczytaj `/status` po zapisie. W prywatnym pliku `approval.json`
+umieść `expectedRevision` z zapisanego szkicu i bieżące
+`expectedActivationVersion`. Dla pierwszego zatwierdzenia jest to `0`.
+
+```sh
+profile_api -H 'Content-Type: application/json' --data-binary @approval.json \
+  "$WORKDONE_BASE_URL/api/profile/draft/approve"
+profile_api "$WORKDONE_BASE_URL/api/profile/active"
+```
+
+Podczas oczekiwania na pierwszy profil cykl raportuje
+`waitingForCandidateApproval`. Dostawcy i obserwacja ofert działają,
+a kolejka zachowuje próby i uprawnienia do powiadomień. Po aktywacji
+następny cykl przypina wersję profilu i podejmuje najwyżej 32 pozycje.

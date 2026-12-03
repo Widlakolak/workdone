@@ -2,7 +2,6 @@ package com.workdone.backend.joboffer.orchestration;
 
 import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.profile.service.CandidateProfileService;
-import com.workdone.backend.profile.service.CvAggregationService;
 import com.workdone.backend.joboffer.storage.InMemoryOfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.storage.OfferVectorStore;
@@ -25,7 +24,6 @@ class OfferIngestionOrchestratorTest {
     @MockitoBean private OfferAnalysisFacade offerAnalysisFacade;
     @MockitoBean private OfferDeduplicationService offerDeduplicationService;
     @MockitoBean private OfferScoringService offerScoringService;
-    @MockitoBean private CvAggregationService cvAggregationService;
     @MockitoBean private OfferVectorStore offerVectorStore;
     @MockitoBean private CandidateProfileService candidateProfileService;
     @MockitoBean private OfferEmbeddingService offerEmbeddingService;

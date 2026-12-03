@@ -11,7 +11,6 @@ import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.configuration.InMemoryConfigurationStore;
 import org.mockito.Mockito;
 
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,12 +54,11 @@ class DiscordInteractionServiceTest {
         CandidateProfileService profileService = Mockito.mock(CandidateProfileService.class);
         OfferIngestionOrchestrator orchestrator = Mockito.mock(OfferIngestionOrchestrator.class);
         OfferNotifications discordNotifier = Mockito.mock(OfferNotifications.class);
-        Mockito.when(profileService.getSuggestedKeywords()).thenReturn(List.of());
 
         DiscordInteractionService service = new DiscordInteractionService(store, dynamicConfig, profileService, orchestrator, discordNotifier);
         String result = service.handleCustomId("config|use_cv_skills");
 
-        assertThat(result).contains("❌ Brak słów kluczowych z CV");
+        assertThat(result).contains("Słowa kluczowe dostawców zmienia się w konfiguracji wyszukiwania");
         Mockito.verify(dynamicConfig, Mockito.never()).updateConfig(Mockito.anyString(), Mockito.anyString());
     }
 
