@@ -4,70 +4,160 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      mode: ${{ steps.regression.outputs.mode }}
+      image-id: ${{ steps.image.outputs.id }}
+      probe-checksum: ${{ steps.image.outputs.probe-checksum }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Select a regression mode
+        id: regression
+        shell: bash
+        run: |
+          if mode=$(python3 infra/ci-regression-mode.py "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH" "$GITHUB_SHA") && [ "$mode" = standard ]; then
+            echo 'mode=standard' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mode=full' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: temurin
           cache: gradle
-      - name: Run default tests
+      - name: Run default tests and package backend and probes
         working-directory: backend
-        run: bash ./gradlew --no-daemon test
-      - name: Build backend
-        working-directory: backend
-        run: bash ./gradlew --no-daemon bootJar postgresFixtures
-      - name: Validate deployment scripts and build the runtime image
+        run: bash ./gradlew --no-daemon test bootJar postgresFixtures
+      - name: Validate deployment scripts and regression selection
         run: |
           sh -n infra/deploy.sh
           sh -n infra/smoke-test.sh
+          sh -n infra/test/historical-smoke.sh
+          sh -n infra/load-tested-image.sh
+          sh -n infra/publish-image.sh
           sh infra/release-test.sh
-          docker build --platform linux/amd64 -t workdone-ci:smoke ./backend
-      - name: Test production startup and migration on PostgreSQL 17
-        run: sh infra/smoke-test.sh workdone-ci:smoke
-      - name: Test production startup and migration on PostgreSQL 15.4
-        run: >-
-          sh infra/smoke-test.sh workdone-ci:smoke
-          ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7 0.5.1
-      - name: Archive the tested image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+          python3 infra/ci-regression-mode-test.py
+      - name: Build and archive the runtime image and Java probes
+        id: image
         shell: bash
-        run: docker save workdone-ci:smoke | gzip -1 > "$RUNNER_TEMP/workdone-image.tar.gz"
-      - name: Retain the tested image for publishing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t workdone-ci:smoke ./backend
+          artifact="$RUNNER_TEMP/workdone-build"
+          mkdir -p "$artifact"
+          docker save workdone-ci:smoke | gzip -1 > "$artifact/workdone-image.tar.gz"
+          cp backend/build/libs/workdone-postgres-fixtures.jar "$artifact/"
+          image_id=$(docker image inspect --format '{{.Id}}' workdone-ci:smoke)
+          checksum=$(sha256sum "$artifact/workdone-postgres-fixtures.jar")
+          printf 'id=%s\nprobe-checksum=%s\n' "$image_id" "${checksum%% *}" >> "$GITHUB_OUTPUT"
+          printf 'Archived image %s for %s.\n' "$image_id" "$GITHUB_SHA"
+      - name: Upload the runtime image and probes
+        id: upload
         uses: actions/upload-artifact@v4
         with:
-          name: workdone-backend-image
-          path: ${{ runner.temp }}/workdone-image.tar.gz
+          name: workdone-verification-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workdone-build/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
-  publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+
+  postgres:
+    name: PostgreSQL ${{ matrix.postgres }}
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: '15.4'
+            image: ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+            vector: '0.5.1'
+          - postgres: '17'
+            image: pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
+            vector: '0.8.2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        if: needs.build.outputs.artifact-id != ''
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/workdone-build
+          merge-multiple: true
+      - name: Load the exact backend image and verify Java probes
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.build.outputs.image-id }}
+          EXPECTED_PROBE_CHECKSUM: ${{ needs.build.outputs.probe-checksum }}
+        run: |
+          artifact="$RUNNER_TEMP/workdone-build"
+          sh infra/load-tested-image.sh "$artifact/workdone-image.tar.gz" "$GITHUB_SHA" "$EXPECTED_IMAGE_ID"
+          printf '%s  %s\n' "$EXPECTED_PROBE_CHECKSUM" "$artifact/workdone-postgres-fixtures.jar" | sha256sum --check --strict
+      - name: Run PostgreSQL regression
+        env:
+          REGRESSION_MODE: ${{ needs.build.outputs.mode }}
+          POSTGRES_IMAGE: ${{ matrix.image }}
+          PGVECTOR_VERSION: ${{ matrix.vector }}
+          WORKDONE_POSTGRES_FIXTURES_JAR: ${{ runner.temp }}/workdone-build/workdone-postgres-fixtures.jar
+        run: sh infra/smoke-test.sh --mode "$REGRESSION_MODE" workdone-ci:smoke "$POSTGRES_IMAGE" "$PGVECTOR_VERSION"
+
+  test:
+    if: always()
+    needs: [build, postgres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the build and both PostgreSQL checks
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          POSTGRES_RESULT: ${{ needs.postgres.result }}
+        run: |
+          printf 'Build: %s. PostgreSQL matrix: %s.\n' "$BUILD_RESULT" "$POSTGRES_RESULT"
+          test "$BUILD_RESULT" = success && test "$POSTGRES_RESULT" = success
+
+  publish:
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: production
+    concurrency:
+      group: workdone-production-image
+      queue: max
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          name: workdone-backend-image
-          path: ${{ runner.temp }}
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        if: needs.build.outputs.artifact-id != ''
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/workdone-build
+          merge-multiple: true
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GHCR_TOKEN }}
-      - name: Publish both tags from the tested image
-        run: sh infra/publish-image.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$RUNNER_TEMP/workdone-image.tar.gz"
+      - name: Publish the tested image
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.build.outputs.image-id }}
+        run: sh infra/publish-image.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$RUNNER_TEMP/workdone-build/workdone-image.tar.gz" "$EXPECTED_IMAGE_ID"
