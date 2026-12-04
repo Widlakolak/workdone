@@ -162,6 +162,17 @@ V10 przygotowuje dziewięć wyłączonych szablonów profili. Ich rewizje
 można wybierać w konfiguracji, a dostawcy i scoring nadal korzystają z
 bieżących ustawień legacy. [Endpointy, dziedziczenie i rollback](infra/PERSISTENCE.md#konfiguracja-od-v10)
 
+## Kwalifikacja ofert i wynagrodzenia
+
+Właściciel może podejrzeć kwalifikację zapisanej rewizji oferty dla
+włączonych profili z aktywnej lub wskazanej rewizji konfiguracji.
+Podgląd uwzględnia tryb pracy, zasięg geograficzny, biuro, seniority
+i reguły wynagrodzeń. Zwraca wynik, kody przyczyn i ograniczone dowody.
+
+Kwalifikacja strukturalna jest podglądem do następnego etapu. Bieżące
+dopasowanie i routing nadal używają ustawień legacy.
+[API podglądu i reguły kwalifikacji](infra/ELIGIBILITY.md)
+
 ## ⚙️ Jak działa pipeline ofert
 
 Nowe i zmienione oferty są zapisywane jako rewizje przed dopasowaniem.

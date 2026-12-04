@@ -49,7 +49,7 @@ class ConfigurationValidationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"\"amount\":-1", "\"amount\":\"20\"", "\"currency\":\"XYZ\"", "\"currency\":\"usd\"",
-            "\"period\":\"WEEKLY\"", "\"contract\":\"UNSUPPORTED\"", "\"basis\":\"INVOICE\""})
+            "\"period\":\"BIWEEKLY\"", "\"contract\":\"UNSUPPORTED\"", "\"basis\":\"INVOICE\""})
     void rejectsInvalidCompensation(String override) {
         var valid = "\"amount\":20,\"currency\":\"EUR\",\"period\":\"HOURLY\",\"basis\":\"GROSS\",\"contract\":\"EMPLOYMENT\"";
         String property = override.substring(0, override.indexOf(':'));

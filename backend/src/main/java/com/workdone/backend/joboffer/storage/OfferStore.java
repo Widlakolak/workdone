@@ -4,12 +4,15 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface OfferStore {
     int BATCH_SIZE = 32;
 
     Observation observe(JobOfferRecord offer);
+
+    Optional<JobOfferRecord> findRevision(UUID offerId, long revisionId);
 
     List<Claim> claimPending();
 

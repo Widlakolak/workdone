@@ -18,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -134,6 +135,15 @@ public class JdbcOfferStore implements OfferStore {
                 """, revision, offer.sourceUrl(), current.reprocessable() ? "PENDING" : "UNKNOWN",
                 current.reprocessable() ? "UNCLASSIFIED" : "UNKNOWN", current.reprocessable(), offerId);
         return new Observation(ObservationState.UPDATED, offerId, revision);
+    }
+
+    @Override
+    public Optional<JobOfferRecord> findRevision(UUID offerId, long revisionId) {
+        return jdbc.query("""
+                SELECT r.*, r.source_url AS actionable_url, NULL::float8 AS matching_score,
+                    NULL::float8 AS priority_score, NULL::text AS external_id
+                FROM offer_content_revision r WHERE r.offer_id = ? AND r.id = ?
+                """, (rs, row) -> readOffer(rs), offerId, revisionId).stream().findFirst();
     }
 
     @Override

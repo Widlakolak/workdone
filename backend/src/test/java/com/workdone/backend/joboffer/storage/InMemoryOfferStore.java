@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -21,6 +22,7 @@ public class InMemoryOfferStore implements OfferStore {
     private final Map<String, Entry> canonicals = new HashMap<>();
     private final Map<List<String>, Entry> identities = new HashMap<>();
     private final Map<UUID, Entry> entries = new HashMap<>();
+    private final Map<Long, JobOfferRecord> revisions = new HashMap<>();
     private long revision;
 
     @Override
@@ -55,6 +57,7 @@ public class InMemoryOfferStore implements OfferStore {
             entry.reset();
             entry.allowed = result == ObservationState.CREATED;
             entry.offer = offer.withId(entry.id.toString());
+            revisions.put(entry.revision, entry.offer);
         } else {
             entry.offer = entry.offer.withSourceUrl(offer.sourceUrl());
         }
@@ -70,6 +73,11 @@ public class InMemoryOfferStore implements OfferStore {
 
     private String lineEndings(String value) {
         return value == null ? null : value.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    @Override
+    public synchronized Optional<JobOfferRecord> findRevision(UUID offerId, long revisionId) {
+        return Optional.ofNullable(revisions.get(revisionId)).filter(offer -> offerId.toString().equals(offer.id()));
     }
 
     @Override
@@ -157,7 +165,8 @@ public class InMemoryOfferStore implements OfferStore {
     private static class Entry {
         private final UUID id;
         private JobOfferRecord offer;
-        private long revision;
+        private final Map<Long, JobOfferRecord> revisions = new HashMap<>();
+    private long revision;
         private List<String> key;
         private Decision decision;
         private Instant due;

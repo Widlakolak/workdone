@@ -328,6 +328,15 @@ metadanych może zostać odnotowana przy następnej obserwacji. Zmiana
 głównej treści nadal przechodzi dotychczasową ścieżkę rewizji.
 [Kontrakty i ograniczenia dostawców](PROVIDERS.md)
 
+## Podgląd kwalifikacji Stage 04B
+
+Podgląd czyta dokładną rewizję z `offer_content_revision` oraz istniejące
+rewizje konfiguracji i profili. Używa metadanych V12. Odpowiedź nie jest
+zapisywana w `offer_assessment`. Zmiany preferencji trafiają do nowych
+rewizji JSONB z tym samym numerem schematu. Schemat bazy i migracje
+V1–V12 zachowano bez zmian.
+[Zasady dziedziczenia i podglądu](ELIGIBILITY.md)
+
 ## Profil kandydata od V11
 
 Profil kandydata opisuje fakty i ich pochodzenie. Profile wyszukiwania

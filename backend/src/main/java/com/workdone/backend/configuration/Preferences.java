@@ -1,9 +1,12 @@
 package com.workdone.backend.configuration;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -14,19 +17,21 @@ public record Preferences(Location location, Remuneration remuneration, Experien
     private static final Set<String> COUNTRIES = Set.of(Locale.getISOCountries());
 
     public Preferences over(Preferences global) {
-        return new Preferences(or(location, global.location), or(remuneration, global.remuneration),
+        return new Preferences(location == null ? global.location : location.over(global.location),
+                remuneration == null ? global.remuneration : remuneration.over(global.remuneration),
                 or(experience, global.experience), or(operations, global.operations));
     }
 
     public enum Priority { MAIN, HIGH, MEDIUM, LOW }
-    public enum WorkMode { REMOTE, HYBRID, ONSITE }
+    public enum WorkMode { REMOTE, HYBRID, ONSITE, UNKNOWN }
     public enum Region { EUROPE, EUROPEAN_UNION, EEA, NORTH_AMERICA, LATIN_AMERICA, ASIA, AFRICA, OCEANIA, MIDDLE_EAST }
     public enum UnknownPolicy { UNKNOWN, ACCEPT, EXCLUDE, EMERGENCY_ONLY }
     public enum Relocation { UNKNOWN, WILLING, UNWILLING, CONDITIONAL }
-    public enum Period { MONTHLY, HOURLY, FIXED_PROJECT }
+    public enum Period { MONTHLY, HOURLY, FIXED_PROJECT, DAILY, WEEKLY, ANNUAL }
     public enum Basis { GROSS, NET, INVOICE }
+    public enum Vat { INCLUDED, EXCLUDED }
     public enum Contract { EMPLOYMENT, BUSINESS_TO_BUSINESS, CIVIL_CONTRACT, FREELANCE }
-    public enum Seniority { INTERN, JUNIOR, MID, SENIOR, LEAD, PRINCIPAL }
+    public enum Seniority { INTERN, JUNIOR, MID, SENIOR, LEAD, PRINCIPAL, TRAINEE, STAFF, MANAGER, HEAD, DIRECTOR, UNKNOWN }
     public enum DegreeSubstitution { UNKNOWN, ACCEPT, EXCLUDE }
     public enum SourceCategory { JOB_BOARD, COMPANY, AGGREGATOR, MARKETPLACE, RSS }
     public enum Route { INSTANT, DIGEST, PENDING }
@@ -34,9 +39,27 @@ public record Preferences(Location location, Remuneration remuneration, Experien
     public record Location(List<WorkMode> workModes, List<String> countriesAllowed, List<String> preferredCountries,
                            List<Region> preferredRegions, List<City> cities, Integer maxOfficeDays, Relocation relocation,
                            List<WorkMode> emergencyModes, List<String> emergencyCountries, UnknownPolicy unknownEligibility,
-                           UnknownPolicy unknownOfficeDays) {
+                           UnknownPolicy unknownOfficeDays,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) String homeCountry,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) List<WorkMode> excludedModes) {
+        public Location(List<WorkMode> workModes, List<String> countriesAllowed, List<String> preferredCountries,
+                        List<Region> preferredRegions, List<City> cities, Integer maxOfficeDays, Relocation relocation,
+                        List<WorkMode> emergencyModes, List<String> emergencyCountries, UnknownPolicy unknownEligibility,
+                        UnknownPolicy unknownOfficeDays) {
+            this(workModes, countriesAllowed, preferredCountries, preferredRegions, cities, maxOfficeDays, relocation,
+                    emergencyModes, emergencyCountries, unknownEligibility, unknownOfficeDays, null, null);
+        }
+
+        Location over(Location inherited) {
+            if (inherited == null) return this;
+            return new Location(workModes, countriesAllowed, preferredCountries, preferredRegions, cities, maxOfficeDays,
+                    relocation, emergencyModes, emergencyCountries, unknownEligibility, unknownOfficeDays,
+                    or(homeCountry, inherited.homeCountry), or(excludedModes, inherited.excludedModes));
+        }
+
+
         public Location {
-            workModes = unique(workModes, 3);
+            workModes = modes(workModes);
             countriesAllowed = countries(countriesAllowed);
             preferredCountries = countries(preferredCountries);
             preferredRegions = unique(preferredRegions, Region.values().length);
@@ -44,8 +67,10 @@ public record Preferences(Location location, Remuneration remuneration, Experien
             cities = ordered(cities, 24);
             if (cities != null) unique(cities.stream().map(city -> city.country + ":" + city.name.toLowerCase(Locale.ROOT)).toList(), 24);
             officeDays(maxOfficeDays);
-            emergencyModes = unique(emergencyModes, 3);
-            if (overlap(workModes, emergencyModes)) throw invalid();
+            emergencyModes = modes(emergencyModes);
+            excludedModes = modes(excludedModes);
+            if (homeCountry != null && !COUNTRIES.contains(homeCountry)) throw invalid();
+            if (overlap(workModes, emergencyModes) || overlap(workModes, excludedModes) || overlap(emergencyModes, excludedModes)) throw invalid();
         }
     }
 
@@ -53,7 +78,7 @@ public record Preferences(Location location, Remuneration remuneration, Experien
         public City {
             name = cityName(name);
             if (country == null || !COUNTRIES.contains(country)) throw invalid();
-            modes = unique(modes, 3);
+            modes = Preferences.modes(modes);
             officeDays(maxOfficeDays);
         }
     }
@@ -70,23 +95,78 @@ public record Preferences(Location location, Remuneration remuneration, Experien
         }
     }
 
-    public record Remuneration(Money minimum, Money target, Boolean emergencyBelowMinimum, UnknownPolicy unknown) {
-        public Remuneration {
-            if (minimum != null && target != null && (!minimum.currency.equals(target.currency) || minimum.period != target.period
-                    || minimum.basis != target.basis || minimum.contract != target.contract
-                    || minimum.amount.compareTo(target.amount) > 0)) throw invalid();
-            if (Boolean.TRUE.equals(emergencyBelowMinimum) && minimum == null) throw invalid();
+    public record Remuneration(Money minimum, Money target, Boolean emergencyBelowMinimum, UnknownPolicy unknown,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) List<SalaryRule> rules) {
+        public Remuneration(Money minimum, Money target, Boolean emergencyBelowMinimum, UnknownPolicy unknown) {
+            this(minimum, target, emergencyBelowMinimum, unknown, null);
         }
+
+        public Remuneration {
+            thresholds(minimum, target, emergencyBelowMinimum);
+            rules = ordered(rules, 32);
+            if (rules != null) unique(rules.stream().map(SalaryRule::key).toList(), 32);
+        }
+
+        Remuneration over(Remuneration inherited) {
+            if (inherited == null || rules == null && inherited.rules == null) return this;
+            if (rules != null && rules.isEmpty()) return this;
+            var merged = new LinkedHashMap<RuleKey, SalaryRule>();
+            inherited.effectiveRules().forEach(rule -> merged.put(rule.key(), rule));
+            effectiveRules().forEach(rule -> merged.put(rule.key(), rule));
+            return new Remuneration(minimum, target, emergencyBelowMinimum, or(unknown, inherited.unknown),
+                    List.copyOf(merged.values()));
+        }
+
+        public List<SalaryRule> effectiveRules() {
+            if (minimum == null && target == null) return rules == null ? List.of() : rules;
+            var legacy = new SalaryRule(minimum, target, null, emergencyBelowMinimum, unknown, null, null, null);
+            if (rules == null || rules.isEmpty()) return List.of(legacy);
+            if (rules.stream().anyMatch(rule -> rule.key().equals(legacy.key()))) return rules;
+            var result = new java.util.ArrayList<>(rules);
+            result.add(legacy);
+            return List.copyOf(result);
+        }
+    }
+
+    public record RuleKey(Contract contract, Basis basis, Period period) {}
+
+    public record SalaryRule(Money minimum, Money target, Vat vat, Boolean emergencyBelowMinimum, UnknownPolicy unknown,
+                             BigDecimal monthlyHours, BigDecimal monthlyDays, Boolean proratePartTime) {
+        public SalaryRule {
+            if (minimum == null && target == null) throw invalid();
+            thresholds(minimum, target, emergencyBelowMinimum);
+            Money amount = or(minimum, target);
+            if (vat != null && amount.basis() != Basis.INVOICE) throw invalid();
+            workload(monthlyHours, 744);
+            workload(monthlyDays, 31);
+        }
+
+        public RuleKey key() {
+            Money value = or(minimum, target);
+            return new RuleKey(value.contract(), value.basis(), value.period());
+        }
+
+        private static void workload(BigDecimal value, int maximum) {
+            if (value != null && (value.signum() <= 0 || value.scale() < 0 || value.scale() > 4
+                    || value.compareTo(BigDecimal.valueOf(maximum)) > 0)) throw invalid();
+        }
+    }
+
+    private static void thresholds(Money minimum, Money target, Boolean emergencyBelowMinimum) {
+        if (minimum != null && target != null && (!minimum.currency.equals(target.currency) || minimum.period != target.period
+                || minimum.basis != target.basis || minimum.contract != target.contract
+                || minimum.amount.compareTo(target.amount) > 0)) throw invalid();
+        if (Boolean.TRUE.equals(emergencyBelowMinimum) && minimum == null) throw invalid();
     }
 
     public record Experience(List<Seniority> accepted, List<Seniority> preferred, List<Seniority> conditional,
                              List<Seniority> excluded, UnknownPolicy unknown, Integer experienceShortfallMonths,
                              DegreeSubstitution degreeSubstitution, List<String> learnableTechnologyGaps) {
         public Experience {
-            accepted = unique(accepted, 6);
-            preferred = unique(preferred, 6);
-            conditional = unique(conditional, 6);
-            excluded = unique(excluded, 6);
+            accepted = seniorities(accepted);
+            preferred = seniorities(preferred);
+            conditional = seniorities(conditional);
+            excluded = seniorities(excluded);
             if (overlap(accepted, excluded) || overlap(preferred, excluded) || overlap(conditional, excluded)
                     || overlap(accepted, conditional)) throw invalid();
             if (experienceShortfallMonths != null && (experienceShortfallMonths < 0 || experienceShortfallMonths > 120)) throw invalid();
@@ -164,6 +244,18 @@ public record Preferences(Location location, Remuneration remuneration, Experien
         if (values == null) return null;
         if (values.size() > count || values.stream().anyMatch(Objects::isNull)) throw invalid();
         return List.copyOf(values);
+    }
+
+    private static List<WorkMode> modes(List<WorkMode> values) {
+        var result = unique(values, 3);
+        if (result != null && result.contains(WorkMode.UNKNOWN)) throw invalid();
+        return result;
+    }
+
+    private static List<Seniority> seniorities(List<Seniority> values) {
+        var result = unique(values, Seniority.values().length - 1);
+        if (result != null && result.contains(Seniority.UNKNOWN)) throw invalid();
+        return result;
     }
 
     private static List<String> countries(List<String> values) {
