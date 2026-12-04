@@ -27,6 +27,8 @@ public record JobOfferRecord(
         String sourceDate,
         String sourcePlatform,
         SourceMetadata sourceMetadata,
-        String ingestionProvider
+        String ingestionProvider,
+        Provenance provenance
 ) {
+    public enum Provenance { LEGACY_IMPORT, PROVIDER, MANUAL }
 }

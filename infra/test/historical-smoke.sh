@@ -5,6 +5,9 @@ v9_image=ghcr.io/widlakolak/workdone/backend@sha256:c7eb3e111ec66f37e37b6c45d04f
 
 v10_image=ghcr.io/widlakolak/workdone/backend@sha256:0f8e2b6c0398ad2b801616bb67d7ebee0c4276068c09b0021fa36b42485c864b
 
+v11_image=ghcr.io/widlakolak/workdone/backend@sha256:6ad95a640688016e9176918fece6069976d6b61496be398659c66cf6e23bfc5d
+v12_image=ghcr.io/widlakolak/workdone/backend@sha256:4f2f7fad45859f59c4854b16d1e5387a3fd5dcc60ca8c31767b7425857016ea6
+
 send_decision() {
     send_interaction "$1" "$3|https://fixture.invalid/$2"
 }
@@ -54,6 +57,10 @@ YAML
         || fail 'pinned PR #7 backend image is unavailable'
     local_docker image inspect "$v10_image" >/dev/null 2>&1 || local_docker pull "$v10_image" >/dev/null \
         || fail 'pinned PR #8 backend image is unavailable'
+    local_docker image inspect "$v11_image" >/dev/null 2>&1 || local_docker pull "$v11_image" >/dev/null \
+        || fail 'pinned PR #10 backend image is unavailable'
+    local_docker image inspect "$v12_image" >/dev/null 2>&1 || local_docker pull "$v12_image" >/dev/null \
+        || fail 'pinned V12 backend image is unavailable'
     sql workdone_clean -c 'CREATE DATABASE workdone_legacy' >/dev/null || fail 'cannot create migration fixture'
     WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose -f "$scratch/v6.yml" up -d --wait --wait-timeout 180 --pull never \
         --no-deps backend-workdone > "$scratch/up.log" 2>&1 || fail 'V6 fixture did not become healthy'
@@ -144,31 +151,55 @@ SQL
     snapshot_v10 > "$scratch/before-v11.json"
     compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v10.dump"
     compose exec -T postgres-workdone pg_restore --list < "$scratch/v10.dump" >/dev/null
-    cat > "$scratch/v11.yml" <<'YAML'
-services:
-  backend-workdone:
-    environment:
-      SPRING_FLYWAY_TARGET: "11"
-YAML
-    legacy_compose -f "$scratch/v11.yml" up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
-        > "$scratch/up.log" 2>&1 || fail 'V11 fixture did not become healthy'
+    WORKDONE_BACKEND_IMAGE=$v11_image legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'PR #10 fixture did not become healthy'
+    verify_flyway 11
     expect_migrations 11 workdone_legacy
     snapshot_v10 > "$scratch/after-v11.json"
     cmp -s "$scratch/before-v11.json" "$scratch/after-v11.json" || fail 'V11 changed V10 data or history'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM active_candidate_profile'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM candidate_approved'
-    printf 'V11 preserved V10 data, including pending work and the unapproved historical candidate record.\n'
+    printf 'PR #10 preserved V10 data on its V11 baseline.\n'
+    snapshot_manual_baseline 11 > "$scratch/baseline-v11.json"
+    backup_manual_baseline 11
 
-    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+    WORKDONE_BACKEND_IMAGE=$v12_image legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
         > "$scratch/up.log" 2>&1 || fail 'V12 fixture did not become healthy'
     verify_flyway 12
     expect_migrations 12 workdone_legacy
-    snapshot_v10 > "$scratch/after-v12.json"
-    cmp -s "$scratch/after-v11.json" "$scratch/after-v12.json" || fail 'V12 changed V11 data or history'
+    snapshot_manual_baseline 11 > "$scratch/after-v12.json"
+    cmp -s "$scratch/baseline-v11.json" "$scratch/after-v12.json" || fail 'V12 changed V11 data or history'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM offer_content_revision WHERE source_metadata IS NOT NULL'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM provider_poll_window'
-    printf 'V12 added source metadata and polling state without changing the existing rows.\n'
+    sql workdone_legacy -c "INSERT INTO provider_poll_window VALUES ('REMOTIVE', '2035-01-01T00:00:00Z')" >/dev/null
+    snapshot_manual_baseline 12 > "$scratch/baseline-v12.json"
+    backup_manual_baseline 12
 
+    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V13 fixture did not become healthy'
+    verify_flyway 13
+    expect_migrations 13 workdone_legacy
+    snapshot_manual_baseline 12 > "$scratch/after-v13.json"
+    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v13.json" || fail 'V13 changed V12 data or history'
+    expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM manual_offer_import'
+    printf 'V12 to V13 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
+
+}
+
+snapshot_manual_baseline() {
+    snapshot_v10
+    sql workdone_legacy -f - < "$infra/test/v11-evidence-snapshot.sql"
+    sql workdone_legacy -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='11'"
+    if [ "$1" = 12 ]; then
+        sql workdone_legacy -c "SELECT to_jsonb(r) FROM provider_poll_window r ORDER BY provider"
+        sql workdone_legacy -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='12'"
+        sql workdone_legacy -c "SELECT id, source_metadata FROM offer_content_revision ORDER BY id"
+    fi
+}
+
+backup_manual_baseline() {
+    compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v$1.dump"
+    compose exec -T postgres-workdone pg_restore --list < "$scratch/v$1.dump" >/dev/null
 }
 
 verify_previous_images() {
@@ -239,6 +270,21 @@ start_restored_backend() {
 
 verify_backup_restoration() {
     # Restore into fresh clusters and keep the original migrated PGDATA untouched.
+    for baseline in 11 12; do
+        restore_fixture "$scratch/restored-v$baseline" "$scratch/v$baseline.dump" "$image"
+        expect_migrations "$baseline" workdone_legacy
+        snapshot_manual_baseline "$baseline" > "$scratch/restored-v$baseline.json"
+        cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-v$baseline.json" \
+            || fail "V$baseline logical restore did not match the pre-V13 snapshot"
+        start_restored_backend
+        verify_flyway 13
+        expect_migrations 13 workdone_legacy
+        snapshot_manual_baseline "$baseline" > "$scratch/restored-upgraded-v$baseline.json"
+        cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-upgraded-v$baseline.json" \
+            || fail "V$baseline restored data changed at V13"
+        printf 'V%s logical backup restored to a fresh cluster and migrated to V13.\n' "$baseline"
+    done
+
     restore_fixture "$scratch/restored-v10" "$scratch/v10.dump" "$v10_image"
     snapshot_v10 > "$scratch/restored-v10.json"
     cmp -s "$scratch/before-v11.json" "$scratch/restored-v10.json" || fail 'V10 restore did not match the pre-V11 snapshot'

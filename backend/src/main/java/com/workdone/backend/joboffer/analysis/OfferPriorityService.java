@@ -76,19 +76,17 @@ public class OfferPriorityService {
 
         log.info("""
                         OFFER ANALYSIS:
-                        TITLE: {}
+                        ID: {}
                         MATCH: {}
                         BOOST: {}
                         PENALTY: {}
                         FINAL: {}
-                        LOCATION: {}
                         """,
-                offer.title(),
+                offer.id(),
                 base,
                 boost,
                 penalty,
-                rawResult,
-                offer.location()
+                rawResult
         );
 
         return clamp(rawResult, 0, 100);

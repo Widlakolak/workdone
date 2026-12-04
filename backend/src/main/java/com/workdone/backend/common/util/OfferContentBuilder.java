@@ -48,14 +48,12 @@ public class OfferContentBuilder {
                Zapisane dopasowanie: %s
                Priorytet: %s
                Bieżący tryb: ocena lokalna (tokeny)
-               Link: %s
                """.formatted(
                 offer.title(),
                 offer.companyName(),
                 formatScore(offer.matchingScore()),
-                formatScore(offer.priorityScore()),
-                offer.sourceUrl()
-        ).trim();
+                formatScore(offer.priorityScore())
+        ).trim() + (offer.sourceUrl() == null ? "" : "\nLink: " + offer.sourceUrl());
     }
 
     /**
@@ -68,12 +66,12 @@ public class OfferContentBuilder {
                 .sorted((a, b) -> Double.compare(safeValue(b.priorityScore()), safeValue(a.priorityScore())))
                 .limit(20)
                 .forEach(offer -> message.append(String.format(
-                        " [Zapisane dopasowanie: %s | Priorytet: %s]\n- %s @ %s\n<%s>\n",
+                        " [Zapisane dopasowanie: %s | Priorytet: %s]\n- %s @ %s\n%s",
                         formatScore(offer.matchingScore()),
                         formatScore(offer.priorityScore()),
                         offer.title(),
                         offer.companyName(),
-                        offer.sourceUrl()
+                        offer.sourceUrl() == null ? "" : "<" + offer.sourceUrl() + ">\n"
                 )));
         return message.toString();
     }

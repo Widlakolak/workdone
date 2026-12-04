@@ -73,7 +73,7 @@ cleanup() {
     fi
     # PGDATA is owned by the database UID in the disposable bind mount.
     local_docker run --pull never --rm --network none --entrypoint sh \
-        -v "$scratch:/fixture" "$database_image" -ec 'rm -rf /fixture/postgres /fixture/restored /fixture/restored-v9 /fixture/restored-v10' >/dev/null 2>&1 || true
+        -v "$scratch:/fixture" "$database_image" -ec 'rm -rf /fixture/postgres /fixture/restored /fixture/restored-v9 /fixture/restored-v10 /fixture/restored-v11 /fixture/restored-v12' >/dev/null 2>&1 || true
     rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -273,8 +273,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 12
-expect_migrations 12 workdone_clean
+verify_flyway 13
+expect_migrations 13 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -329,21 +329,79 @@ expect_sql t "$regression_database" -c "SELECT bool_and(settings::text NOT LIKE 
 snapshot_regression > "$scratch/after-config.json"
 cmp -s "$scratch/before-config.json" "$scratch/after-config.json" || fail 'Configuration writes changed offers, queue or historical data'
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='12'" > "$scratch/v12-history.json"
+offers_url=$health/api/admin/offers
+manual_json='Content-Type: application/json'
+manual_post() {
+    request "$1" --header="$owner" --header="$manual_json" --post-data="$2" "$offers_url/$3"
+}
+read_json_field() {
+    python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$scratch/response" "$1"
+}
+
+request 401 --header="$manual_json" --post-data='{}' "$offers_url/import"
+request 401 --header='X-WorkDone-Owner-Token: invalid' "$offers_url/imports"
+manual_post 400 '{}' import
+manual_post 400 '{"sourceUrl":"https://synthetic-user:synthetic-password@example.test/"}' import
+manual_post 400 '{"sourceUrl":"https://jobs.test/manual","notificationState":"SENT"}' import
+manual_post 413 "$(python3 -c 'print(" " * 65537, end="")')" import
+manual_post 202 '{"sourceUrl":"https://jobs.test/manual-durable?job=5#details"}' import
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'manual draft creation can be cached'
+manual_draft=$(read_json_field importId)
+cp "$scratch/response" "$scratch/manual-draft.json"
+manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}' import
+[ "$(read_json_field importId)" = "$manual_draft" ] || fail 'URL-only draft was duplicated'
+expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
+expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
+
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='13'" > "$scratch/v13-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V12 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V13 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 12
-expect_migrations 12 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='12'" > "$scratch/v12-restart.json"
-cmp -s "$scratch/v12-history.json" "$scratch/v12-restart.json" || fail 'V12 was reapplied on restart'
+verify_flyway 13
+expect_migrations 13 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='13'" > "$scratch/v13-restart.json"
+cmp -s "$scratch/v13-history.json" "$scratch/v13-restart.json" || fail 'V13 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V12 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V13 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
+
+request 200 --header="$owner" "$offers_url/imports/$manual_draft"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'manual draft read can be cached'
+python3 - "$scratch/manual-draft.json" "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+before, after = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
+assert before == after["result"] and before["state"] == "DRAFT" and before["draftVersion"] == 1
+assert before["missing"] == ["DESCRIPTION_OR_STRUCTURED_DETAILS"]
+assert after["draft"]["sourceUrl"] == before["sourceUrl"]
+PYTEST
+
+manual_body='{"sourcePlatform":"Synthetic board","title":"Synthetic tooling project","company":"Studio Demo","description":"Zadania: rozwój narzędzia Java, testy i dokumentacja. Kontakt syntetyczny manual-contact@example.test.","employerLocation":"Prague","candidateLocation":"Worldwide","workMode":"REMOTE","employmentTypes":["FREELANCE"],"seniority":"MID","salary":{"minimum":1500,"maximum":2000,"currency":"PLN","period":"FIXED_PROJECT","basis":"INVOICE","vat":"EXCLUDED"},"publishedDate":"2024-02-29","technologies":["Java","PostgreSQL"]}'
+manual_post 201 "$manual_body" "imports/$manual_draft/complete?expectedDraftVersion=1"
+manual_offer=$(read_json_field offerId)
+manual_revision=$(read_json_field offerRevision)
+[ "$(read_json_field state)" = COMPLETED ] || fail 'manual draft did not complete'
+manual_post 200 "$manual_body" "imports/$manual_draft/complete?expectedDraftVersion=1"
+[ "$(read_json_field offerId)" = "$manual_offer" ] && [ "$(read_json_field offerRevision)" = "$manual_revision" ] \
+    || fail 'draft retry did not reuse the completed observation'
+manual_post 409 '{}' "imports/$manual_draft/complete?expectedDraftVersion=1"
+request 200 --header="$owner" "$offers_url/imports?limit=1"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'manual import list can be cached'
+request 400 --header="$owner" "$offers_url/imports?limit=51"
+request 404 --header="$owner" "$offers_url/imports/12345678-4321-4321-4321-123456789012"
+request 200 "$health/actuator/health"
+grep -Fxq '{"status":"UP"}' "$scratch/response" || fail 'health exposes manual import data'
+expect_sql t "$regression_database" -c "SELECT r.provenance='MANUAL' AND r.published_at IS NULL
+  AND r.source_date='2024-02-29' AND r.ingestion_provider IS NULL AND l.processing_state='PENDING'
+  AND l.attempts=0 AND NOT l.notifications_allowed AND l.notification_state='NOT_SENT'
+  FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id WHERE l.offer_id='$manual_offer'"
+expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_provider_identity WHERE offer_id='$manual_offer'"
 
 fixture_jar=${WORKDONE_POSTGRES_FIXTURES_JAR:-$infra/../backend/build/libs/workdone-postgres-fixtures.jar}
 [ -r "$fixture_jar" ] || fail 'build postgresFixtures with Gradle before running smoke tests'
@@ -396,6 +454,37 @@ PYTEST
 preview_snapshot > "$scratch/eligibility-after.json"
 cmp -s "$scratch/eligibility-before.json" "$scratch/eligibility-after.json" || fail 'Eligibility preview mutated stored state'
 printf 'Owner-only eligibility preview evaluated explicit profile revisions without writes.\n'
+
+manual_preview=$health/api/admin/eligibility/$manual_offer/revisions/$manual_revision
+manual_snapshot() {
+    preview_snapshot
+    sql "$regression_database" -c "
+        SELECT jsonb_build_array(to_jsonb(l), to_jsonb(r), to_jsonb(i)) FROM offer_lifecycle l
+        JOIN offer_content_revision r ON r.id=l.current_revision_id JOIN manual_offer_import i ON i.offer_id=l.offer_id
+        WHERE l.offer_id='$manual_offer'"
+}
+manual_snapshot > "$scratch/manual-before-preview.json"
+request 200 --header="$owner" "$manual_preview?configurationRevision=$config_revision"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'manual eligibility can be cached'
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+profiles = json.loads(Path(sys.argv[1]).read_text())["profiles"]
+assert profiles
+for profile in profiles:
+    evidence = profile["eligibility"]
+    assert evidence["work"]["modes"] == ["REMOTE"] and evidence["work"]["employerLocation"] == "Prague"
+    assert evidence["work"]["candidateLocation"] == "Worldwide"
+    assert evidence["requirements"]["seniority"] == "MID"
+    assert evidence["salary"]["alternatives"][0]["source"] == "MANUAL_FIELDS"
+    assert evidence["salary"]["alternatives"][0]["contract"] == "FREELANCE"
+    assert evidence["salary"]["alternatives"][0]["minimum"] == 1500
+PYTEST
+manual_snapshot > "$scratch/manual-after-preview.json"
+cmp -s "$scratch/manual-before-preview.json" "$scratch/manual-after-preview.json" || fail 'Manual preview mutated persisted state'
+printf 'Authenticated manual offers, draft restart and completion, limits and read-only eligibility verified.\n'
 
 profile_url=$health/api/profile
 request 401 "$profile_url/documents"
@@ -544,8 +633,8 @@ run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-n
 
 verify_fixture_logging() {
     compose logs --no-color >> "$scratch/app.log" 2>&1 || fail 'cannot inspect fixture logging'
-    for sensitive in "$owner_token" "$password" "$profile_text" 'fixture.java@example.test' 'malformed.pdf'; do
-        if grep -Fq "$sensitive" "$scratch/app.log"; then fail 'synthetic secret or profile content appeared in logs'; fi
+    for sensitive in "$owner_token" "$password" "$profile_text" 'fixture.java@example.test' 'malformed.pdf' 'manual-contact@example.test' 'synthetic-password@example.test'; do
+        if grep -Fq "$sensitive" "$scratch/app.log"; then fail 'synthetic secret or private data appeared in logs'; fi
     done
 }
 

@@ -17,6 +17,7 @@ public class OfferEnricher {
     }
 
     public JobOfferRecord cleanAndEnrich(JobOfferRecord offer) {
+        if (offer.provenance() == JobOfferRecord.Provenance.MANUAL) return offer;
         String title = offer.title() == null ? "Bez tytułu" : offer.title().replaceAll("\\s+", " ").trim();
         String company = offer.companyName() == null ? "Nieznana" : offer.companyName().trim();
         return offer.toBuilder().title(title).companyName(company).build();

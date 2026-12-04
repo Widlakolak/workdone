@@ -55,6 +55,15 @@ Ochrona przed powtórzeniem przechowuje do 4096 identyfikatorów w pamięci prze
 6 minut. Restart zeruje ten stan. Dłuższe akcje przyjmują jedno zadanie na raz
 i potwierdzają je prywatną odpowiedzią przed rozpoczęciem pracy.
 
+### Ręczny import ofert
+
+Właściciel może dodać ofertę z URL i opisem albo polami strukturalnymi,
+zapisać sam URL jako szkic lub zaimportować opis zlecenia bez publicznego
+odnośnika. Kompletna oferta trafia do istniejącej kolejki. Bieżące metadane
+można sprawdzić w podglądzie kwalifikowalności. Importowane oferty mają
+wyłączone automatyczne powiadomienia i są przetwarzane dopiero przez
+zwykły cykl po zatwierdzeniu profilu. [Kontrakt API i przykłady](infra/MANUAL-IMPORT.md)
+
 ### Sprawdzenie i wycofanie
 
 ```bash
@@ -299,3 +308,24 @@ pozostają poza tym etapem.
 - [ ] Dashboard webowy
 - [ ] OCR dla CV obrazkowych
 - [ ] Uczenie preferencji na podstawie decyzji użytkownika
+
+- [ ] **05A** Deterministyczna normalizacja nazw ról i technologii po polsku i angielsku.
+  Przykłady par to Developer i Programista, Software Engineer i Inżynier
+  oprogramowania, Data Analyst i Analityk danych oraz QA Tester i Tester
+  oprogramowania. Zachować rozróżnienia takie jak Java i JavaScript oraz
+  programista i kierownik zespołu inżynierskiego.
+- [ ] **05B** Ocena wielojęzycznych modeli embeddingowych. Porównać lekkie modele
+  lokalne, w tym warianty zgodne z ONNX, z bieżącym haszowaniem cech. Zmierzyć
+  jakość, pamięć, CPU i opóźnienie na dwujęzycznym korpusie syntetycznym
+  z równoważnymi i pokrewnymi rolami, aliasami technologii, przypadkami
+  niezwiązanymi oraz bliskimi wynikami fałszywie dodatnimi. Zweryfikować
+  wykonanie na QNAP TS-451 z dwurdzeniowym Intel Celeron J1800 i limitem
+  kontenera 640 MiB, uwzględniając dostępność bibliotek bez AVX. Zachować
+  niezależne reguły kwalifikowalności, tożsamość modelu, wersję reprezentacji,
+  rozdzielne cache i bezpieczny tryb zastępczy. Wektory z różnych modeli
+  pozostają nieporównywalne także przy równych wymiarach. Dostawcy zewnętrzni
+  wymagają oddzielnej weryfikacji prywatności, kosztów i dostępności. Surowe
+  CV i prywatne fakty kandydata pozostają lokalne.
+- [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
+- [ ] **07** Migracja PostgreSQL 15.4 do 17 w osobnym zweryfikowanym klastrze
+  oraz końcowe przygotowanie wdrożenia i prób odbiorowych MVP.
