@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.manual;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.Opportunity;
 import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.configuration.Preferences.Basis;
 import com.workdone.backend.configuration.Preferences.Contract;
@@ -31,11 +32,40 @@ import static com.workdone.backend.joboffer.manual.ManualOfferException.invalid;
 public record ManualOfferRequest(
         String sourceUrl, String sourcePlatform, String title, String company, String description,
         String employerLocation, String candidateLocation, WorkMode workMode, List<Contract> employmentTypes,
-        Seniority seniority, String salaryText, Salary salary, String publishedDate, List<String> technologies
+        Seniority seniority, String salaryText, Salary salary, String publishedDate, List<String> technologies,
+        Opportunity.Type opportunityType, Project project
 ) {
     private static final Pattern HTML_CODE = Pattern.compile("(?is)<(script|style)\\b[^<>]*>.*?(?:</\\1\\s*>|\\z)");
     private static final Pattern HTML_BREAK = Pattern.compile("(?i)<(?:br\\s*/?|/?(?:p|li|div|tr|h[1-6]))(?:\\s[^<>]*)?>");
     private static final Pattern HTML_TAG = Pattern.compile("</?[a-zA-Z][^<>]*+>");
+
+    public ManualOfferRequest(String sourceUrl, String sourcePlatform, String title, String company, String description,
+                              String employerLocation, String candidateLocation, WorkMode workMode, List<Contract> employmentTypes,
+                              Seniority seniority, String salaryText, Salary salary, String publishedDate, List<String> technologies) {
+        this(sourceUrl, sourcePlatform, title, company, description, employerLocation, candidateLocation, workMode,
+                employmentTypes, seniority, salaryText, salary, publishedDate, technologies, null, null);
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Project(String scope, BigDecimal estimatedHours, Integer estimatedDurationDays,
+                          String deliveryDeadline, String applicationDeadline) {
+        private Project normalize() {
+            if (estimatedHours != null && (estimatedHours.signum() <= 0 || estimatedHours.scale() < -6
+                    || estimatedHours.scale() > 2 || estimatedHours.compareTo(BigDecimal.valueOf(10_000)) > 0))
+                throw invalid("PROJECT_HOURS");
+            if (estimatedDurationDays != null && (estimatedDurationDays < 1 || estimatedDurationDays > 3650))
+                throw invalid("PROJECT_DURATION");
+            if (scope != null && scope.length() > 4000) throw invalid("PROJECT_SCOPE");
+            return new Project(normalizeDescription(scope), estimatedHours == null ? null : estimatedHours.stripTrailingZeros(),
+                    estimatedDurationDays, date(deliveryDeadline, "DELIVERY_DEADLINE"),
+                    date(applicationDeadline, "APPLICATION_DEADLINE"));
+        }
+
+        private boolean empty() {
+            return scope == null && estimatedHours == null && estimatedDurationDays == null
+                    && deliveryDeadline == null && applicationDeadline == null;
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Salary(BigDecimal minimum, BigDecimal maximum, String currency, Period period,
@@ -91,54 +121,73 @@ public record ManualOfferRequest(
         var normalizedSalary = salary == null ? null : salary.normalize();
         if (normalizedSalary != null && normalizedSalary.contract() != null
                 && contracts != null && !contracts.contains(normalizedSalary.contract())) throw invalid("SALARY_CONTRACT");
+        var normalizedProject = project == null ? null : project.normalize();
+        if (normalizedProject != null && normalizedProject.empty()) normalizedProject = null;
+        if (normalizedProject != null && opportunityType == Opportunity.Type.EMPLOYMENT) throw invalid("PROJECT_TYPE");
         return new ManualOfferRequest(url, singleLine(sourcePlatform, 100, "SOURCE_PLATFORM"),
                 singleLine(title, 240, "TITLE"), singleLine(company, 160, "COMPANY"),
                 normalizeDescription(description), singleLine(employerLocation, 160, "EMPLOYER_LOCATION"),
                 singleLine(candidateLocation, 160, "CANDIDATE_LOCATION"), workMode == WorkMode.UNKNOWN ? null : workMode,
                 contracts, seniority == Seniority.UNKNOWN ? null : seniority, singleLine(salaryText, 960, "SALARY_TEXT"),
-                normalizedSalary, date(publishedDate), normalizeTechnologies(technologies));
+                normalizedSalary, date(publishedDate, "PUBLISHED_DATE"), normalizeTechnologies(technologies),
+                opportunityType == Opportunity.Type.UNKNOWN ? null : opportunityType, normalizedProject);
     }
 
     public boolean empty() {
         return sourceUrl == null && sourcePlatform == null && title == null && company == null
                 && description == null && employerLocation == null && candidateLocation == null
                 && workMode == null && employmentTypes == null && seniority == null
-                && salaryText == null && salary == null && publishedDate == null && technologies == null;
+                && salaryText == null && salary == null && publishedDate == null && technologies == null
+                && opportunityType == null && project == null;
     }
 
     public ManualOfferRequest withSourceUrl(String url) {
         return new ManualOfferRequest(url, sourcePlatform, title, company, description, employerLocation,
-                candidateLocation, workMode, employmentTypes, seniority, salaryText, salary, publishedDate, technologies);
+                candidateLocation, workMode, employmentTypes, seniority, salaryText, salary, publishedDate, technologies,
+                opportunityType, project);
     }
 
     public List<String> missing() {
-        long letters = description == null ? 0 : description.codePoints().filter(Character::isLetterOrDigit).limit(48).count();
+        String content = offerDescription();
+        long letters = content == null ? 0 : content.codePoints().filter(Character::isLetterOrDigit).limit(48).count();
         if (sourceUrl == null) return letters < 48 ? List.of("DESCRIPTION") : List.of();
         boolean structured = title != null && (employerLocation != null || candidateLocation != null
                 || workMode != null || employmentTypes != null || seniority != null || salaryText != null
-                || salary != null || technologies != null);
+                || salary != null || technologies != null || project != null);
         return letters >= 24 || structured ? List.of() : List.of("DESCRIPTION_OR_STRUCTURED_DETAILS");
     }
 
     public JobOfferRecord toOffer(TechStackExtractor extractor) {
-        List<String> inferred = technologies == null ? extractor.extract(title, description) : List.of();
+        List<String> inferred = technologies == null ? extractor.extract(title, offerDescription()) : List.of();
         Boolean technologyInferred = technologies != null ? Boolean.FALSE : inferred.isEmpty() ? null : Boolean.TRUE;
         var stack = technologies != null ? technologies : inferred.isEmpty() ? null : inferred;
         List<String> contracts = employmentTypes == null ? null : employmentTypes.stream().map(Enum::name).toList();
         var metadata = new SourceMetadata(candidateLocation, employerLocation, name(workMode), contracts, name(seniority),
-                null, null, technologyInferred);
+                null, null, technologyInferred, null, opportunity());
         return JobOfferRecord.builder().sourceUrl(sourceUrl).sourcePlatform(sourcePlatform).title(title)
-                .companyName(company).rawDescription(description).location(employerLocation)
+                .companyName(company).rawDescription(offerDescription()).location(employerLocation)
                 .salaryRange(salaryText).rawSalary(salary == null ? null : salary.fields())
                 .sourceDate(publishedDate).sourceMetadata(metadata).techStack(stack)
                 .provenance(JobOfferRecord.Provenance.MANUAL).build();
+    }
+
+    private Opportunity opportunity() {
+        if (opportunityType == null && project == null) return null;
+        var details = project == null ? null : new Opportunity.Project(project.scope(), project.estimatedHours(),
+                project.estimatedDurationDays(), project.deliveryDeadline(), project.applicationDeadline(),
+                null, null, null, null, null, null, null, null);
+        return new Opportunity(opportunityType, Opportunity.Origin.OWNER_DECLARED, details);
+    }
+
+    private String offerDescription() {
+        return description != null ? description : project == null ? null : project.scope();
     }
 
     private static String name(Enum<?> value) {
         return value == null ? null : value.name();
     }
 
-    private static String date(String value) {
+    private static String date(String value, String field) {
         if (value == null) return null;
         try {
             if (value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
@@ -146,9 +195,9 @@ public record ManualOfferRequest(
                 if (parsed.getYear() >= 1900 && parsed.getYear() <= 2100) return parsed.toString();
             }
         } catch (DateTimeParseException ignored) {
-            throw invalid("PUBLISHED_DATE");
+            throw invalid(field);
         }
-        throw invalid("PUBLISHED_DATE");
+        throw invalid(field);
     }
 
     private static List<String> normalizeTechnologies(List<String> values) {

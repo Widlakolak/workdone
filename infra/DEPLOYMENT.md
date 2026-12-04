@@ -81,6 +81,12 @@ Przekaż callback przez TLS bez zmiany treści i nagłówków podpisu. Ruch do
 tras administracyjnych ogranicz do zaufanych klientów. Health ujawnia sam
 status.
 
+Freelancehunt wymaga `WORKDONE_FREELANCEHUNT_ENABLED=true`,
+`WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED=true`, sekretu
+`FREELANCEHUNT_API_TOKEN` i jawnego filtra `WORKDONE_FREELANCEHUNT_SKILL_IDS`
+w trybie legacy. Potwierdzenie obejmuje uprawnienia konta, warunki
+automatycznego użycia, koszty i retencję. [Konfiguracja Freelancehunt](PROVIDERS.md#freelancehunt)
+
 Compose używa profilu `production`, budżetu `WORKDONE_OFFER_AI_MAX_ATTEMPTS=0`
 oraz wyłącza Groq, OpenAI i Gemini. Klucze, URL-e i modele eksperymentu nie
 są przekazywane z `.env`. Nazwy zmiennych eksperymentu Stage 02B są w
@@ -229,12 +235,16 @@ stacka przed jego ponownym udostępnieniem.
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
 
-## Odbiór dostawców i V14
+## Odbiór dostawców i V15
 
 Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
-wersję profilu oraz stan kolejki. V14 dodaje SOLID.Jobs do trwałych okien
-odpytywania. Odbiór obejmuje parser CV w wersji 2, źródła oraz import ręczny.
+wersję profilu oraz stan kolejki. Bieżące przełączenie schematu prowadzi
+z produkcyjnego V11 do V15. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
+trwałych okien odpytywania. Odbiór obejmuje parser CV w wersji 2, źródła,
+import ręczny, kwalifikację ofert i zużycie zasobów. Rzeczywisty dostęp
+do Freelancehunt, odpowiedzi konta i warunki retencji wymagają odrębnego
+potwierdzenia przez właściciela podczas odbioru MVP.
 
 Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
 `postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17.

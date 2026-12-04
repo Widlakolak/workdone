@@ -1,6 +1,7 @@
 package com.workdone.backend.joboffer.eligibility;
 
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.Opportunity;
 import com.workdone.backend.configuration.Preferences.Contract;
 import com.workdone.backend.configuration.Preferences.Route;
 import com.workdone.backend.configuration.SearchProfile;
@@ -42,6 +43,18 @@ public final class EligibilityEvaluator {
 
         var remuneration = RemunerationParser.parse(offer, description);
         var operations = preferences.operations();
+        var opportunity = offer.opportunity();
+        var opportunityType = offer.opportunityType();
+        if (opportunity != null && opportunity.restrictsNotification()) {
+            var project = opportunity.project();
+            if (project.availability() == Opportunity.Availability.UNAVAILABLE) {
+                findings.add(confirmed(Dimension.PROJECT_ACCESS, EXCLUDED, PROJECT_UNAVAILABLE, project.status()));
+            } else if (Boolean.TRUE.equals(project.plusOnly())) {
+                findings.add(confirmed(Dimension.PROJECT_ACCESS, REVIEW_REQUIRED, PROJECT_ACCESS_RESTRICTED, "PLUS"));
+            } else {
+                findings.add(unknown(Dimension.PROJECT_ACCESS, PROJECT_ACCESS_UNKNOWN, project.status(), null, REVIEW_REQUIRED));
+            }
+        }
         var excludedContracts = EnumSet.noneOf(Contract.class);
         if (operations != null) {
             if (Boolean.FALSE.equals(operations.employment())) excludedContracts.add(Contract.EMPLOYMENT);
@@ -52,7 +65,12 @@ public final class EligibilityEvaluator {
             contracts.addAll(RemunerationParser.contracts(offer));
             remuneration.alternatives().stream().map(RemunerationParser.Range::contract).filter(Objects::nonNull)
                     .forEach(contracts::add);
-            if (contracts.isEmpty()) {
+            boolean categoryExcluded = operations != null
+                    && (opportunityType == Opportunity.Type.EMPLOYMENT && Boolean.FALSE.equals(operations.employment())
+                    || opportunityType.freelance() && Boolean.FALSE.equals(operations.freelance()));
+            if (categoryExcluded) {
+                findings.add(confirmed(Dimension.CONTRACT, EXCLUDED, CONTRACT_EXCLUDED, opportunityType.name()));
+            } else if (contracts.isEmpty()) {
                 findings.add(unknown(Dimension.CONTRACT, CONTRACT_UNKNOWN, null, null, REVIEW_REQUIRED));
             } else if (excludedContracts.containsAll(contracts)) {
                 findings.add(confirmed(Dimension.CONTRACT, EXCLUDED, CONTRACT_EXCLUDED, contracts.toString()));
@@ -68,6 +86,6 @@ public final class EligibilityEvaluator {
         List<Route> routes = operations == null ? null : operations.notificationRoutes();
         return new Result(outcome, review, emergency, outcome != EXCLUDED,
                 outcome == ELIGIBLE && (routes == null || routes.contains(Route.INSTANT)),
-                List.copyOf(findings), work.facts(), requirements, remuneration, salary.comparisons());
+                List.copyOf(findings), work.facts(), requirements, remuneration, salary.comparisons(), opportunityType, opportunity);
     }
 }

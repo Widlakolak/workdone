@@ -1,0 +1,131 @@
+package com.workdone.backend.joboffer.eligibility;
+
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.Opportunity;
+import com.workdone.backend.configuration.Preferences;
+import com.workdone.backend.configuration.Preferences.*;
+import com.workdone.backend.configuration.SearchProfile;
+import com.workdone.backend.joboffer.analysis.TechStackExtractor;
+import com.workdone.backend.joboffer.manual.ManualOfferException;
+import com.workdone.backend.joboffer.manual.ManualOfferJson;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+
+import static com.workdone.backend.joboffer.eligibility.Eligibility.Reason.*;
+import static org.assertj.core.api.Assertions.*;
+
+class FreelanceEligibilityTest {
+    private static final EligibilityEvaluator.Context OFFLINE =
+            new EligibilityEvaluator.Context(LocalDate.of(2026, 12, 1), null, 7);
+    private final ManualOfferJson json = new ManualOfferJson();
+
+    @Test
+    void keepsEmploymentIndependentFromContractAndLeavesHistoryUnknown() {
+        var job = manual("""
+                {"sourceUrl":"https://jobs.test/b2b","title":"Backend developer","opportunityType":"EMPLOYMENT",
+                 "employmentTypes":["BUSINESS_TO_BUSINESS"]}
+                """);
+        assertThat(job.opportunityType()).isEqualTo(Opportunity.Type.EMPLOYMENT);
+        assertThat(RemunerationParser.contracts(job)).containsExactly(Contract.BUSINESS_TO_BUSINESS);
+        assertThat(JobOfferRecord.builder().build().opportunityType()).isEqualTo(Opportunity.Type.UNKNOWN);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"FREELANCE_PROJECT,HOURLY", "FREELANCE_PROJECT,FIXED_PROJECT",
+            "CONSULTING,DAILY", "SHORT_TERM_CONTRACT,MONTHLY"})
+    void evaluatesExplicitPeriodsWithoutConvertingProjectHours(String type, Period period) {
+        var project = manual("""
+                {"sourceUrl":"https://jobs.test/project","title":"Projekt integracji","opportunityType":"%s",
+                 "salary":{"minimum":150,"maximum":200,"currency":"EUR","period":"%s","basis":"NET","contract":"FREELANCE"},
+                 "project":{"scope":"Narzędzie do testowania integracji z systemem rozliczeń w firmie demonstracyjnej.",
+                            "estimatedHours":40,"estimatedDurationDays":7,"deliveryDeadline":"2026-12-29",
+                            "applicationDeadline":"2026-12-11"}}
+                """.formatted(type, period));
+        var result = evaluate(project, new Money(BigDecimal.valueOf(100), "EUR", period, Basis.NET, Contract.FREELANCE));
+        assertThat(result.salary().alternatives()).singleElement().satisfies(range -> {
+            assertThat(range.period()).isEqualTo(period);
+            assertThat(range.minimum()).isEqualByComparingTo("150");
+            assertThat(range.workload().estimatedProjectHours()).isEqualByComparingTo("40");
+            assertThat(range.workload().hoursPerWeek()).isNull();
+        });
+        assertThat(result.opportunity().project().deliveryDeadline()).isEqualTo("2026-12-29");
+        assertThat(result.opportunity().project().applicationDeadline()).isEqualTo("2026-12-11");
+        assertThat(result.work().candidateLocation()).isNull();
+        assertThat(result.requirements().seniority()).isEqualTo(Seniority.UNKNOWN);
+        assertThat(result.comparisons()).singleElement().satisfies(comparison -> {
+            assertThat(comparison.finding().reason()).isEqualTo(SALARY_MINIMUM_MET);
+            assertThat(comparison.minimum()).isEqualByComparingTo("150");
+            assertThat(comparison.monthlyHours()).isNull();
+        });
+
+        var currency = evaluate(project, new Money(BigDecimal.valueOf(100), "PLN", period, Basis.NET, Contract.FREELANCE));
+        assertThat(currency.comparisons()).singleElement().satisfies(resultInPln ->
+                assertThat(resultInPln.finding().reason()).isEqualTo(SALARY_RATE_UNAVAILABLE));
+    }
+
+    @Test
+    void keepsUnknownAmountsNeutralAndExplicitBudgetSeparateFromMonthlyThreshold() {
+        var noBudget = manual("""
+                {"opportunityType":"FREELANCE_PROJECT",
+                 "project":{"scope":"Przygotować integrację dwóch aplikacji demonstracyjnych z dokumentacją i testami."}}
+                """);
+        assertThat(noBudget.sourceUrl()).isNull();
+        assertThat(noBudget.rawDescription()).startsWith("Przygotować");
+        var monthly = new Money(BigDecimal.valueOf(1000), "PLN", Period.MONTHLY, Basis.NET, Contract.FREELANCE);
+        var missing = evaluate(noBudget, monthly);
+        assertThat(missing.salary().status()).isEqualTo(RemunerationParser.Status.MISSING);
+        assertThat(missing.findings()).anySatisfy(finding -> {
+            assertThat(finding.reason()).isEqualTo(SALARY_MISSING);
+            assertThat(finding.outcome()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
+        });
+        var fixed = manual("""
+                {"opportunityType":"FREELANCE_PROJECT",
+                 "description":"Przygotować integrację dwóch aplikacji demonstracyjnych z dokumentacją i testami.",
+                 "salary":{"minimum":2000,"maximum":2000,"currency":"PLN","period":"FIXED_PROJECT","basis":"NET"}}
+                """);
+        assertThat(evaluate(fixed, monthly).comparisons()).singleElement()
+                .satisfies(comparison -> assertThat(comparison.finding().reason()).isEqualTo(SALARY_INCOMPARABLE));
+        var unknown = manual("""
+                {"opportunityType":"CONSULTING","title":"Konsultacje projektu", "sourceUrl":"https://jobs.test/t",
+                 "salary":{"minimum":425,"currency":"EUR"}}
+                """);
+        assertThat(RemunerationParser.parse(unknown).alternatives()).singleElement().satisfies(range -> {
+            assertThat(range.basis()).isNull();
+            assertThat(range.period()).isNull();
+            assertThat(range.workload().estimatedProjectHours()).isNull();
+        });
+    }
+
+    @Test
+    void validatesManualProjectFieldsAndKeepsUrlOnlyDraftIncomplete() {
+        var draft = json.readRequest("""
+                {"sourceUrl":"https://jobs.test/draft","opportunityType":"FREELANCE_PROJECT"}
+                """.getBytes(StandardCharsets.UTF_8));
+        assertThat(draft.missing()).containsExactly("DESCRIPTION_OR_STRUCTURED_DETAILS");
+        for (String invalid : List.of("{\"estimatedHours\":0}", "{\"estimatedDurationDays\":2.5}",
+                "{\"estimatedDurationDays\":4000}", "{\"deliveryDeadline\":\"2026-02-29\"}",
+                "{\"applicationDeadline\":\"2026-12-01T10:00:00Z\"}")) {
+            assertThatThrownBy(() -> manual("{\"project\":" + invalid + "}"))
+                    .isInstanceOf(ManualOfferException.class);
+        }
+    }
+
+    private JobOfferRecord manual(String input) {
+        return json.readRequest(input.getBytes(StandardCharsets.UTF_8)).toOffer(new TechStackExtractor());
+    }
+
+    private static Eligibility.Result evaluate(JobOfferRecord project, Money minimum) {
+        var remuneration = new Remuneration(null, null, null, null,
+                List.of(new SalaryRule(minimum, null, null, false, null, null, null, false)));
+        var preferences = new Preferences(null, remuneration, null, null);
+        var profile = new SearchProfile.Settings(1, "Projekt syntetyczny", true, Priority.MAIN,
+                List.of(SearchProfile.Key.FREELANCE_DEVELOPER), new Criteria(null, null, null, null), preferences);
+        return EligibilityEvaluator.evaluate(project, profile, OFFLINE);
+    }
+}

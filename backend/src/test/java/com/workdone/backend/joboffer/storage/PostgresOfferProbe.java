@@ -7,6 +7,8 @@ import com.workdone.backend.ai.model.OfferAiProperties;
 import com.workdone.backend.ai.storage.JdbcEmbeddingCacheStore;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.Opportunity;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
@@ -19,6 +21,8 @@ import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
+import com.workdone.backend.joboffer.ingestion.freelancehunt.FreelancehuntProperties;
+import com.workdone.backend.joboffer.ingestion.freelancehunt.FreelancehuntProvider;
 import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProperties;
 import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProvider;
 import com.workdone.backend.joboffer.manual.ManualOfferException;
@@ -35,6 +39,7 @@ import com.workdone.backend.profile.storage.CandidateStore;
 import com.workdone.backend.profile.storage.JdbcCandidateStore;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -42,10 +47,12 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.web.client.RestClient;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -56,6 +63,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
@@ -65,6 +73,7 @@ import static com.workdone.backend.joboffer.storage.OfferStore.ObservationState.
 
 public final class PostgresOfferProbe {
     private static final String SOLID_URL = "https://solid.jobs/offer/synthetic-stage-04d?ref=source#details";
+    private static final String FREELANCE_URL = "https://freelancehunt.com/project/integration/41004.html";
     private static final String BATCH_URL = "https://jobs.test/batch/";
     private static final int DEFERRED = 5;
 
@@ -112,6 +121,7 @@ public final class PostgresOfferProbe {
             if (args.length == 1 && args[0].equals("wait-for-profile")) {
                 probe.waitForProfile();
                 probe.solidJobsWhileWaiting();
+                probe.freelanceWhileWaiting();
                 return;
             }
             if (args.length == 1 && args[0].equals("resume-notification-batch")) {
@@ -119,6 +129,7 @@ public final class PostgresOfferProbe {
                 return;
             }
             probe.activeIngestion();
+            probe.freelanceRevisions();
             probe.identitiesAndRevisions();
             probe.claimsAndDecisions();
             probe.providerMetadataAndPolling();
@@ -216,6 +227,121 @@ public final class PostgresOfferProbe {
         }
     }
 
+    private void freelanceWhileWaiting() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        byte[] response = ("""
+                {"data":[{"id":41004,"type":"project","attributes":{
+                   "name":"Synthetic integration project","description":"<p>Build and document a test integration.</p>",
+                   "budget":{"amount":500,"currency":"EUR"},"skills":[{"id":101,"name":"Java"}],
+                   "published_at":"2024-02-29T10:00:00+01:00","expired_at":"2035-01-01T10:00:00Z",
+                   "status":{"id":11,"name":"Open for proposals"},"bid_count":3,"is_remote_job":true,
+                   "is_only_for_plus":false,"is_personal":false},"links":{"self":{"web":"%s"}}}],
+                 "links":{"next":"https://untrusted.invalid/projects?page=2"}}
+                """.formatted(FREELANCE_URL)).getBytes(StandardCharsets.UTF_8);
+        var hits = new AtomicInteger();
+        server.createContext("/v2/projects", exchange -> {
+            try (exchange) {
+                if (hits.incrementAndGet() == 1) {
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, response.length);
+                    exchange.getResponseBody().write(response);
+                } else if (hits.get() == 2) {
+                    exchange.getResponseHeaders().set("Retry-After", "10800");
+                    exchange.sendResponseHeaders(429, -1);
+                } else {
+                    byte[] empty = "{\"data\":[]}".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, empty.length);
+                    exchange.getResponseBody().write(empty);
+                }
+            }
+        });
+        server.start();
+        try {
+            var factory = new SimpleClientHttpRequestFactory();
+            var client = RestClient.builder().requestFactory((uri, method) -> factory.createRequest(
+                    URI.create("http://127.0.0.1:" + server.getAddress().getPort() + uri.getRawPath() + "?" + uri.getRawQuery()), method));
+            var settings = new FreelancehuntProperties("true", "fixture-token", "101", "3", "30", "120");
+            var provider = new FreelancehuntProvider(client, settings, providerCalls, Clock.systemUTC());
+            var discord = new RecordingDiscord();
+            var cycle = orchestratorWithProviders(List.of(provider), discord);
+            cycle.runIngestion();
+            check(hits.get() == 2 && cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
+                    && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Freelancehunt failed before approval");
+            check("PENDING".equals(state(FREELANCE_URL, "processing_state")) && "0".equals(state(FREELANCE_URL, "attempts")),
+                    "Freelancehunt consumed an unapproved offer's queue attempt");
+            check(count("SELECT count(*) FROM provider_poll_window WHERE provider=? AND next_at > statement_timestamp() + INTERVAL '170 minutes'",
+                    FreelancehuntProvider.SOURCE) == 1, "Retry-After was not saved in PostgreSQL");
+            var id = freelanceId();
+            check(store.decideById(id, OfferStore.Decision.APPLIED), "Freelancehunt fixture decision failed");
+            cycle.runIngestion();
+            check(hits.get() == 2, "A manual rerun bypassed the cooldown");
+            var before = state(FREELANCE_URL, "current_revision_id");
+            var freshExecutor = new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC());
+            var emptyFeed = new FreelancehuntProvider(client, settings, freshExecutor, Clock.systemUTC());
+            orchestratorWithProviders(List.of(emptyFeed), discord).runIngestion();
+            check(hits.get() == 3 && before.equals(state(FREELANCE_URL, "current_revision_id"))
+                    && "APPLIED".equals(state(FREELANCE_URL, "user_decision")), "An empty page changed project history");
+            System.out.println("Freelancehunt retained a successful page before HTTP 429 and persisted its cooldown.");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private UUID freelanceId() {
+        return jdbc.queryForObject("SELECT offer_id FROM offer_lifecycle WHERE actionable_url=?", UUID.class, FREELANCE_URL);
+    }
+
+    private void freelanceRevisions() throws Exception {
+        var id = freelanceId();
+        var firstId = jdbc.queryForObject("SELECT current_revision_id FROM offer_lifecycle WHERE offer_id=?", Long.class, id);
+        var first = store.findRevision(id, firstId).orElseThrow().withExternalId("41004");
+        var repeated = parallel(() -> store.observe(first), () -> store.observe(first));
+        check(repeated.stream().allMatch(item -> item.state() == UNCHANGED && item.offerId().equals(id)
+                && item.revisionId() == firstId), "Concurrent project observations changed identity or history");
+
+        var edited = freelanceRevision(first, 850, Opportunity.Availability.OPEN);
+        var changed = store.observe(edited);
+        check(changed.state() == UPDATED && changed.offerId().equals(id) && changed.revisionId() != firstId
+                && store.findRevision(id, firstId).orElseThrow().opportunity().project().advertisedBudget().minimum().intValueExact() == 500
+                && store.findRevision(id, changed.revisionId()).orElseThrow().opportunity().project().advertisedBudget().minimum().intValueExact() == 850,
+                "A changed project budget did not append an independent revision");
+        jdbc.update("UPDATE offer_lifecycle SET notification_state='UNKNOWN', notification_attempted_at=statement_timestamp() WHERE offer_id=?", id);
+        var attempted = state(FREELANCE_URL, "notification_attempted_at");
+        var closed = store.observe(freelanceRevision(edited, 850, Opportunity.Availability.UNAVAILABLE).withRawDescription(null).withTechStack(null));
+        var unavailable = store.findRevision(id, closed.revisionId()).orElseThrow();
+        check(closed.state() == UPDATED && unavailable.opportunity().project().availability() == Opportunity.Availability.UNAVAILABLE
+                && unavailable.rawDescription().equals(first.rawDescription()) && unavailable.techStack().equals(first.techStack())
+                && "PROCESSED".equals(state(FREELANCE_URL, "processing_state")) && "false".equals(state(FREELANCE_URL, "notifications_allowed"))
+                && "APPLIED".equals(state(FREELANCE_URL, "user_decision")) && "UNKNOWN".equals(state(FREELANCE_URL, "notification_state"))
+                && attempted.equals(state(FREELANCE_URL, "notification_attempted_at")), "Project closure changed historical work or decisions");
+
+        var url = "https://freelancehunt.com/project/import/41005.html";
+        var manual = imports.create(manualFixture(url, "Ręczny opis syntetycznego projektu i jego warunków rozliczenia."));
+        var incoming = first.withSourceUrl(url).withExternalId("41005").withRawDescription(null);
+        var observation = store.observe(incoming);
+        check(observation.state() == UPDATED && observation.offerId().equals(manual.offerId())
+                && store.findRevision(manual.offerId(), observation.revisionId()).orElseThrow().provenance() == JobOfferRecord.Provenance.PROVIDER
+                && store.observe(incoming).state() == UNCHANGED
+                && Long.toString(manual.offerRevision()).equals(state(url, "current_revision_id"))
+                && "false".equals(state(url, "notifications_allowed")), "Provider observation displaced the manual copy or its work");
+        System.out.println("Freelancehunt preserved project identity, budget revisions, access restrictions, decisions and manual content.");
+    }
+
+    private static JobOfferRecord freelanceRevision(JobOfferRecord offer, long amount, Opportunity.Availability availability) {
+        var source = offer.sourceMetadata();
+        var project = source.opportunity().project();
+        var value = BigDecimal.valueOf(amount);
+        var revised = new Opportunity.Project(project.scope(), project.estimatedHours(), project.estimatedDurationDays(),
+                project.deliveryDeadline(), project.applicationDeadline(), new SourceMetadata.Pay(value, value, "EUR", null, "freelance"),
+                availability, availability == Opportunity.Availability.OPEN ? "11" : null,
+                availability == Opportunity.Availability.OPEN ? "Open for proposals" : "Closed", project.proposalCount(),
+                project.plusOnly(), project.personal(), project.remoteReported());
+        return offer.withSourceMetadata(new SourceMetadata(source.candidateLocation(), source.employerLocation(), source.workMode(),
+                source.employmentTypes(), source.seniority(), source.categories(), source.updated(), source.technologyInferred(),
+                source.listing(), new Opportunity(source.opportunity().type(), source.opportunity().origin(), revised)));
+    }
+
     private void activeIngestion() {
         var discord = new RecordingDiscord();
         var recovery = orchestrator(List.of(), discord);
@@ -234,6 +360,12 @@ public final class PostgresOfferProbe {
                 "SOLID.Jobs did not resume after approval or replayed a notification");
         check(!new ProviderPollStore(jdbc).reserve(SolidJobsProvider.SOURCE, Duration.ofHours(1)),
                 "SOLID.Jobs poll window did not survive a fresh probe process");
+        check("PROCESSED".equals(state(FREELANCE_URL, "processing_state"))
+                && "APPLIED".equals(state(FREELANCE_URL, "user_decision"))
+                && "NOT_SENT".equals(state(FREELANCE_URL, "notification_state")),
+                "Freelancehunt did not resume after approval or replayed a notification");
+        check(!new ProviderPollStore(jdbc).reserve(FreelancehuntProvider.SOURCE, Duration.ofHours(2)),
+                "Freelancehunt cooldown did not survive a fresh probe process");
         var fresh = offer("new", "feed", "new", "fresh content");
         var filtered = offer("filtered", "feed", "filtered", "filter this fixture");
         var cycle = orchestrator(List.of(fresh, filtered, fresh), discord);

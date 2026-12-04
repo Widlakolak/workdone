@@ -23,4 +23,13 @@ public class ProviderPollStore {
                 WHERE provider_poll_window.next_at <= statement_timestamp()
                 """, provider, interval.toSeconds()) == 1;
     }
+
+    void defer(String provider, Long seconds) {
+        jdbc.update("""
+                UPDATE provider_poll_window SET next_at=GREATEST(next_at,
+                    CASE WHEN CAST(? AS bigint) IS NULL THEN 'infinity'::timestamptz
+                         ELSE statement_timestamp() + (? * INTERVAL '1 second') END)
+                WHERE provider=?
+                """, seconds, seconds, provider);
+    }
 }

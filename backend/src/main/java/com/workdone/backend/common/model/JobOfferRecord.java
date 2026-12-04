@@ -30,5 +30,14 @@ public record JobOfferRecord(
         String ingestionProvider,
         Provenance provenance
 ) {
+    public Opportunity opportunity() {
+        return sourceMetadata == null ? null : sourceMetadata.opportunity();
+    }
+
+    public Opportunity.Type opportunityType() {
+        var opportunity = opportunity();
+        return opportunity == null ? Opportunity.Type.UNKNOWN : opportunity.typeOrUnknown();
+    }
+
     public enum Provenance { LEGACY_IMPORT, PROVIDER, MANUAL }
 }

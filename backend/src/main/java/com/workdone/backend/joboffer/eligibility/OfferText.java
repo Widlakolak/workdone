@@ -6,7 +6,7 @@ import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-final class OfferText {
+public final class OfferText {
     private static final Pattern BREAK = Pattern.compile("(?i)<(?:br\\s*/?|/?(?:p|li|div|tr|h[1-6]))(?:\\s[^<>]{0,256})?>");
     private static final Pattern TAG = Pattern.compile("<[^<>]{1,256}>");
 
@@ -21,6 +21,16 @@ final class OfferText {
         var limited = bounded(input, 24_000);
         return HtmlUtils.htmlUnescape(TAG.matcher(BREAK.matcher(limited).replaceAll("\n")).replaceAll(" "))
                 .replace('\u00a0', ' ').replace('\u202f', ' ');
+    }
+
+    public static String externalDescription(String input) {
+        var limited = bounded(input, 24_000);
+        var cleaned = limited.replaceAll("(?is)<(script|style)\\b[^<>]*>.*?(?:</\\1\\s*>|\\z)", "");
+        var plain = text(cleaned).replaceAll("[\\p{Cs}\\p{Cc}&&[^\\n\\t]]", " ")
+                .replaceAll("(?iuU)[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}.-]+\\.[\\p{L}]{2,}", "[…]")
+                .replaceAll("(?iu)\\b(?:phone|telefon|tel)\\.?\\h*:\\h*\\+?\\d[\\d\\h().-]{5,}\\d", "[…]")
+                .strip();
+        return plain.isEmpty() ? null : plain;
     }
 
     static String fold(String input) {

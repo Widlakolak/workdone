@@ -29,11 +29,27 @@ public final class SearchPlanner {
     public static List<SearchContext> structured(SettingsSnapshot global, List<SearchProfile.Revision> selected,
                                                   List<Market> markets) {
         return selected.stream().sorted(Comparator.comparing(SearchProfile.Revision::key))
-                .map(profile -> profile.effective(global)).filter(SearchProfile.Settings::enabled)
-                .filter(settings -> settings.criteria().keywords() != null && !settings.criteria().keywords().isEmpty())
-                .flatMap(settings -> markets.stream().map(market -> new SearchContext(settings.criteria().keywords(),
-                        market.location(), market.remoteOnly(), 100, null)))
-                .distinct().limit(MAX_CRITERIA).toList();
+                .flatMap(profile -> {
+                    var effective = profile.effective(global);
+                    if (!effective.enabled() || effective.criteria().keywords() == null
+                            || effective.criteria().keywords().isEmpty()) return java.util.stream.Stream.empty();
+                    var target = target(profile.key(), effective);
+                    if (target == null) return java.util.stream.Stream.empty();
+                    return markets.stream().map(market -> new SearchContext(effective.criteria().keywords(),
+                            market.location(), market.remoteOnly(), 100, null, target));
+                }).distinct().limit(MAX_CRITERIA).toList();
+    }
+
+    private static SearchContext.Target target(SearchProfile.Key key, SearchProfile.Settings profile) {
+        var operations = profile.preferences().operations();
+        Boolean employment = operations == null ? null : operations.employment();
+        Boolean freelance = operations == null ? null : operations.freelance();
+        boolean projectProfile = key == SearchProfile.Key.FREELANCE_DEVELOPER;
+        boolean jobs = employment == null ? !projectProfile : employment;
+        boolean projects = freelance == null ? projectProfile : freelance;
+        if (jobs && projects) return SearchContext.Target.BOTH;
+        if (projects) return SearchContext.Target.FREELANCE;
+        return jobs ? SearchContext.Target.EMPLOYMENT : null;
     }
 
     public static List<Request> plan(List<JobProvider> providers, List<SearchContext> criteria, ProviderRunMetrics metrics) {

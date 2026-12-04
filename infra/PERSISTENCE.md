@@ -137,9 +137,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V14.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V15.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -362,6 +362,26 @@ trwa po restarcie. Pola listingu SOLID.Jobs stanowią opcjonalną część
 istniejącego `source_metadata`, w tym listę niezależnych alternatyw
 wynagrodzenia. Migracja zmienia wyłącznie ograniczenie tabeli okien.
 [Kontrakt i zasady tożsamości](PROVIDERS.md#solidjobs)
+
+## Projekty freelance od V15
+
+V15 dodaje `FREELANCEHUNT` do istniejącego ograniczenia
+`provider_poll_window`. Rezerwacja obowiązuje wszystkie procesy korzystające
+z bazy. `Retry-After` może wydłużyć zapisane okno przed kolejną sesją.
+Migracja zachowuje dotychczasowe dane i historię Flyway.
+
+Typ oferty, pochodzenie klasyfikacji i dane projektu są opcjonalną częścią
+`source_metadata` w rewizji. Brak typu oznacza `UNKNOWN`. Publiczny URL
+i identyfikator projektu w przestrzeni Freelancehunt wskazują ten sam UUID.
+Zmiana budżetu lub statusu dopisuje rewizję. Przy uboższej obserwacji
+zachowywane są wcześniejszy opis i umiejętności. Jeśli URL należy już do
+ręcznej oferty, obserwacja dostawcy ma własną rewizję pod tym samym UUID,
+a aktywna treść i kolejka pozostają ręczne.
+
+Zniknięcie projektu z listy pozostawia ostatni znany stan. Jawne zamknięcie
+oraz ograniczenia lub niewiadome dotyczące dostępu blokują nowe
+powiadomienia z cyklu. Zapis zachowuje wcześniejsze próby powiadomień,
+decyzje właściciela i dotychczasowe rewizje.
 
 ## Profil kandydata od V11
 

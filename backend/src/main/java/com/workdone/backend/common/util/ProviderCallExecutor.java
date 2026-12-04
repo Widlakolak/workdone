@@ -56,6 +56,8 @@ public class ProviderCallExecutor {
     public void reservePoll(String source, Row row, Duration interval) throws InterruptedException {
         checkBlocked(source, row);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        Instant deferred = localPolls.get(source);
+        if (deferred != null && deferred.isAfter(clock.instant())) cooldown(source, row, RATE_LIMIT_COOLDOWN);
         boolean reserved;
         if (pollStore == null) {
             var now = clock.instant();
@@ -78,6 +80,39 @@ public class ProviderCallExecutor {
         if (!reserved) {
             cooldown(source, row, RATE_LIMIT_COOLDOWN);
         }
+    }
+
+    public boolean deferPollUntilRetryAfter(String source, Row row, String value) {
+        if (value == null || value.length() > 128) return false;
+        Instant now = clock.instant();
+        long seconds;
+        String trimmed = value.strip();
+        try {
+            if (trimmed.matches("[0-9]+")) {
+                var delay = new java.math.BigInteger(trimmed);
+                long limit = Duration.ofDays(365_000).toSeconds();
+                seconds = delay.compareTo(java.math.BigInteger.valueOf(limit)) > 0 ? Long.MAX_VALUE : delay.longValueExact();
+            } else {
+                var until = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                var delay = Duration.between(now, until);
+                if (delay.isNegative()) return false;
+                seconds = delay.toSeconds() + (delay.getNano() == 0 ? 0 : 1);
+                if (until.isAfter(now.plus(Duration.ofDays(365_000)))) seconds = Long.MAX_VALUE;
+            }
+        } catch (DateTimeParseException e) {
+            return false;
+        }
+        if (seconds <= 0) return false;
+        Instant until = seconds == Long.MAX_VALUE ? Instant.MAX : now.plusSeconds(seconds);
+        localPolls.merge(source, until, (first, second) -> first.isAfter(second) ? first : second);
+        if (pollStore != null) {
+            try {
+                pollStore.defer(source, seconds == Long.MAX_VALUE ? null : seconds);
+            } catch (org.springframework.dao.DataAccessException e) {
+                recordError(source, row, OTHER);
+            }
+        }
+        return true;
     }
 
     private void checkBlocked(String source, Row row) {
@@ -155,6 +190,9 @@ public class ProviderCallExecutor {
     }
 
     private static ProviderErrorType httpType(int status) {
+        if (status == 401) return HTTP_UNAUTHORIZED;
+        if (status == 403) return HTTP_FORBIDDEN;
+        if (status == 404) return HTTP_NOT_FOUND;
         if (status == 410) return HTTP_GONE;
         if (status == 429) return RATE_LIMITED;
         if (status >= 500) return HTTP_5XX;
@@ -200,6 +238,7 @@ public class ProviderCallExecutor {
         }
 
         public ProviderErrorType type() { return type; }
+        public String retryAfter() { return retryAfter; }
 
         public static RequestFailure http(int status, String retryAfter) {
             return new RequestFailure(httpType(status), retryAfter);

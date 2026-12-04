@@ -1,6 +1,8 @@
 package com.workdone.backend.joboffer.eligibility;
 
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.Opportunity;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.configuration.Preferences.Basis;
 import com.workdone.backend.configuration.Preferences.Contract;
@@ -19,10 +21,15 @@ import java.util.regex.Pattern;
 
 public final class RemunerationParser {
     public enum Status { MISSING, PARSED, PARTIAL, INVALID }
-    public enum Source { PROVIDER_FIELDS, MANUAL_FIELDS, SALARY_TEXT, LABELED_DESCRIPTION }
+    public enum Source { PROVIDER_FIELDS, MANUAL_FIELDS, ADVERTISED_PROJECT_BUDGET, SALARY_TEXT, LABELED_DESCRIPTION }
     public enum WorkloadKind { FULL_TIME, PART_TIME, UNKNOWN }
 
-    public record Workload(WorkloadKind kind, BigDecimal fraction, BigDecimal hoursPerWeek) {}
+    public record Workload(WorkloadKind kind, BigDecimal fraction, BigDecimal hoursPerWeek,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal estimatedProjectHours) {
+        public Workload(WorkloadKind kind, BigDecimal fraction, BigDecimal hoursPerWeek) {
+            this(kind, fraction, hoursPerWeek, null);
+        }
+    }
     public record Range(BigDecimal minimum, BigDecimal maximum, String currency, Period period, Basis basis,
                         Contract contract, Vat vat, Workload workload, Source source, String original) {}
     public record Parsed(Status status, List<Range> alternatives) {}
@@ -70,6 +77,16 @@ public final class RemunerationParser {
         if (metadata != null && metadata.listing() != null && metadata.listing().remuneration() != null) {
             var listed = listingRemuneration(metadata.listing().remuneration(), work);
             if (listed != null) return listed;
+        }
+        var opportunity = offer.opportunity();
+        if (opportunity != null && opportunity.project() != null
+                && opportunity.origin() == Opportunity.Origin.MARKETPLACE_CLASSIFIED) {
+            var budget = opportunity.project().advertisedBudget();
+            if (budget == null || budget.minimum() == null && budget.maximum() == null)
+                return new Parsed(Status.MISSING, List.of());
+            return finish(List.of(new Range(budget.minimum(), budget.maximum(), currency(budget.currency()),
+                    structuredPeriod(budget.period()), null, Contract.FREELANCE, null, work,
+                    Source.ADVERTISED_PROJECT_BUDGET, null)), false);
         }
         var raw = offer.rawSalary();
         if (raw != null && offer.provenance() == JobOfferRecord.Provenance.MANUAL) {
@@ -290,6 +307,7 @@ public final class RemunerationParser {
                 meta.employmentTypes().forEach(type -> result.addAll(parseContracts(type)));
             }
         }
+        if (result.isEmpty() && offer.opportunityType() == Opportunity.Type.FREELANCE_PROJECT) result.add(Contract.FREELANCE);
         return result;
     }
 
@@ -323,8 +341,10 @@ public final class RemunerationParser {
         }
         boolean part = PART_TIME.matcher(text).find() || scale != null && scale.compareTo(BigDecimal.ONE) < 0;
         boolean full = FULL_TIME.matcher(text).find();
+        var opportunity = offer.opportunity();
+        BigDecimal projectHours = opportunity == null || opportunity.project() == null ? null : opportunity.project().estimatedHours();
         return new Workload(part == full ? WorkloadKind.UNKNOWN : part ? WorkloadKind.PART_TIME : WorkloadKind.FULL_TIME,
-                scale, hoursPerWeek);
+                scale, hoursPerWeek, projectHours);
     }
 
     private static Vat vat(String value) {

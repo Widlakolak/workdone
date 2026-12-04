@@ -78,6 +78,15 @@ tygodniowy, miesięczny, roczny lub za projekt. Obsługiwane są spacje i
 typowe przecinki lub kropki jako separatory. Warianty niepełne pozostają
 niepełne. Odwrócone lub sprzeczne zakresy wymagają przeglądu.
 
+Podgląd projektów pokazuje `opportunityType`, dane projektu i pochodzenie
+klasyfikacji. Budżet Freelancehunt ma źródło `ADVERTISED_PROJECT_BUDGET`.
+Podany przez dostawcę budżet zachowuje walutę oraz nieznany okres,
+podstawę rozliczenia i VAT. Jawne zamknięcie daje `PROJECT_UNAVAILABLE`,
+flaga Plus daje `PROJECT_ACCESS_RESTRICTED`, a niepełne lub sprzeczne
+dane o dostępie mogą dać `PROJECT_ACCESS_UNKNOWN`. W imporcie ręcznym
+można podać okres wynagrodzenia, szacowane godziny całego projektu oraz
+oddzielne terminy realizacji i zgłoszenia.
+
 `remuneration.rules` zawiera obiekty z `minimum` lub `target`,
 opcjonalnym `vat`, `emergencyBelowMinimum`, `unknown`, `monthlyHours`,
 `monthlyDays` i `proratePartTime`. Każde minimum lub cel używa
