@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.ingestion.remotive;
 
 import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.SourceMetadata;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Named;
@@ -9,9 +10,7 @@ import org.mapstruct.ReportingPolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 
@@ -35,8 +34,14 @@ public abstract class RemotiveMapper {
     @Mapping(target = "matchingScore", ignore = true)
     @Mapping(target = "priorityScore", ignore = true)
     @Mapping(target = "publishedAt", source = "publicationDate", qualifiedByName = "parseRemotiveDateTime")
+    @Mapping(target = "sourceMetadata", expression = "java(sourceMetadata(dto))")
     @Mapping(target = "sourcePlatform", constant = "REMOTIVE")
     public abstract JobOfferRecord toDomain(RemotiveJobDto dto);
+
+    protected SourceMetadata sourceMetadata(RemotiveJobDto dto) {
+        return SourceMetadata.reported(dto.getCandidateRequiredLocation(), "REMOTE",
+                SourceMetadata.single(dto.getJobType()), null, SourceMetadata.single(dto.getCategory()));
+    }
 
     @Named("parseRemotiveDateTime")
     protected Instant parseRemotiveDateTime(String pubDate) {
@@ -44,11 +49,7 @@ public abstract class RemotiveMapper {
         try {
             return OffsetDateTime.parse(pubDate).toInstant();
         } catch (DateTimeParseException e) {
-            try {
-                return LocalDateTime.parse(pubDate).toInstant(ZoneOffset.UTC);
-            } catch (DateTimeParseException invalid) {
-                return null;
-            }
+            return null;
         }
     }
 

@@ -92,6 +92,7 @@ public final class PostgresOfferProbe {
             probe.activeIngestion();
             probe.identitiesAndRevisions();
             probe.claimsAndDecisions();
+            probe.providerMetadataAndPolling();
             probe.notificationGuards();
             probe.prepareNotificationBatch();
             System.out.println("03B PostgreSQL Java probe passed (ingestion, identities, claims, notification guards, first batch).");
@@ -187,6 +188,36 @@ public final class PostgresOfferProbe {
         check(entry.offer().sourceUrl().equals(withAlias.sourceUrl()), "Latest actionable URL not stored");
         claims.forEach(claim -> check(store.finish(claim, result(90)).stored(), "Concurrent fixture completion failed"));
         check("APPLIED".equals(state(raw.sourceUrl(), "user_decision")), "Revision or completion reset APPLIED");
+    }
+
+    private void providerMetadataAndPolling() throws Exception {
+        var raw = offer("source-metadata", "fixture", "source-metadata", "synthetic");
+        var first = store.observe(raw);
+        var claim = store.claimPending().stream().filter(item -> item.offerId().equals(first.offerId())).findFirst().orElseThrow();
+        var metadata = com.workdone.backend.common.model.SourceMetadata.reported("Europe", "REMOTE",
+                List.of("part_time"), "Senior", List.of("Data"));
+        var revised = raw.withSourceMetadata(metadata);
+        check(store.observe(revised).state() == UNCHANGED, "Metadata-only observation interrupted a live claim");
+        check(store.finish(claim, result(90)).stored(), "Metadata-only observation invalidated claim");
+        store.decide(raw.sourceUrl(), OfferStore.Decision.APPLIED);
+        var next = store.observe(revised);
+        check(next.state() == UPDATED && next.offerId().equals(first.offerId()), "Metadata did not create an immutable revision");
+        check(store.observe(revised).state() == UNCHANGED, "Repeated metadata appended a duplicate revision");
+        check("PROCESSED".equals(state(raw.sourceUrl(), "processing_state"))
+                && "APPLIED".equals(state(raw.sourceUrl(), "user_decision")), "Metadata-only revision reset offer state");
+        check(count("SELECT count(*) FROM offer_content_revision WHERE id=? AND source_metadata->>'candidateLocation'='Europe'",
+                next.revisionId()) == 1, "Source metadata did not persist");
+        check(store.requeue(next.offerId(), next.revisionId()), "Cannot prepare metadata round-trip fixture");
+        var reopened = store.claimPending().stream().filter(item -> item.offerId().equals(first.offerId())).findFirst().orElseThrow();
+        check(metadata.equals(reopened.offer().sourceMetadata()), "Source metadata was lost when reading a queued offer");
+        check(store.finish(reopened, result(90)).stored(), "Metadata fixture was not completed");
+
+        var firstStore = new com.workdone.backend.common.util.ProviderPollStore(jdbc);
+        var freshStore = new com.workdone.backend.common.util.ProviderPollStore(jdbc);
+        var interval = java.time.Duration.ofHours(1);
+        var reservations = parallel(() -> firstStore.reserve("JOBICY", interval), () -> freshStore.reserve("JOBICY", interval));
+        check(reservations.stream().filter(Boolean::booleanValue).count() == 1, "Two callers reserved the same poll window");
+        check(!freshStore.reserve("JOBICY", interval), "Fresh poll store bypassed database cooldown");
     }
 
     private void claimsAndDecisions() throws Exception {
@@ -369,9 +400,7 @@ public final class PostgresOfferProbe {
             public Scope scope() { return Scope.GLOBAL; }
             public List<JobOfferRecord> fetchOffers(SearchContext ignored, ProviderRunMetrics metrics) { return offers; }
         };
-        var parameters = new JobSearchParametersProvider(null, null) {
-            @Override public List<SearchContext> getContexts() { return List.of(); }
-        };
+        var parameters = new JobSearchParametersProvider(config, new com.workdone.backend.joboffer.analysis.MustHaveGroupConfig());
         var processor = new OfferProcessor(null, null, null, new OfferAnalysisFacade(java.util.Optional.empty()), null, null) {
             @Override public JobOfferRecord prepare(JobOfferRecord offer, float[] candidate, float[] vector) {
                 return "filter this fixture".equals(offer.rawDescription()) ? null : offer.withMatchingScore(97.0);

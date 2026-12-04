@@ -144,15 +144,30 @@ SQL
     snapshot_v10 > "$scratch/before-v11.json"
     compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v10.dump"
     compose exec -T postgres-workdone pg_restore --list < "$scratch/v10.dump" >/dev/null
-    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+    cat > "$scratch/v11.yml" <<'YAML'
+services:
+  backend-workdone:
+    environment:
+      SPRING_FLYWAY_TARGET: "11"
+YAML
+    legacy_compose -f "$scratch/v11.yml" up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
         > "$scratch/up.log" 2>&1 || fail 'V11 fixture did not become healthy'
-    verify_flyway 11
     expect_migrations 11 workdone_legacy
     snapshot_v10 > "$scratch/after-v11.json"
     cmp -s "$scratch/before-v11.json" "$scratch/after-v11.json" || fail 'V11 changed V10 data or history'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM active_candidate_profile'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM candidate_approved'
-    printf 'V11 preserved V10 data, including configuration, pending work and its unapproved historical candidate record.\n'
+    printf 'V11 preserved V10 data, including pending work and the unapproved historical candidate record.\n'
+
+    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V12 fixture did not become healthy'
+    verify_flyway 12
+    expect_migrations 12 workdone_legacy
+    snapshot_v10 > "$scratch/after-v12.json"
+    cmp -s "$scratch/after-v11.json" "$scratch/after-v12.json" || fail 'V12 changed V11 data or history'
+    expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM offer_content_revision WHERE source_metadata IS NOT NULL'
+    expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM provider_poll_window'
+    printf 'V12 added source metadata and polling state without changing the existing rows.\n'
 
 }
 

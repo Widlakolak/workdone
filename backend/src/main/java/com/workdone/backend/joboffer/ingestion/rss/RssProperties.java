@@ -22,6 +22,7 @@ public record RssProperties(
             throw new IllegalArgumentException("RSS response limit must be between 1 byte and 8 MiB");
         }
         sources = sources == null ? List.of() : List.copyOf(sources);
+        if (sources.size() > 8) throw new IllegalArgumentException("At most eight RSS sources are supported");
         var names = new HashSet<String>();
         for (var source : sources) {
             if (source.name() == null || !source.name().matches("[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")

@@ -23,7 +23,7 @@ public class OfferMatchingService {
         List<String> dynamicMustHave = dynamicConfig.getMustHaveKeywords();
         if (dynamicMustHave != null && !dynamicMustHave.isEmpty()) {
             boolean matchesDynamic = dynamicMustHave.stream()
-                    .anyMatch(k -> context.contains(normalize(k)));
+                    .anyMatch(k -> containsTerm(context, normalize(k)));
             if (!matchesDynamic) {
                 log.debug("❌ Oferta {} odrzucona: brak moich słów kluczowych z bota", offer.title());
                 return false;
@@ -71,9 +71,16 @@ public class OfferMatchingService {
 
     private boolean containsAny(String text, List<String> keywords) {
         return keywords.stream()
-                .anyMatch(k -> text.contains(normalize(k)));
+                .anyMatch(k -> containsTerm(text, normalize(k)));
     }
 
     private String normalize(String s) {
-        return s == null ? "" : s.toLowerCase().replace("-", "").replace(" ", "");    }
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).replace('-', ' ').replaceAll("(?U)\\s+", " ").strip();
+    }
+
+    static boolean containsTerm(String text, String term) {
+        return !term.isBlank() && java.util.regex.Pattern.compile(
+                "(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(term) + "(?![\\p{L}\\p{N}_])")
+                .matcher(text).find();
+    }
 }

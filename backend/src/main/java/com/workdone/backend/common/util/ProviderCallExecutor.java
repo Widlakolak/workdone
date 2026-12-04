@@ -42,13 +42,55 @@ public class ProviderCallExecutor {
         this.clock = clock;
     }
 
+    private final ConcurrentHashMap<String, Instant> localPolls = new ConcurrentHashMap<>();
+    private ProviderPollStore pollStore;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPollStore(ProviderPollStore pollStore) { this.pollStore = pollStore; }
+
+    public <T> T executePolled(String source, Row row, Duration interval, Callable<T> action) throws Exception {
+        checkBlocked(source, row);
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        boolean reserved;
+        if (pollStore == null) {
+            var now = clock.instant();
+            var next = now.plus(interval);
+            var acquired = new java.util.concurrent.atomic.AtomicBoolean();
+            localPolls.compute(source, (key, previous) -> {
+                if (previous != null && previous.isAfter(now)) return previous;
+                acquired.set(true);
+                return next;
+            });
+            reserved = acquired.get();
+        } else {
+            try {
+                reserved = pollStore.reserve(source, interval);
+            } catch (org.springframework.dao.DataAccessException e) {
+                recordError(source, row, OTHER);
+                throw new RequestFailure(OTHER);
+            }
+        }
+        if (!reserved) {
+            cooldown(source, row, RATE_LIMIT_COOLDOWN);
+        }
+        return execute(source, row, false, action);
+    }
+
+    private void checkBlocked(String source, Row row) {
+        var state = circuits.get(source);
+        var blocked = state == null ? null : state.blocked(clock.instant());
+        if (blocked != null) cooldown(source, row, blocked);
+    }
+
+    private void cooldown(String source, Row row, ProviderErrorType reason) {
+        row.increment(COOLDOWN_SKIPS);
+        recordError(source, row, reason);
+        throw new RequestFailure(reason);
+    }
+
     public <T> T execute(String source, Row row, boolean retryTransportFailure, Callable<T> action) throws Exception {
         CircuitState state = circuits.computeIfAbsent(source, ignored -> new CircuitState());
-        var blocked = state.blocked(clock.instant());
-        if (blocked != null) {
-            recordError(source, row, blocked);
-            throw new RequestFailure(blocked);
-        }
+        checkBlocked(source, row);
 
         int maxAttempts = retryTransportFailure ? 2 : 1;
         for (int attempt = 1; ; attempt++) {
@@ -152,6 +194,8 @@ public class ProviderCallExecutor {
             this.type = type;
             this.retryAfter = retryAfter;
         }
+
+        public ProviderErrorType type() { return type; }
 
         public static RequestFailure http(int status, String retryAfter) {
             return new RequestFailure(httpType(status), retryAfter);

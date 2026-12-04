@@ -7,7 +7,6 @@ import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.common.util.ProviderErrorType;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.common.util.RestClientConfig;
-import com.workdone.backend.joboffer.analysis.LocationGuard;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.AfterEach;
@@ -36,9 +35,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static com.workdone.backend.common.util.ProviderErrorType.*;
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class RssJobProviderTest {
 
@@ -52,7 +48,6 @@ class RssJobProviderTest {
             """;
     private final Map<String, AtomicInteger> requests = new ConcurrentHashMap<>();
     private final Map<String, Response> responses = new ConcurrentHashMap<>();
-    private final LocationGuard locationGuard = mock(LocationGuard.class);
     private final MutableClock clock = new MutableClock();
     private final ProviderErrorMetrics errors = new ProviderErrorMetrics();
     private final ProviderCallExecutor executor = new ProviderCallExecutor(errors, clock);
@@ -71,7 +66,6 @@ class RssJobProviderTest {
         server.createContext("/", this::reply);
         server.start();
         clients = new AnnotationConfigApplicationContext(RestClientConfig.class);
-        when(locationGuard.isAccepted(any())).thenReturn(true);
     }
 
     @AfterEach
@@ -135,28 +129,29 @@ class RssJobProviderTest {
     }
 
     @Test
-    void tracksRawEntriesAndFiltersAndEnablesEachFeedIndependently() {
+    void retainsEntriesWithoutUnsupportedEligibilityAssumptions() {
         String feed = FEED.replace("</channel>", """
                 <item><title>Filtered role</title><link>https://jobs.example.test/2</link></item>
                 </channel>
                 """);
         responses.put("/working", new Response(200, "application/rss+xml; charset=utf-8", feed, false));
-        when(locationGuard.isAccepted(any())).thenAnswer(invocation ->
-                !invocation.<com.workdone.backend.common.model.JobOfferRecord>getArgument(0).title().startsWith("Filtered"));
         var metrics = new ProviderRunMetrics();
         var result = provider(Duration.ofSeconds(3), 4096, source("disabled", false), source("working", true))
                 .fetchOffers(context(), metrics);
         assertThat(calls("/disabled")).isZero();
-        assertThat(result).singleElement().satisfies(offer -> {
+        assertThat(result).hasSize(2);
+        assertThat(result.getFirst()).satisfies(offer -> {
             assertThat(offer.title()).isEqualTo("Java developer");
             assertThat(offer.sourceUrl()).isEqualTo("https://jobs.example.test/1");
+            assertThat(offer.companyName()).isNull();
+            assertThat(offer.location()).isNull();
         });
         var report = metrics.snapshot().get(PROVIDER);
         assertThat(report.sources()).containsOnlyKeys("working");
         assertThat(report.sources().get("working").counts())
                 .containsEntry(REQUESTS, 1L).containsEntry(SUCCESSFUL_REQUESTS, 1L)
-                .containsEntry(RECEIVED_OFFERS, 2L).containsEntry(LOCATION_FILTERED, 1L)
-                .containsEntry(RETURNED_OFFERS, 1L);
+                .containsEntry(RECEIVED_OFFERS, 2L).containsEntry(LOCATION_FILTERED, 0L)
+                .containsEntry(RETURNED_OFFERS, 2L);
         assertThat(report.total()).isEqualTo(report.sources().get("working"));
     }
 
@@ -177,9 +172,70 @@ class RssJobProviderTest {
         assertThat(provider.fetchOffers(context(), new ProviderRunMetrics())).hasSize(2);
     }
 
+    @Test
+    void atomKeepsStableSourceIdAndDeduplicatesEntriesAndIdenticalFeedUrls() {
+        String item = """
+                <entry><title>Fixture role</title><id>tag:jobs.example.test,2025:1</id>
+                  <link href="https://jobs.example.test/1"/><updated>2025-01-01T00:00:00Z</updated></entry>
+                """;
+        String atom = """
+                <feed xmlns="http://www.w3.org/2005/Atom"><title>Fixture feed</title>
+                  <id>https://jobs.example.test/feed</id><updated>2025-01-01T00:00:00Z</updated>
+                """ + item + item + "</feed>";
+        responses.put("/atom", new Response(200, "application/atom+xml", atom, false));
+        var metrics = new ProviderRunMetrics();
+        var provider = provider(Duration.ofSeconds(3), 4096, source("atom", true),
+                new RssProperties.RssSource("alias", base() + "/atom", true));
+        assertThat(provider.fetchOffers(context(), metrics)).singleElement().satisfies(offer -> {
+            assertThat(offer.externalId()).isEqualTo("tag:jobs.example.test,2025:1");
+            assertThat(offer.sourcePlatform()).isEqualTo("atom");
+            assertThat(offer.companyName()).isNull();
+        });
+        assertThat(calls("/atom")).isOne();
+        assertThat(sourceMetrics(metrics, "alias").counts()).containsEntry(DEDUPLICATED_REQUESTS, 1L);
+        assertThat(sourceMetrics(metrics, "atom").counts()).containsEntry(RECEIVED_OFFERS, 2L)
+                .containsEntry(OFFERS_OMITTED, 1L);
+    }
+
+    @Test
+    void retiredFeedIsSkippedOnLaterRuns() {
+        responses.put("/gone", new Response(410, "text/plain", "fixture", false));
+        var provider = provider(Duration.ofSeconds(3), 4096, source("gone", true));
+        assertThat(provider.fetchOffers(context())).isEmpty();
+        var metrics = new ProviderRunMetrics();
+        assertThat(provider.fetchOffers(context(), metrics)).isEmpty();
+        assertThat(calls("/gone")).isOne();
+        assertThat(sourceMetrics(metrics, "gone").counts()).containsEntry(COOLDOWN_SKIPS, 1L)
+                .containsEntry(REQUESTS, 0L);
+    }
+
+    @Test
+    void broadWwrFeedAvoidsFetchingAnOverlappingCategory() throws Exception {
+        var client = org.mockito.Mockito.mock(CloseableHttpClient.class);
+        var response = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(200);
+        response.setHeader("Content-Type", "application/rss+xml");
+        response.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(FEED));
+        org.mockito.Mockito.when(client.executeOpen(org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.isNull())).thenReturn(response);
+        var category = new RssProperties.RssSource("category",
+                "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss", true);
+        var broad = new RssProperties.RssSource("general", "https://weworkremotely.com/remote-jobs.rss", true);
+        var provider = new RssJobProvider(new RssProperties(true, Duration.ofSeconds(3), 4096, List.of(category, broad)),
+                executor, client);
+        var metrics = new ProviderRunMetrics();
+        assertThat(provider.fetchOffers(context(), metrics)).singleElement().satisfies(offer -> {
+            assertThat(offer.sourcePlatform()).isEqualTo("WeWorkRemotely");
+            assertThat(offer.sourceMetadata().workMode()).isEqualTo("REMOTE");
+            assertThat(offer.sourceMetadata().candidateLocation()).isNull();
+        });
+        assertThat(sourceMetrics(metrics, "category").counts()).containsEntry(DEDUPLICATED_REQUESTS, 1L)
+                .containsEntry(REQUESTS, 0L);
+        assertThat(sourceMetrics(metrics, "general").counts()).containsEntry(REQUESTS, 1L);
+    }
+
     private RssJobProvider provider(Duration timeout, int limit, RssProperties.RssSource... sources) {
         return new RssJobProvider(new RssProperties(true, timeout, limit, List.of(sources)),
-                locationGuard, executor, clients.getBean("jobProviderHttpClient", CloseableHttpClient.class));
+                executor, clients.getBean("jobProviderHttpClient", CloseableHttpClient.class));
     }
 
     private RssProperties.RssSource source(String name, boolean enabled) {

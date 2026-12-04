@@ -1,6 +1,6 @@
 SELECT jsonb_build_object(
     'lifecycle', (SELECT jsonb_agg(to_jsonb(row_data) ORDER BY offer_id) FROM offer_lifecycle row_data),
-    'revisions', (SELECT jsonb_agg(to_jsonb(row_data) ORDER BY id) FROM offer_content_revision row_data),
+    'revisions', (SELECT jsonb_agg(to_jsonb(row_data) - 'source_metadata' ORDER BY id) FROM offer_content_revision row_data),
     'aliases', (SELECT jsonb_agg(to_jsonb(row_data) ORDER BY source_url) FROM offer_url_alias row_data),
     'identities', (SELECT jsonb_agg(to_jsonb(row_data) ORDER BY offer_id) FROM offer_provider_identity row_data),
     'assessments', (SELECT jsonb_agg(to_jsonb(row_data) ORDER BY id) FROM offer_assessment row_data),

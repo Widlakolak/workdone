@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
@@ -60,22 +61,30 @@ public class JdbcOfferStore implements OfferStore {
         UUID offerId = providerMatch == null ? urlMatch : providerMatch;
         Current current = offerId == null ? null : jdbc.queryForObject("""
                 SELECT l.current_revision_id, r.content_hash, r.source_platform, p.provider_namespace, p.external_id,
-                    l.processing_state <> 'UNKNOWN' OR coalesce(l.legacy_status IN ('APPLIED', 'REJECTED'), FALSE)
+                    l.processing_state <> 'UNKNOWN' OR coalesce(l.legacy_status IN ('APPLIED', 'REJECTED'), FALSE),
+                    workdone_revision_hash_v1(r.title, r.company, r.location, r.description, r.tech_stack,
+                        r.salary, r.raw_salary, r.published_at, r.source_date, r.source_platform),
+                    l.claim_token IS NOT NULL
                 FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
                 LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id WHERE l.offer_id = ? FOR UPDATE OF l
                 """, (rs, row) -> new Current(rs.getLong(1), rs.getString(2), rs.getString(3),
-                    rs.getString(4), rs.getString(5), rs.getBoolean(6)), offerId);
+                    rs.getString(4), rs.getString(5), rs.getBoolean(6), rs.getString(7), rs.getBoolean(8)), offerId);
         if (current != null && current.conflictsWith(identity)) return Observation.ignored(ObservationState.CONFLICT);
 
         String stack = encode(offer.techStack());
         String salary = encode(offer.rawSalary());
+        String metadata = encode(offer.sourceMetadata());
         OffsetDateTime published = offer.publishedAt() == null ? null
                 : offer.publishedAt().truncatedTo(ChronoUnit.MICROS).atOffset(ZoneOffset.UTC);
-        String hash = jdbc.queryForObject("""
-                SELECT workdone_revision_hash_v1(?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::timestamptz, ?, ?)
-                """, String.class, offer.title(), offer.companyName(), offer.location(), offer.rawDescription(),
-                stack, offer.salaryRange(), salary, published, offer.sourceDate(), offer.sourcePlatform());
+        var hashes = jdbc.queryForObject("""
+                SELECT base, CASE WHEN metadata IS NULL THEN base ELSE
+                    encode(sha256(convert_to(jsonb_build_array(2, base, metadata)::text, 'UTF8')), 'hex') END
+                FROM (SELECT workdone_revision_hash_v1(?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::timestamptz, ?, ?) AS base,
+                    ?::jsonb AS metadata) input
+                """, (rs, row) -> new ContentHashes(rs.getString(1), rs.getString(2)), offer.title(), offer.companyName(), offer.location(), offer.rawDescription(),
+                stack, offer.salaryRange(), salary, published, offer.sourceDate(), offer.sourcePlatform(), metadata);
 
+        boolean metadataOnly = current != null && current.baseHash().equals(hashes.base());
         if (offerId == null) {
             offerId = UUID.randomUUID();
             jdbc.update("""
@@ -89,7 +98,7 @@ public class JdbcOfferStore implements OfferStore {
             jdbc.update("INSERT INTO offer_provider_identity VALUES (?, ?, ?)", identity.namespace(), identity.externalId(), offerId);
         }
 
-        if (current != null && current.hash().equals(hash)) {
+        if (current != null && (current.hash().equals(hashes.full()) || metadataOnly && current.claimed())) {
             jdbc.update("""
                     UPDATE offer_lifecycle SET actionable_url = ? WHERE offer_id = ? AND actionable_url IS DISTINCT FROM ?
                     """, offer.sourceUrl(), offerId, offer.sourceUrl());
@@ -99,11 +108,11 @@ public class JdbcOfferStore implements OfferStore {
         long revision = Objects.requireNonNull(jdbc.queryForObject("""
                 INSERT INTO offer_content_revision (offer_id, provenance, content_hash, title, company, location,
                     description, tech_stack, salary, raw_salary, published_at, source_date, source_platform, source_url,
-                    similarity_fingerprint, ingestion_provider)
-                VALUES (?, 'PROVIDER', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) RETURNING id
-                """, Long.class, offerId, hash, offer.title(), offer.companyName(), offer.location(), offer.rawDescription(),
+                    similarity_fingerprint, ingestion_provider, source_metadata)
+                VALUES (?, 'PROVIDER', ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?::jsonb) RETURNING id
+                """, Long.class, offerId, hashes.full(), offer.title(), offer.companyName(), offer.location(), offer.rawDescription(),
                 stack, offer.salaryRange(), salary, published, offer.sourceDate(), offer.sourcePlatform(), offer.sourceUrl(),
-                offer.fingerprint(), offer.ingestionProvider()));
+                offer.fingerprint(), offer.ingestionProvider(), metadata));
         if (current == null) {
             jdbc.update("""
                     INSERT INTO offer_lifecycle (offer_id, current_revision_id, actionable_url, processing_state,
@@ -111,6 +120,11 @@ public class JdbcOfferStore implements OfferStore {
                     VALUES (?, ?, ?, 'PENDING', 'UNCLASSIFIED', 'NONE', 'NOT_SENT', statement_timestamp(), TRUE)
                     """, offerId, revision, offer.sourceUrl());
             return new Observation(ObservationState.CREATED, offerId, revision);
+        }
+        if (metadataOnly) {
+            jdbc.update("UPDATE offer_lifecycle SET current_revision_id = ?, actionable_url = ? WHERE offer_id = ?",
+                    revision, offer.sourceUrl(), offerId);
+            return new Observation(ObservationState.UPDATED, offerId, revision);
         }
         jdbc.update("""
                 UPDATE offer_lifecycle SET current_revision_id = ?, actionable_url = ?, processing_state = ?,
@@ -229,6 +243,7 @@ public class JdbcOfferStore implements OfferStore {
                 .title(rs.getString("title")).companyName(rs.getString("company")).location(rs.getString("location"))
                 .rawDescription(rs.getString("description")).salaryRange(rs.getString("salary"))
                 .rawSalary(decode(rs.getString("raw_salary"), new TypeReference<Map<String, String>>() {}))
+                .sourceMetadata(decode(rs.getString("source_metadata"), new TypeReference<SourceMetadata>() {}))
                 .techStack(decode(rs.getString("tech_stack"), new TypeReference<List<String>>() {}))
                 .sourcePlatform(rs.getString("source_platform")).ingestionProvider(rs.getString("ingestion_provider"))
                 .sourceDate(rs.getString("source_date"))
@@ -255,7 +270,10 @@ public class JdbcOfferStore implements OfferStore {
         }
     }
 
-    private record Current(long revision, String hash, String source, String namespace, String externalId, boolean reprocessable) {
+    private record ContentHashes(String base, String full) {}
+
+    private record Current(long revision, String hash, String source, String namespace, String externalId, boolean reprocessable,
+                           String baseHash, boolean claimed) {
         boolean conflictsWith(OfferIdentity incoming) {
             String owner = namespace == null ? OfferIdentity.namespace(source) : namespace;
             return (owner != null && incoming.namespace() != null && !owner.equals(incoming.namespace()))
