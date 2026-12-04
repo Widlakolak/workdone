@@ -4,7 +4,6 @@ import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.MustHaveGroup;
 import com.workdone.backend.joboffer.analysis.MustHaveGroupConfig;
 import com.workdone.backend.common.model.LocationPolicy;
-import com.workdone.backend.profile.service.CandidateProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,7 +18,6 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class JobSearchParametersProvider {
 
-    private final CandidateProfileService profileService;
     private final DynamicConfigService dynamicConfig;
     private final MustHaveGroupConfig mustHaveGroupConfig;
 
@@ -30,8 +28,6 @@ public class JobSearchParametersProvider {
         // Moje priorytety z Discorda idą na pierwszy ogień
         keywords.addAll(dynamicConfig.getMustHaveKeywords());
         
-        // Dorzucam to, co AI wyłapało jako ważne w moim CV
-        keywords.addAll(profileService.getSuggestedKeywords());
 
         // Na koniec dorzucam główne technologie (np. Java, Spring), żeby zawęzić wyniki
         mustHaveGroupConfig.groups().stream()

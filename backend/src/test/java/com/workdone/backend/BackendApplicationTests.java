@@ -2,7 +2,6 @@ package com.workdone.backend;
 
 import com.workdone.backend.joboffer.analysis.OfferScoringService;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
-import com.workdone.backend.profile.service.CvDirectoryWatcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,13 +23,14 @@ class BackendApplicationTests {
 
     @Autowired private ApplicationContext context;
     @Autowired private MockMvc mvc;
+    @Autowired private com.workdone.backend.profile.service.CandidateProfileService candidate;
 
     @Test
     void safeProfileLoadsWithoutExternalIntegrationsOrBackgroundJobs() {
         assertThat(context.getBeansOfType(JobProvider.class)).isEmpty();
         assertThat(context.getBeansOfType(OfferScoringService.class)).isEmpty();
-        assertThat(context.getBeansOfType(CvDirectoryWatcher.class)).isEmpty();
         assertThat(context.getBeansOfType(ScheduledTaskHolder.class)).isEmpty();
+        assertThat(candidate.scanStatus().state().name()).isEqualTo("IDLE");
     }
 
     @Test

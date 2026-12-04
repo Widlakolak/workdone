@@ -19,7 +19,6 @@ workdone:
     owner-token: ""
   profile:
     input-directory: ""
-    watch-enabled: false
   scheduling:
     ingestion-cron: "-"
     digest-cron: "-"

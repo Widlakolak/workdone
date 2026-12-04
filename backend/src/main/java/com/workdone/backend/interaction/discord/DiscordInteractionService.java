@@ -34,7 +34,10 @@ public class DiscordInteractionService {
 
     boolean handleBackgroundAction(String action) {
         switch (action) {
-            case "config|pending" -> notifications.pending();
+            case "config|pending" -> {
+                if (!profileService.hasApprovedProfile()) return false;
+                notifications.pending();
+            }
             case "config|refresh_cv" -> {
                 return profileService.refreshProfile();
             }
@@ -53,14 +56,8 @@ public class DiscordInteractionService {
                     case "status" -> { return dynamicConfig.getCurrentStatus(); }
                     case "help" -> { return getHelpMessage(); }
                     case "clear_locations" -> { return dynamicConfig.updateConfig("clear_locations", "").message(); }
-                    case "use_cv_skills" -> {
-                        var keywords = profileService.getSuggestedKeywords();
-                        if (keywords == null || keywords.isEmpty()) {
-                            return "❌ Brak słów kluczowych z CV. Ekstrakcja z CV jest wyłączona.";
-                        }
-                        var skills = String.join(",", keywords);
-                        return dynamicConfig.updateConfig("musthave", skills).message();
-                    }
+                    case "profile_status" -> { return profileService.privateStatus(); }
+                    case "use_cv_skills" -> { return "Słowa kluczowe dostawców zmienia się w konfiguracji wyszukiwania."; }
                 }
             }
             
@@ -91,7 +88,8 @@ public class DiscordInteractionService {
                 🛠 **Panel Sterowania:**
                 - `status` - aktualne filtry i miasta
                 - `pending` - wyślij oferty czekające na decyzję
-                - `refresh_cv` - lokalne odświeżenie profilu
+                - `refresh_cv` - skan dokumentów do przeglądu
+                - `profile_status` - stan skanu i zatwierdzenia
                 - `run_ingestion` - natychmiastowe szukanie ofert
                 
                 ⚙️ **Konfiguracja (Parametry):**

@@ -189,6 +189,25 @@ legacy. Po starcie porównaj `/api/admin/config/status` z zapisanym stanem
 przed wznowieniem ingestii. Obraz z PR #7 może odpowiadać na health przy
 V10, ale zapisuje konfigurację tylko w pamięci. [Bootstrap i granica zgodności](PERSISTENCE.md#przełączenie-v9--v10)
 
+## Przełączenie profilu kandydata V11
+
+Przed pierwszym startem wykonaj i zweryfikuj kopię V10. Po aktualizacji
+sprawdź health i odczyt `/api/profile/status` jako właściciel. Uruchom
+skan pięciu dokumentów DOCX w istniejącym katalogu. Sprawdź liczbę
+źródeł, status ekstrakcji, powtórzone pliki i szkic. Uzupełnij fakty
+z fragmentów wymagających ręcznej oceny i jawnie zatwierdź gotowy szkic.
+Po restarcie sprawdź numer aktywnej wersji, a w kolejnym cyklu ingestii
+numer użytego profilu i wznowienie kolejki. Zachowaj katalog tylko do
+odczytu i dotychczasowe ACL. [Polecenia właściciela](PERSISTENCE.md#api-właściciela)
+
+Obraz z PR #8 może uruchomić się na V11 i zbudować profil bez zatwierdzenia.
+Powrót do samego obrazu omija model V11. Preferowana jest poprawka do
+przodu. Jeżeli potrzebny jest powrót do V10, odtwórz zweryfikowaną kopię
+w osobnym klastrze i uzgodnij zapisy od chwili jej wykonania przed
+przełączeniem. Test historyczny obejmuje taki restore oraz zapis
+autoryzowanej decyzji obrazem z PR #8. Cofnięcie samego profilu odbywa
+się przez aktywację wcześniejszej wersji w V11.
+
 ## Wycofanie
 
 Po V9 backend z PR #5 może odpowiadać na health i nadal odrzucać zapisy.

@@ -5,7 +5,6 @@ import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.profile.service.CandidateProfileService;
-import com.workdone.backend.profile.service.CvAggregationService;
 import com.workdone.backend.joboffer.storage.OfferVectorStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Tag;
@@ -33,7 +32,6 @@ class RemotiveJobProviderTest {
     @MockitoBean private OfferAnalysisFacade offerAnalysisFacade;
     @MockitoBean private OfferDeduplicationService offerDeduplicationService;
     @MockitoBean private OfferScoringService offerScoringService;
-    @MockitoBean private CvAggregationService cvAggregationService;
     @MockitoBean private OfferVectorStore offerVectorStore;
     @MockitoBean private CandidateProfileService candidateProfileService;
     @MockitoBean private OfferEmbeddingService offerEmbeddingService;

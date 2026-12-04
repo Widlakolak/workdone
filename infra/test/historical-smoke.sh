@@ -3,6 +3,8 @@
 previous_image=ghcr.io/widlakolak/workdone/backend@sha256:0fe8bca682a9e2282794b11484b0a2812355095c6928695a454997964d44c464
 v9_image=ghcr.io/widlakolak/workdone/backend@sha256:c7eb3e111ec66f37e37b6c45d04f3b7b388e1eb3f24c496df98cf4653668c392
 
+v10_image=ghcr.io/widlakolak/workdone/backend@sha256:0f8e2b6c0398ad2b801616bb67d7ebee0c4276068c09b0021fa36b42485c864b
+
 send_decision() {
     send_interaction "$1" "$3|https://fixture.invalid/$2"
 }
@@ -25,6 +27,11 @@ snapshot_cutover() {
     sql workdone_legacy -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='8'"
 }
 
+snapshot_v10() {
+    snapshot_regression
+    sql workdone_legacy -f - < "$infra/test/v10-candidate-snapshot.sql"
+}
+
 prepare_historical_fixture() {
     cat > "$scratch/legacy.yml" <<'YAML'
 services:
@@ -45,6 +52,8 @@ YAML
         || fail 'pinned PR #5 backend image is unavailable'
     local_docker image inspect "$v9_image" >/dev/null 2>&1 || local_docker pull "$v9_image" >/dev/null \
         || fail 'pinned PR #7 backend image is unavailable'
+    local_docker image inspect "$v10_image" >/dev/null 2>&1 || local_docker pull "$v10_image" >/dev/null \
+        || fail 'pinned PR #8 backend image is unavailable'
     sql workdone_clean -c 'CREATE DATABASE workdone_legacy' >/dev/null || fail 'cannot create migration fixture'
     WORKDONE_BACKEND_IMAGE=$previous_image legacy_compose -f "$scratch/v6.yml" up -d --wait --wait-timeout 180 --pull never \
         --no-deps backend-workdone > "$scratch/up.log" 2>&1 || fail 'V6 fixture did not become healthy'
@@ -122,7 +131,7 @@ SQL
     snapshot_regression > "$scratch/before-v10.json"
     compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v9.dump"
     compose exec -T postgres-workdone pg_restore --list < "$scratch/v9.dump" >/dev/null
-    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+    WORKDONE_BACKEND_IMAGE=$v10_image legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
         > "$scratch/up.log" 2>&1 || fail 'V10 fixture did not become healthy'
     verify_flyway 10
     expect_migrations 10 workdone_legacy
@@ -130,9 +139,38 @@ SQL
     cmp -s "$scratch/before-v10.json" "$scratch/after-v10.json" || fail 'V10 changed V9 data or history'
 
     printf 'V10 upgrade preserved V9 data, leases and history.\n'
+
+    legacy_compose stop backend-workdone > "$scratch/stop.log" 2>&1 || fail 'cannot stop PR #8 before candidate migration'
+    snapshot_v10 > "$scratch/before-v11.json"
+    compose exec -T postgres-workdone pg_dump --format=custom -U fixture -d workdone_legacy > "$scratch/v10.dump"
+    compose exec -T postgres-workdone pg_restore --list < "$scratch/v10.dump" >/dev/null
+    legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
+        > "$scratch/up.log" 2>&1 || fail 'V11 fixture did not become healthy'
+    verify_flyway 11
+    expect_migrations 11 workdone_legacy
+    snapshot_v10 > "$scratch/after-v11.json"
+    cmp -s "$scratch/before-v11.json" "$scratch/after-v11.json" || fail 'V11 changed V10 data or history'
+    expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM active_candidate_profile'
+    expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM candidate_approved'
+    printf 'V11 preserved V10 data, including configuration, pending work and its unapproved historical candidate record.\n'
+
 }
 
 verify_previous_images() {
+    if WORKDONE_BACKEND_IMAGE=$v10_image legacy_compose up -d --wait --wait-timeout 180 --pull never \
+        --no-deps backend-workdone > "$scratch/up.log" 2>&1; then
+        request 200 "$health/actuator/health"
+        before_candidate=$(sql workdone_legacy -c 'SELECT to_jsonb(p) FROM active_candidate_profile p')
+        request 200 --header="$owner" --post-data='' "$health/api/profile/rebuild"
+        grep -Fxq '{"refreshed":true}' "$scratch/response" || fail 'previous profile rebuild behavior was not observed'
+        expect_sql "$before_candidate" workdone_legacy -c 'SELECT to_jsonb(p) FROM active_candidate_profile p'
+        printf 'PR #8 rebuilt its in-memory profile on V11 without using approved versions.\n'
+    else
+        compose logs --no-color backend-workdone | grep -Eq 'Detected applied migration not resolved locally: 11([.]|$)' \
+            || fail 'PR #8 backend failed on V11 for an unexpected reason'
+        printf 'PR #8 rejected V11 during Flyway validation.\n'
+    fi
+
     # The PR #7 backend can be healthy on V10 while using its own transient settings.
     if WORKDONE_BACKEND_IMAGE=$v9_image legacy_compose up -d --wait --wait-timeout 180 --pull never \
         --no-deps backend-workdone > "$scratch/up.log" 2>&1; then
@@ -186,6 +224,16 @@ start_restored_backend() {
 
 verify_backup_restoration() {
     # Restore into fresh clusters and keep the original migrated PGDATA untouched.
+    restore_fixture "$scratch/restored-v10" "$scratch/v10.dump" "$v10_image"
+    snapshot_v10 > "$scratch/restored-v10.json"
+    cmp -s "$scratch/before-v11.json" "$scratch/restored-v10.json" || fail 'V10 restore did not match the pre-V11 snapshot'
+    start_restored_backend
+    verify_flyway 10
+    expect_migrations 10 workdone_legacy
+    send_decision 1031 writer-pr4 applied
+    expect_sql APPLIED workdone_legacy -c "SELECT l.user_decision FROM offer_lifecycle l JOIN job_offers o ON o.id=l.offer_id WHERE o.fingerprint='fixture-writer-pr4'"
+    printf 'Pre-cutover V10 backup restored to a fresh cluster. PR #8 validated V10 and accepted an authorized write.\n'
+
     restore_fixture "$scratch/restored-v9" "$scratch/v9.dump" "$v9_image"
     snapshot_regression > "$scratch/restored-v9.json"
     cmp -s "$scratch/before-v10.json" "$scratch/restored-v9.json" || fail 'V9 restore did not match the pre-V10 snapshot'

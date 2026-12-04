@@ -63,8 +63,12 @@ public class OfferIngestionOrchestrator {
         boolean completed = false;
         var budget = aiPolicy.startRun();
         try (var settings = config.pinLegacySettings()) {
+            var candidate = candidateProfile.approvedRepresentation().orElse(null);
+            metrics.candidateProfileVersion = candidate == null ? null : candidate.version();
+            metrics.waitingForCandidateApproval = candidate == null;
             var observations = collect(metrics);
-            if (!Thread.currentThread().isInterrupted()) process(observations, metrics, budget);
+            if (candidate != null && !Thread.currentThread().isInterrupted())
+                process(observations, metrics, budget, candidate.vector());
             completed = !Thread.currentThread().isInterrupted();
         } catch (RuntimeException e) {
             log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
@@ -84,7 +88,7 @@ public class OfferIngestionOrchestrator {
     @Scheduled(cron = "${workdone.scheduling.digest-cron}", zone = "${workdone.scheduling.zone-id}")
     public void sendDailyDigest() {
         try {
-            notifications.digest();
+            if (candidateProfile.hasApprovedProfile()) notifications.digest();
         } catch (RuntimeException e) {
             log.warn("Digest cycle failed ({})", e.getClass().getSimpleName());
         }
@@ -160,10 +164,10 @@ public class OfferIngestionOrchestrator {
         }
     }
 
-    private void process(Map<Long, Row> observations, IngestionMetrics metrics, AiExecutionPolicy.RunBudget budget) {
+    private void process(Map<Long, Row> observations, IngestionMetrics metrics, AiExecutionPolicy.RunBudget budget,
+                         float[] candidateVector) {
         List<Claim> claims = store.claimPending();
         if (claims.isEmpty()) return;
-        float[] candidateVector = candidateProfile.getCandidateVector();
         var prepared = new ArrayList<Prepared>();
         for (Claim claim : claims) {
             if (Thread.currentThread().isInterrupted()) return;

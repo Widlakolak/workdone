@@ -1,6 +1,9 @@
 package com.workdone.backend.security;
 
-import com.workdone.backend.profile.service.CvAggregationService;
+import com.workdone.backend.profile.service.CandidateProfileService;
+import com.workdone.backend.profile.storage.CandidateStore;
+import org.springframework.http.MediaType;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,24 +27,26 @@ class OwnerAccessTest {
     private static final String INVALID_TOKEN = "x".repeat(TOKEN.length());
 
     @Autowired private MockMvc mvc;
-    @MockitoBean private CvAggregationService aggregation;
+    @MockitoBean private CandidateProfileService candidate;
+    @MockitoBean private CandidateStore candidateStore;
 
     @Test
     void protectedRoutesRejectAnonymousAndInvalidCredentials() throws Exception {
         for (String path : new String[]{"/api/admin/config/status", "/api/admin/test/provider-metrics", "/api/admin/test/ingestion-metrics",
                 "/api/admin/config/active", "/api/admin/config/profiles", "/api/admin/config/revisions",
                 "/v3/api-docs", "/swagger-ui/index.html", "/actuator", "/actuator/env",
-                "/actuator/health/db"}) {
+                "/actuator/health/db", "/api/profile/documents", "/api/profile/active", "/api/profile/draft", "/api/profile/versions"}) {
             mvc.perform(get(path)).andExpect(status().isUnauthorized());
             mvc.perform(get(path).header(HEADER, INVALID_TOKEN)).andExpect(status().isUnauthorized());
         }
         for (String path : new String[]{"/api/admin/test/run-ingestion", "/api/admin/test/show-panel",
                 "/api/admin/test/refresh-profile", "/api/admin/config/update", "/api/admin/config/revisions",
-                "/api/admin/config/revisions/1/activate", "/api/admin/config/profiles/JAVA_BACKEND/revisions", "/api/profile/rebuild"}) {
+                "/api/admin/config/revisions/1/activate", "/api/admin/config/profiles/JAVA_BACKEND/revisions", "/api/profile/rebuild",
+                "/api/profile/draft", "/api/profile/draft/approve", "/api/profile/versions/1/activate"}) {
             mvc.perform(post(path)).andExpect(status().isUnauthorized());
             mvc.perform(post(path).header(HEADER, INVALID_TOKEN)).andExpect(status().isUnauthorized());
         }
-        verifyNoInteractions(aggregation);
+        verifyNoInteractions(candidate, candidateStore);
     }
 
     @Test
@@ -96,10 +101,25 @@ class OwnerAccessTest {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk())
                 .andExpect(content().json("{\"status\":\"UP\"}", JsonCompareMode.STRICT));
         mvc.perform(head("/actuator/health")).andExpect(status().isOk());
-        String synthetic = "Synthetic Candidate synthetic-person@example.test";
-        when(aggregation.buildMergedProfile()).thenReturn(synthetic);
+        when(candidate.initiateScan()).thenReturn(new CandidateProfileService.ScanStatus(
+                CandidateProfileService.ScanState.RUNNING, null, null, null));
         mvc.perform(post("/api/profile/rebuild").header(HEADER, TOKEN))
-                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(content().json("{\"refreshed\":true}", JsonCompareMode.STRICT));
+                .andExpect(status().isAccepted()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.state").value("RUNNING")).andExpect(jsonPath("$.entries").doesNotExist());
+    }
+
+    @Test
+    void candidateReviewIsPrivateAndRequiresBoundedStrictRequests() throws Exception {
+        when(candidateStore.draft()).thenReturn(Optional.empty());
+        mvc.perform(get("/api/profile/draft").header(HEADER, TOKEN)).andExpect(status().isNotFound())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        for (String invalid : new String[]{"{}", "{\"expectedRevision\":1}", "{\"unexpected\":1}", " ".repeat(192 * 1024 + 1)}) {
+            mvc.perform(post("/api/profile/draft/approve").header(HEADER, TOKEN).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(header().string("Cache-Control", "no-store"));
+        }
+        when(candidate.approve(new CandidateStore.Approval(1L, 0L))).thenReturn(new CandidateStore.Pointer(2, 1));
+        mvc.perform(post("/api/profile/draft/approve").header(HEADER, TOKEN).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedRevision\":1,\"expectedActivationVersion\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
     }
 }

@@ -39,13 +39,12 @@ public class AdminController {
     }
 
     @PostMapping("/refresh-profile")
-    public String refreshProfile() {
-        log.info("🛠 Odświeżam moje dane z CV ręcznie z API.");
-        boolean refreshed = profileService.refreshProfile();
-        if (!refreshed) {
-            return "❌ Nie udało się odświeżyć lokalnego profilu.";
+    public ResponseEntity<CandidateProfileService.ScanStatus> refreshProfile() {
+        try {
+            return ResponseEntity.accepted().header("Cache-Control", "no-store").body(profileService.initiateScan());
+        } catch (com.workdone.backend.profile.storage.CandidateConflict e) {
+            return ResponseEntity.status(409).header("Cache-Control", "no-store").build();
         }
-        return "✅ Profil lokalny odświeżony.";
     }
 
     @PostMapping("/show-panel")

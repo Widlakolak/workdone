@@ -37,13 +37,11 @@ użyj osobnej bazy i syntetycznych dokumentów w katalogu wskazanym przez
 - Źródła ofert są domyślnie wyłączone. Flagi to `WORKDONE_RSS_ENABLED`,
   `WORKDONE_REMOTIVE_ENABLED`, `WORKDONE_JOBICY_ENABLED` i
   `WORKDONE_JOOBLE_ENABLED`. Jooble dodatkowo wymaga `JOOBLE_API_KEY`.
-- `POST /api/profile/rebuild` zwraca jedynie `{"refreshed":...}`. CV jest
-  parsowane lokalnie i służy wyłącznie do lokalnego embeddingu w pamięci.
-  Ekstrakcja metadanych z CV, zewnętrzny scoring i embeddingi oraz wektorowa
-  deduplikacja są nieaktywne w standardowym uruchomieniu. Działa filtrowanie
-  regułowe, lokalne porównanie wektorów i rozpoznawanie tożsamości po ID
-  dostawcy lub URL. Dotychczasowe
-  dane i cache pozostają w bazie.
+- `POST /api/profile/rebuild` przyjmuje zlecenie lokalnego skanu i zwraca
+  `202` ze stanem zadania. Dokumenty pozostają w katalogu tylko do odczytu.
+  Właściciel przegląda szkic i zatwierdza konkretną rewizję przez REST.
+  Dopasowanie używa lokalnego wektora wyłącznie z zatwierdzonych faktów.
+  [Dokumenty, przegląd i aktywacja](infra/PERSISTENCE.md#profil-kandydata-od-v11)
 
 REST nie używa sesji, ciasteczek ani HTTP Basic. Nagłówek właściciela klient
 wysyła jawnie. Callback Discorda ma własną weryfikację, a publiczny health
@@ -93,8 +91,8 @@ printf 'X-WorkDone-Owner-Token: %s\n' "$WORKDONE_OWNER_TOKEN" |
   curl -fsS --header @- "$WORKDONE_BASE_URL/api/admin/config/status"
 ```
 
-Tym samym nagłówkiem wykonaj `POST /api/profile/rebuild` i sprawdź, że
-odpowiedź nie zawiera tekstu dokumentu. Niepodpisany POST do callbacku ma dać
+Tym samym nagłówkiem wywołaj `GET /api/profile/status`. Skan uruchom
+przez `POST /api/profile/rebuild` i sprawdź postęp przez `GET /api/profile/scan`. Niepodpisany POST do callbacku ma dać
 401. Kryteria podpisów i dozwolonych akcji pokrywa test lokalny.
 
 Jeśli podejrzany klucz Jooble z wcześniejszej konfiguracji był ważny, unieważnij
@@ -180,7 +178,9 @@ bieżących ustawień legacy. [Endpointy, dziedziczenie i rollback](infra/PERSIS
 
 Nowe i zmienione oferty są zapisywane jako rewizje przed dopasowaniem.
 Cykl dopasowuje najwyżej 32 pozycje, również z kolejki po wcześniejszych
-uruchomieniach. CV i oferty mają lokalne wektory z haszowanych tokenów.
+uruchomieniach. Jeden zatwierdzony profil kandydata dostarcza lokalny wektor
+na cały cykl. Przy braku zatwierdzenia oferty są zbierane i zapisywane, a
+kolejka czeka bez zużywania prób. Po zatwierdzeniu kolejny cykl wznawia pracę.
 Odrzucone rewizje zachowują stan `FILTERED`. Po dopasowaniu zapisywane są
 wyniki i pasmo bieżącej rewizji, z zachowaniem decyzji użytkownika.
 Nowa oferta oczekująca na pierwsze przetworzenie zachowuje uprawnienie do

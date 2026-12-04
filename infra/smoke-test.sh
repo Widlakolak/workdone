@@ -37,7 +37,8 @@ password=synthetic-db-password-for-02c
 profile_text=synthetic-private-profile-02c
 mkdir "$scratch/postgres" "$scratch/profile"
 chmod 755 "$scratch/profile"
-printf '%s\n' "$profile_text" > "$scratch/profile/fixture.txt"
+printf 'Skills\nJava, PostgreSQL\n%s\n' "$profile_text" > "$scratch/profile/fixture.txt"
+touch -t 202001010000 "$scratch/profile/fixture.txt"
 chmod 644 "$scratch/profile/fixture.txt"
 
 local_docker() {
@@ -72,7 +73,7 @@ cleanup() {
     fi
     # PGDATA is owned by the database UID in the disposable bind mount.
     local_docker run --pull never --rm --network none --entrypoint sh \
-        -v "$scratch:/fixture" "$database_image" -ec 'rm -rf /fixture/postgres /fixture/restored /fixture/restored-v9' >/dev/null 2>&1 || true
+        -v "$scratch:/fixture" "$database_image" -ec 'rm -rf /fixture/postgres /fixture/restored /fixture/restored-v9 /fixture/restored-v10' >/dev/null 2>&1 || true
     rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -262,16 +263,18 @@ from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
 assert report["completed"] and report["returnedOffers"] == 0 and report["aiAttempts"] == 0
-assert report["providers"] == {}
+assert report["providers"] == {} and report["waitingForCandidateApproval"]
 PYTEST
 request 401 "$health/actuator/env"
 request 401 --post-data='{"type":1}' "$health/api/discord/interactions"
-request 200 --header="$owner" --post-data='' "$health/api/profile/rebuild"
-grep -Fxq '{"refreshed":true}' "$scratch/response" || fail 'non-root profile rebuild failed or disclosed output'
+request 401 --post-data='' "$health/api/profile/rebuild"
+request 404 --header="$owner" "$health/api/profile/active"
+request 200 --header="$owner" "$health/api/profile/status"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 10
-expect_migrations 10 workdone_clean
+verify_flyway 11
+expect_migrations 11 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -326,20 +329,20 @@ expect_sql t "$regression_database" -c "SELECT bool_and(settings::text NOT LIKE 
 snapshot_regression > "$scratch/after-config.json"
 cmp -s "$scratch/before-config.json" "$scratch/after-config.json" || fail 'Configuration writes changed offers, queue or historical data'
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='10'" > "$scratch/v10-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='11'" > "$scratch/v11-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V10 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V11 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 10
-expect_migrations 10 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='10'" > "$scratch/v10-restart.json"
-cmp -s "$scratch/v10-history.json" "$scratch/v10-restart.json" || fail 'V10 was reapplied on restart'
+verify_flyway 11
+expect_migrations 11 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='11'" > "$scratch/v11-restart.json"
+cmp -s "$scratch/v11-history.json" "$scratch/v11-restart.json" || fail 'V11 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V10 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V11 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 fixture_jar=${WORKDONE_POSTGRES_FIXTURES_JAR:-$infra/../backend/build/libs/workdone-postgres-fixtures.jar}
@@ -355,6 +358,49 @@ run_java_probe() {
         -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"
 }
 run_java_probe com.workdone.backend.configuration.PostgresConfigurationProbe
+run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe wait-for-profile
+
+profile_url=$health/api/profile
+request 401 "$profile_url/documents"
+request 401 --post-data='{}' "$profile_url/draft/approve"
+request 202 --header="$owner" --post-data='' "$profile_url/rebuild"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'scan response can be cached'
+for attempt in $(seq 1 30); do
+    request 200 --header="$owner" "$profile_url/scan"
+    if grep -Fq '"state":"COMPLETE"' "$scratch/response"; then break; fi
+    if grep -Eq '"state":"(FAILED|CONFLICT)"' "$scratch/response"; then fail 'candidate scan did not complete'; fi
+    sleep 1
+done
+grep -Fq '"state":"COMPLETE"' "$scratch/response" || fail 'candidate scan did not finish in time'
+expect_sql 1 "$regression_database" -c 'SELECT count(*) FROM candidate_document_revision'
+expect_sql 0 "$regression_database" -c 'SELECT count(*) FROM candidate_approved'
+request 404 --header="$owner" "$profile_url/active"
+send_interaction 1100 'config|profile_status'
+grep -Fq 'brak zatwierdzonej wersji' "$scratch/response" || fail 'Discord did not report approval status'
+if grep -Fq "$profile_text" "$scratch/response"; then fail 'Discord disclosed source content'; fi
+request 200 --header="$owner" "$profile_url/draft"
+python3 - "$scratch/response" "$scratch/review.json" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+draft = json.loads(Path(sys.argv[1]).read_text())
+assert len(draft["entries"]) == 2 and not draft["conflicts"]
+assert all(entry["decision"] == "PROPOSED" and entry["fact"]["type"] == "SKILL" for entry in draft["entries"])
+assert len({entry["evidence"][0]["documentRevision"] for entry in draft["entries"]}) == 1
+review = {"expectedRevision": draft["revision"], "entries": [dict(entry, decision="ACCEPTED") for entry in draft["entries"]]}
+Path(sys.argv[2]).write_text(json.dumps(review))
+PYTEST
+request 400 --header="$owner" --header='Content-Type: application/json' --post-data='{"expectedRevision":1,"expectedActivationVersion":0}' "$profile_url/draft/approve"
+request 200 --header="$owner" --header='Content-Type: application/json' --post-data="$(cat "$scratch/review.json")" "$profile_url/draft"
+request 409 --header="$owner" --header='Content-Type: application/json' --post-data='{"expectedRevision":1,"expectedActivationVersion":0}' "$profile_url/draft/approve"
+request 200 --header="$owner" --header='Content-Type: application/json' --post-data='{"expectedRevision":2,"expectedActivationVersion":0}' "$profile_url/draft/approve"
+request 200 --header="$owner" "$profile_url/active"
+if grep -Fq "$profile_text" "$scratch/response"; then fail 'active profile returned raw document text'; fi
+run_java_probe com.workdone.backend.profile.storage.PostgresCandidateProbe
+request 200 --header="$owner" "$profile_url/active"
+cp "$scratch/response" "$scratch/candidate-active.json"
+
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe
 
 backend_before_restart=$(regression_compose ps -q backend-workdone)
@@ -364,6 +410,15 @@ backend_after_restart=$(regression_compose ps -q backend-workdone)
 [ -n "$backend_before_restart" ] && [ -n "$backend_after_restart" ] \
     && [ "$backend_before_restart" != "$backend_after_restart" ] || fail 'backend was not recreated between batch runs'
 request 200 "$health/actuator/health"
+request 200 --header="$owner" "$profile_url/active"
+python3 - "$scratch/candidate-active.json" "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+before, after = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
+assert before == after, "Approved candidate profile changed after restart"
+PYTEST
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
 
 verify_fixture_logging() {
