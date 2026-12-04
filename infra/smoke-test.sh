@@ -3,7 +3,7 @@ set -eu
 
 # Linux/CI fixture. Use the local daemon and keep every service on internal networks.
 unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
-unset DB_NAME DB_USERNAME DB_PASSWORD WORKDONE_OWNER_TOKEN WORKDONE_PROFILE_HOST_DIR \
+unset DB_NAME DB_USERNAME DB_PASSWORD WORKDONE_OWNER_TOKEN WORKDONE_PROFILE_HOST_DIR WORKDONE_PROFILE_PDF_TIMEOUT_SECONDS \
     WORKDONE_POSTGRES_DATA_DIR WORKDONE_POSTGRES_IMAGE WORKDONE_BACKEND_IMAGE WORKDONE_PROXY_NETWORK \
     WORKDONE_INGESTION_CRON WORKDONE_DIGEST_CRON DISCORD_TOKEN DISCORD_PUBLIC_KEY \
     DISCORD_OWNER_ID DISCORD_GUILD_ID DISCORD_CHANNEL_ID DISCORD_INTERACTION_CHANNEL_ID \
@@ -362,17 +362,40 @@ run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe wait-for
 
 profile_url=$health/api/profile
 request 401 "$profile_url/documents"
+request 401 "$profile_url/scan"
 request 401 --post-data='{}' "$profile_url/draft/approve"
-request 202 --header="$owner" --post-data='' "$profile_url/rebuild"
-grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'scan response can be cached'
-for attempt in $(seq 1 30); do
-    request 200 --header="$owner" "$profile_url/scan"
-    if grep -Fq '"state":"COMPLETE"' "$scratch/response"; then break; fi
-    if grep -Eq '"state":"(FAILED|CONFLICT)"' "$scratch/response"; then fail 'candidate scan did not complete'; fi
-    sleep 1
-done
-grep -Fq '"state":"COMPLETE"' "$scratch/response" || fail 'candidate scan did not finish in time'
-expect_sql 1 "$regression_database" -c 'SELECT count(*) FROM candidate_document_revision'
+scan_profile() {
+    request 202 --header="$owner" --post-data='' "$profile_url/rebuild"
+    grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'scan response can be cached'
+    for attempt in $(seq 1 75); do
+        request 200 --header="$owner" "$profile_url/scan"
+        if grep -Fq '"state":"COMPLETE"' "$scratch/response"; then break; fi
+        if grep -Eq '"state":"(FAILED|CONFLICT)"' "$scratch/response"; then fail 'candidate scan did not complete'; fi
+        sleep 1
+    done
+    grep -Fq '"state":"COMPLETE"' "$scratch/response" || fail 'candidate scan did not finish in time'
+}
+
+fixture_hash=$(sha256sum "$scratch/profile/fixture.txt" | cut -d' ' -f1)
+fixture_size=$(wc -c < "$scratch/profile/fixture.txt")
+sql "$regression_database" -f - >/dev/null <<SQL
+WITH doc AS (INSERT INTO candidate_document DEFAULT VALUES RETURNING id),
+     revision AS (
+         INSERT INTO candidate_document_revision (document_id, content_sha256, byte_count, first_relative_ref,
+             format, document_type, extraction_state, parser_version, proposals)
+         SELECT id, '$fixture_hash', $fixture_size, 'old-fixture.txt', 'TXT', 'UNKNOWN', 'REVIEW_REQUIRED', 1, '[]' FROM doc
+         RETURNING id
+     )
+INSERT INTO candidate_document_source (relative_ref, revision_id, state)
+SELECT 'old-fixture.txt', id, 'AVAILABLE' FROM revision;
+SQL
+scan_profile
+expect_sql 2 "$regression_database" -c 'SELECT count(*) FROM candidate_document_revision'
+expect_sql 1 "$regression_database" -c 'SELECT count(DISTINCT document_id) FROM candidate_document_revision'
+expect_sql t "$regression_database" -c "SELECT proposals='[]' AND first_relative_ref='old-fixture.txt'
+    FROM candidate_document_revision WHERE parser_version=1"
+expect_sql t "$regression_database" -c "SELECT r.parser_version=2 FROM candidate_document_revision r
+    JOIN candidate_document_source s ON r.id=s.revision_id WHERE s.relative_ref='fixture.txt'"
 expect_sql 0 "$regression_database" -c 'SELECT count(*) FROM candidate_approved'
 request 404 --header="$owner" "$profile_url/active"
 send_interaction 1100 'config|profile_status'
@@ -401,6 +424,66 @@ run_java_probe com.workdone.backend.profile.storage.PostgresCandidateProbe
 request 200 --header="$owner" "$profile_url/active"
 cp "$scratch/response" "$scratch/candidate-active.json"
 
+python3 "$infra/test/cv-smoke-fixtures.py" "$scratch/profile"
+scan_profile
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+scan = json.loads(Path(sys.argv[1]).read_text())
+result = scan["result"]
+documents = {item["relativeRef"]: item for item in result["documents"]}
+assert result["discovered"] == 5 and not result["omittedDraftEntries"] and not result["omittedEvidence"]
+assert "MALFORMED_DOCUMENT" in documents["malformed.pdf"]["diagnostics"]
+for name in ("polish-two-columns.docx", "english-technical.docx", "technical-skills.pdf"):
+    item = documents[name]
+    assert item["revisionId"] and "FACTS_RECOGNIZED" in item["diagnostics"]
+    assert item["proposedFacts"] >= 2
+print("Synthetic CV scan finished in", scan["startedAt"], "to", scan["finishedAt"])
+PYTEST
+cp "$scratch/response" "$scratch/document-summaries.json"
+request 200 --header="$owner" "$profile_url/draft"
+python3 - "$scratch/document-summaries.json" "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+scan, draft = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
+docs = {doc["relativeRef"]: doc["revisionId"] for doc in scan["result"]["documents"]}
+for doc, field, value in (
+    ("polish-two-columns.docx", "organization", "Studio Koral sp. z o.o."),
+    ("english-technical.docx", "organization", "Synthetic Dune Ltd"),
+    ("technical-skills.pdf", "name", "rabbitmq"),
+):
+    matches = [entry for entry in draft["entries"] if entry["fact"].get(field) == value]
+    assert len(matches) == 1 and matches[0]["decision"] == "PROPOSED"
+    assert docs[doc] in {item["documentRevision"] for item in matches[0]["evidence"]}
+assert "example.test" not in json.dumps(draft)
+PYTEST
+cp "$scratch/response" "$scratch/realistic-draft.json"
+scan_profile
+request 200 --header="$owner" "$profile_url/draft"
+cmp -s "$scratch/realistic-draft.json" "$scratch/response" || fail 'Successful rescan changed the draft'
+request 200 --header="$owner" "$profile_url/active"
+cmp -s "$scratch/candidate-active.json" "$scratch/response" || fail 'Scan changed the active profile'
+backend_container=$(regression_compose ps -q backend-workdone)
+[ "$(local_docker inspect -f '{{.HostConfig.Memory}} {{.State.OOMKilled}}' "$backend_container")" = '671088640 false' ] \
+    || fail 'Backend did not stay within its production memory configuration'
+regression_compose exec -T backend-workdone sh -c '
+    if test -r /sys/fs/cgroup/memory.peak &&
+        test "$(cat /sys/fs/cgroup/memory.max)" = 671088640; then
+        printf "Backend container memory peak (bytes): "
+        cat /sys/fs/cgroup/memory.peak
+    elif test -r /sys/fs/cgroup/memory.limit_in_bytes &&
+        test "$(cat /sys/fs/cgroup/memory.limit_in_bytes)" = 671088640; then
+        printf "Backend container memory peak (bytes): "
+        cat /sys/fs/cgroup/memory.max_usage_in_bytes
+    else
+        printf "No container-specific memory peak available for the configured backend limit.\n"
+    fi'
+printf 'Parser v2 reprocessing, realistic PDF/DOCX extraction, evidence and idempotence verified.\n'
+
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe
 
 backend_before_restart=$(regression_compose ps -q backend-workdone)
@@ -423,7 +506,7 @@ run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-n
 
 verify_fixture_logging() {
     compose logs --no-color >> "$scratch/app.log" 2>&1 || fail 'cannot inspect fixture logging'
-    for sensitive in "$owner_token" "$password" "$profile_text"; do
+    for sensitive in "$owner_token" "$password" "$profile_text" 'fixture.java@example.test' 'malformed.pdf'; do
         if grep -Fq "$sensitive" "$scratch/app.log"; then fail 'synthetic secret or profile content appeared in logs'; fi
     done
 }

@@ -77,6 +77,7 @@ public class JdbcCandidateStore implements CandidateStore {
         var discovered = new ArrayList<Entry>();
         var seenPaths = new String[observations.size()];
         var unique = new HashSet<UUID>();
+        var summaries = new ArrayList<DocumentSummary>();
         int changes = 0;
         int extracted = 0;
         int needsReview = 0;
@@ -87,10 +88,16 @@ public class JdbcCandidateStore implements CandidateStore {
             if (observation.state() != SourceState.AVAILABLE) {
                 changes += writeSource(observation, null);
                 needsReview++;
+                summaries.add(new DocumentSummary(observation.relativeRef(), observation.key() == null ? null : observation.key().format(),
+                        observation.state(), null, null, 0, observation.diagnostic() == null ? List.of() : List.of(observation.diagnostic())));
                 continue;
             }
             var content = revision(observation.key().sha256()).orElseGet(() -> insertRevision(observation));
             changes += writeSource(observation, content.id());
+            var currentExtraction = observation.extraction();
+            var diagnostics = currentExtraction == null ? List.of(Diagnostic.CACHED_REVISION) : currentExtraction.diagnostics();
+            summaries.add(new DocumentSummary(observation.relativeRef(), content.format(), observation.state(), content.id(),
+                    content.extraction().state(), content.extraction().proposals().size(), diagnostics));
             if (!unique.add(content.id())) continue;
             switch (content.extraction().state()) {
                 case EXTRACTED -> extracted++;
@@ -108,19 +115,22 @@ public class JdbcCandidateStore implements CandidateStore {
             update.setArray(1, connection.createArrayOf("text", seenPaths));
             return update;
         });
-        List<Entry> entries = validate(() -> CandidateReview.merge(previous.entries(), discovered));
-        if (previous.revision() == 0 || !entries.equals(previous.entries()) || changes != 0) writeDraft(previous.revision(), entries);
-        return new ScanResult(observations.size(), changes, extracted, needsReview, failed);
+        var merged = validate(() -> CandidateReview.mergeScan(previous.entries(), discovered));
+        if (previous.revision() == 0 || !merged.entries().equals(previous.entries()) || changes != 0)
+            writeDraft(previous.revision(), merged.entries());
+        return new ScanResult(observations.size(), changes, extracted, needsReview, failed,
+                merged.omittedEntries(), merged.omittedEvidence(), List.copyOf(summaries));
     }
 
-    private record Content(UUID id, Extraction extraction) {}
+    private record Content(UUID id, Format format, Extraction extraction) {}
 
     private Optional<Content> revision(String hash) {
         return jdbc.query("""
-                SELECT id, document_type, extraction_state, proposals::text FROM candidate_document_revision
+                SELECT id, format, document_type, extraction_state, proposals::text FROM candidate_document_revision
                 WHERE content_sha256=? AND parser_version=?
-                """, (rs, row) -> new Content(rs.getObject(1, UUID.class), new Extraction(DocumentType.valueOf(rs.getString(2)),
-                ExtractionState.valueOf(rs.getString(3)), json.read(rs.getString(4), PROPOSALS))), hash, PARSER_VERSION).stream().findFirst();
+                """, (rs, row) -> new Content(rs.getObject(1, UUID.class), Format.valueOf(rs.getString(2)),
+                new Extraction(DocumentType.valueOf(rs.getString(3)), ExtractionState.valueOf(rs.getString(4)),
+                        json.read(rs.getString(5), PROPOSALS))), hash, PARSER_VERSION).stream().findFirst();
     }
 
     @Override
@@ -132,9 +142,13 @@ public class JdbcCandidateStore implements CandidateStore {
 
     private Content insertRevision(Observation observation) {
         var document = jdbc.query("""
-                SELECT r.document_id FROM candidate_document_source s JOIN candidate_document_revision r ON r.id=s.revision_id
-                WHERE s.relative_ref=?
-                """, (rs, row) -> rs.getObject(1, UUID.class), observation.relativeRef()).stream().findFirst()
+                SELECT document_id FROM candidate_document_revision WHERE content_sha256=?
+                ORDER BY parser_version DESC LIMIT 1
+                """, (rs, row) -> rs.getObject(1, UUID.class), observation.key().sha256()).stream().findFirst()
+                .or(() -> jdbc.query("""
+                        SELECT r.document_id FROM candidate_document_source s JOIN candidate_document_revision r ON r.id=s.revision_id
+                        WHERE s.relative_ref=?
+                        """, (rs, row) -> rs.getObject(1, UUID.class), observation.relativeRef()).stream().findFirst())
                 .orElseGet(() -> jdbc.queryForObject("INSERT INTO candidate_document DEFAULT VALUES RETURNING id", UUID.class));
         var extraction = observation.extraction();
         if (extraction == null) throw new IllegalStateException("Missing candidate extraction");
@@ -144,7 +158,7 @@ public class JdbcCandidateStore implements CandidateStore {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb) RETURNING id
                 """, UUID.class, document, observation.key().sha256(), observation.byteCount(), observation.key().format().name(),
                 extraction.type().name(), extraction.state().name(), PARSER_VERSION, observation.relativeRef(), json.write(extraction.proposals(), PROPOSALS));
-        return new Content(id, extraction);
+        return new Content(id, observation.key().format(), extraction);
     }
 
     private int writeSource(Observation observation, UUID revision) {

@@ -118,11 +118,19 @@ public final class PostgresCandidateProbe {
                 && store.draft().orElseThrow().equals(stable), "Unchanged scan produced a new draft");
 
         var newBytes = "synthetic-modified-document".getBytes(StandardCharsets.UTF_8);
-        var replacement = new Observation(renamed.relativeRef(), SourceState.AVAILABLE,
-                new Key(DocumentInventory.sha256(newBytes), Format.TXT), newBytes.length,
+        var newKey = new Key(DocumentInventory.sha256(newBytes), Format.TXT);
+        var deferred = new Observation(renamed.relativeRef(), SourceState.DEFERRED, newKey, newBytes.length,
+                null, Diagnostic.WORKER_TIMEOUT);
+        var attempt = store.saveScan(stable.revision(), List.of(deferred));
+        check(attempt.documents().getFirst().diagnostics().equals(List.of(Diagnostic.WORKER_TIMEOUT)),
+                "Transient parser failure was not included in the private summary");
+        check(!store.hasRevision(newKey.sha256()) && source(renamed.relativeRef()).revision().id().equals(original.revision().id()),
+                "Transient parser failure replaced the last usable revision or blocked a future attempt");
+
+        var replacement = new Observation(renamed.relativeRef(), SourceState.AVAILABLE, newKey, newBytes.length,
                 new Extraction(DocumentType.CV, ExtractionState.EXTRACTED,
                         List.of(new CandidateFact.Language("English", Proficiency.B2))));
-        store.saveScan(stable.revision(), List.of(replacement));
+        store.saveScan(store.draft().orElseThrow().revision(), List.of(replacement));
         var newRevision = source(renamed.relativeRef()).revision();
         check(newRevision.documentId().equals(original.revision().documentId()) && !newRevision.id().equals(original.revision().id()),
                 "Modification failed to preserve document identity and exact revisions");

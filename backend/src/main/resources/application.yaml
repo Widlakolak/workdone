@@ -86,6 +86,7 @@ workdone:
     owner-token: ${WORKDONE_OWNER_TOKEN:}
   profile:
     input-directory: ${WORKDONE_PROFILE_DIRECTORY:/data/workdone/profile-input}
+    pdf-timeout-seconds: ${WORKDONE_PROFILE_PDF_TIMEOUT_SECONDS:20}
   matching:
     instant-threshold: 90.0
     digest-threshold: 60.0

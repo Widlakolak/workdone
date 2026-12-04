@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import static com.workdone.backend.profile.domain.CandidateDocuments.Diagnostic.*;
 import static com.workdone.backend.profile.domain.CandidateDocuments.MAX_FILE_BYTES;
 import static com.workdone.backend.profile.domain.CandidateDocuments.MAX_FILES;
 
@@ -87,7 +88,7 @@ public class DocumentInventory {
             throws IOException, InterruptedException {
         var entries = new ArrayList<Path>();
         for (var entry : base) {
-            if (++scan.entries > MAX_ENTRIES) throw new CvDocumentParser.Limit();
+            if (++scan.entries > MAX_ENTRIES) throw new IOException("Profile inventory limit exceeded");
             entries.add(base instanceof SecureDirectoryStream<?> ? entry.getFileName() : entry);
         }
         entries.sort(Path::compareTo);
@@ -106,7 +107,7 @@ public class DocumentInventory {
             } else if (attributes.isRegularFile()) {
                 var format = Format.fromName(name);
                 if (format != null) {
-                    if (scan.observations.size() >= MAX_FILES) throw new CvDocumentParser.Limit();
+                    if (scan.observations.size() >= MAX_FILES) throw new IOException("Profile inventory limit exceeded");
                     scan.observations.add(observe(base, entry, relative, attributes, format, scan));
                 }
             }
@@ -116,10 +117,10 @@ public class DocumentInventory {
     private Observation observe(DirectoryStream<Path> base, Path entry, String relative, BasicFileAttributes before,
                                 Format extension, Scan scan) throws InterruptedException {
         long size = before.size();
-        if (size > MAX_FILE_BYTES || size + 1 + scan.readBytes > MAX_SCAN_BYTES)
-            return new Observation(relative, SourceState.LIMITED, null, 0, null);
+        if (size > MAX_FILE_BYTES) return unread(relative, SourceState.LIMITED, FILE_SIZE);
+        if (size + 1 + scan.readBytes > MAX_SCAN_BYTES) return unread(relative, SourceState.LIMITED, SCAN_BYTES);
         if (size == 0 || before.lastModifiedTime().toInstant().isAfter(scan.settledBefore))
-            return new Observation(relative, SourceState.DEFERRED, null, 0, null);
+            return unread(relative, SourceState.DEFERRED, SOURCE_NOT_READY);
 
         byte[] bytes;
         var options = Set.<java.nio.file.OpenOption>of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
@@ -130,45 +131,56 @@ public class DocumentInventory {
             BasicFileAttributes after = attributes(base, entry);
             if (bytes.length != size || !after.isRegularFile() || after.size() != size
                     || !before.lastModifiedTime().equals(after.lastModifiedTime()) || !Objects.equals(before.fileKey(), after.fileKey()))
-                return new Observation(relative, SourceState.DEFERRED, null, 0, null);
+                return unread(relative, SourceState.DEFERRED, SOURCE_NOT_READY);
         } catch (IOException e) {
-            return new Observation(relative, SourceState.DEFERRED, null, 0, null);
+            return unread(relative, SourceState.DEFERRED, SOURCE_NOT_READY);
         }
 
         String hash = sha256(bytes);
         Format format = sniff(extension, bytes);
         var key = new Key(hash, format);
-        Extraction result = null;
-        if (!scan.hasRevision.test(hash)) {
-            result = scan.extracted.get(hash);
-            if (result == null) {
-                result = extract(format, bytes, scan);
-                if (result.state() == ExtractionState.LIMITED && scan.budgetExceeded)
-                    return new Observation(relative, SourceState.LIMITED, null, 0, null);
-                scan.extracted.put(hash, result);
-            }
+        if (scan.hasRevision.test(hash)) return new Observation(relative, SourceState.AVAILABLE, key, bytes.length, null);
+        var attempt = scan.extracted.get(hash);
+        if (attempt == null) {
+            attempt = extract(format, bytes, scan);
+            scan.extracted.put(hash, attempt);
         }
-        return new Observation(relative, SourceState.AVAILABLE, key, bytes.length, result);
+        return new Observation(relative, attempt.state(), key, bytes.length, attempt.extraction(), attempt.diagnostic());
     }
 
-    private Extraction extract(Format format, byte[] input, Scan scan) throws InterruptedException {
-        if (System.nanoTime() >= scan.deadline || scan.characters >= MAX_SCAN_CHARACTERS) {
-            scan.budgetExceeded = true;
-            return new Extraction(DocumentType.UNKNOWN, ExtractionState.LIMITED, List.of());
-        }
+    private static Observation unread(String relative, SourceState state, Diagnostic diagnostic) {
+        return new Observation(relative, state, null, 0, null, diagnostic);
+    }
+
+    private record Attempt(SourceState state, Extraction extraction, Diagnostic diagnostic) {
+        static Attempt available(Extraction extraction) { return new Attempt(SourceState.AVAILABLE, extraction, null); }
+        static Attempt deferred(Diagnostic diagnostic) { return new Attempt(SourceState.DEFERRED, null, diagnostic); }
+        static Attempt limited(Diagnostic diagnostic) { return new Attempt(SourceState.LIMITED, null, diagnostic); }
+    }
+
+    private Attempt extract(Format format, byte[] input, Scan scan) throws InterruptedException {
+        if (System.nanoTime() >= scan.deadline) return Attempt.limited(SCAN_TIME);
+        if (scan.characters >= MAX_SCAN_CHARACTERS) return Attempt.limited(SCAN_TEXT);
         try {
-            String text = parser.extract(format, input);
-            if (scan.characters + text.length() > MAX_SCAN_CHARACTERS) {
-                scan.budgetExceeded = true;
-                return new Extraction(DocumentType.UNKNOWN, ExtractionState.LIMITED, List.of());
-            }
+            String text = parser.extract(format, input, scan.deadline);
+            if (scan.characters + text.length() > MAX_SCAN_CHARACTERS) return Attempt.limited(SCAN_TEXT);
             scan.characters += text.length();
-            return extractor.extract(text);
+            return Attempt.available(extractor.extract(text));
         } catch (CvDocumentParser.Limit e) {
-            return new Extraction(DocumentType.UNKNOWN, ExtractionState.LIMITED, List.of());
+            return switch (e.reason()) {
+                case SCAN_TIME -> Attempt.limited(SCAN_TIME);
+                case WORKER_TIMEOUT, WORKER_UNAVAILABLE -> Attempt.deferred(e.reason());
+                case MALFORMED_DOCUMENT -> permanent(ExtractionState.FAILED, e.reason());
+                case UNSUPPORTED_LAYOUT -> permanent(ExtractionState.REVIEW_REQUIRED, e.reason());
+                default -> permanent(ExtractionState.LIMITED, e.reason());
+            };
         } catch (IOException e) {
-            return new Extraction(DocumentType.UNKNOWN, ExtractionState.FAILED, List.of());
+            return Attempt.deferred(WORKER_UNAVAILABLE);
         }
+    }
+
+    private static Attempt permanent(ExtractionState state, Diagnostic diagnostic) {
+        return Attempt.available(new Extraction(DocumentType.UNKNOWN, state, List.of(), List.of(diagnostic)));
     }
 
     private static Format sniff(Format extension, byte[] bytes) {
@@ -195,13 +207,12 @@ public class DocumentInventory {
     private static final class Scan {
         final Predicate<String> hasRevision;
         final List<Observation> observations = new ArrayList<>();
-        final HashMap<String, Extraction> extracted = new HashMap<>();
+        final HashMap<String, Attempt> extracted = new HashMap<>();
         final Instant settledBefore = Instant.now().minus(SETTLE_TIME);
         final long deadline = System.nanoTime() + PARSER_BUDGET.toNanos();
         int entries;
         int readBytes;
         int characters;
-        boolean budgetExceeded;
 
         Scan(Predicate<String> hasRevision) { this.hasRevision = hasRevision; }
     }
