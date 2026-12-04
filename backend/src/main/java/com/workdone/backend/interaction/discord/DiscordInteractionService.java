@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Serwis obsługujący to, co kliknę w Discordzie. 
@@ -77,8 +78,20 @@ public class DiscordInteractionService {
 
         if (decision == null) return "❌ Nie wiem, co mam zrobić z tą ofertą.";
 
-        boolean updated = store.decide(action.sourceUrl(), decision);
+        boolean updated = decide(action.target(), decision);
         return updated ? "✅ Zapisałem wybór: " + action.action() + "." : "❌ Nie znalazłem tej oferty w bazie (może stara?).";
+    }
+
+    private boolean decide(String target, Decision decision) {
+        if (target.isBlank()) return false;
+        if (!target.startsWith("id:")) return store.decide(target, decision);
+        UUID id;
+        try {
+            id = UUID.fromString(target.substring(3));
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
+        return store.decideById(id, decision);
     }
 
     private String getHelpMessage() {
@@ -106,5 +119,5 @@ public class DiscordInteractionService {
         return parts.length == 2 ? new ParsedAction(parts[0].toLowerCase(Locale.ROOT), parts[1]) : null;
     }
 
-    private record ParsedAction(String action, String sourceUrl) {}
+    private record ParsedAction(String action, String target) {}
 }

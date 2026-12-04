@@ -137,8 +137,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11. Dodatkowo sprawdza zachowanie danych
-historycznych, zgodność obrazów z PR #5, #7 i #8 oraz odtworzenie kopii V8, V9 i V10.
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13. Sprawdza stan
+historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V13.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -336,6 +337,19 @@ zapisywana w `offer_assessment`. Zmiany preferencji trafiają do nowych
 rewizji JSONB z tym samym numerem schematu. Schemat bazy i migracje
 V1–V12 zachowano bez zmian.
 [Zasady dziedziczenia i podglądu](ELIGIBILITY.md)
+
+## Ręczny import ofert od V13
+
+V13 dopuszcza rewizje z pochodzeniem `MANUAL` i pustym `source_url`.
+Oferty bez URL używają mapowania `manual_offer_text_identity` na UUID
+`job_offers`. Rewizja i stan przetwarzania pozostają w istniejących tabelach.
+Odroczony trigger wymaga rewizji ręcznej i mapowania tożsamości w tej samej
+transakcji. Oferty z URL nadal wymagają aliasu. `manual_offer_import` zawiera
+trwałe szkice i potwierdzenia zakończenia, z opcjonalnym odwołaniem do
+niezmiennej rewizji. Zapis szkicu i rozstrzyganie tożsamości korzystają z tej
+samej blokady transakcyjnej co obserwacje dostawców. Istniejące wiersze,
+historia V1–V12, tempo pracy kolejki i okna odpytywania pozostają bez zapisów
+migracyjnych. [Zasady importu i odbiór](MANUAL-IMPORT.md)
 
 ## Profil kandydata od V11
 

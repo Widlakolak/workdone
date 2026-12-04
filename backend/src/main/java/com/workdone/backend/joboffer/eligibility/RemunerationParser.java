@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 
 public final class RemunerationParser {
     public enum Status { MISSING, PARSED, PARTIAL, INVALID }
-    public enum Source { PROVIDER_FIELDS, SALARY_TEXT, LABELED_DESCRIPTION }
+    public enum Source { PROVIDER_FIELDS, MANUAL_FIELDS, SALARY_TEXT, LABELED_DESCRIPTION }
     public enum WorkloadKind { FULL_TIME, PART_TIME, UNKNOWN }
 
     public record Workload(WorkloadKind kind, BigDecimal fraction, BigDecimal hoursPerWeek) {}
@@ -66,6 +66,14 @@ public final class RemunerationParser {
         var reportedContracts = contracts(offer);
         var work = workload(offer, description);
         var raw = offer.rawSalary();
+        if (raw != null && offer.provenance() == JobOfferRecord.Provenance.MANUAL) {
+            var contract = field(raw, "salaryContract", Contract.class);
+            return finish(List.of(new Range(amount(raw.get("salaryMin")), amount(raw.get("salaryMax")),
+                    raw.get("salaryCurrency"), field(raw, "salaryPeriod", Period.class),
+                    field(raw, "salaryBasis", Basis.class), contract == null ? single(reportedContracts) : contract,
+                    field(raw, "salaryVat", Vat.class), work, Source.MANUAL_FIELDS,
+                    OfferText.bounded(offer.salaryRange(), 240))), false);
+        }
         if (raw != null && (present(raw.get("salaryMin")) || present(raw.get("salaryMax")))
                 && parseContracts(offer.salaryRange()).size() < 2) {
             return structured(raw, offer.salaryRange(), single(reportedContracts), work);
@@ -96,6 +104,11 @@ public final class RemunerationParser {
                         && java.util.Objects.equals(a.currency, b.currency)
                         && (!java.util.Objects.equals(a.minimum, b.minimum) || !java.util.Objects.equals(a.maximum, b.maximum))));
         return finish(ranges, invalid || conflict);
+    }
+
+    private static <E extends Enum<E>> E field(Map<String, String> fields, String name, Class<E> type) {
+        String value = fields.get(name);
+        return value == null ? null : Enum.valueOf(type, value);
     }
 
     private static List<String> split(String text) {
@@ -236,7 +249,11 @@ public final class RemunerationParser {
         var result = EnumSet.noneOf(Contract.class);
         var meta = offer.sourceMetadata();
         if (meta != null && meta.employmentTypes() != null) {
-            meta.employmentTypes().forEach(type -> result.addAll(parseContracts(type)));
+            if (offer.provenance() == JobOfferRecord.Provenance.MANUAL) {
+                meta.employmentTypes().forEach(type -> result.add(Contract.valueOf(type)));
+            } else {
+                meta.employmentTypes().forEach(type -> result.addAll(parseContracts(type)));
+            }
         }
         return result;
     }

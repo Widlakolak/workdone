@@ -24,6 +24,8 @@ public interface OfferStore {
 
     boolean decide(String sourceUrl, Decision decision);
 
+    boolean decideById(UUID offerId, Decision decision);
+
     List<NotificationCandidate> notificationCandidates(MatchingBand band);
 
     boolean reserveNotification(UUID offerId, long revisionId);

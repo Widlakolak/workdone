@@ -138,7 +138,15 @@ public class InMemoryOfferStore implements OfferStore {
 
     @Override
     public synchronized boolean decide(String url, Decision decision) {
-        Entry entry = exact.get(url);
+        return decide(exact.get(url), decision);
+    }
+
+    @Override
+    public synchronized boolean decideById(UUID offerId, Decision decision) {
+        return decide(entries.get(offerId), decision);
+    }
+
+    private boolean decide(Entry entry, Decision decision) {
         if (entry == null) return false;
         entry.decision = decision;
         entry.allowed = false;

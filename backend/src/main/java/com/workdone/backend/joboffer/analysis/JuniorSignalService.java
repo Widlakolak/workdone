@@ -32,7 +32,7 @@ public class JuniorSignalService {
         // Oferta jest przyjazna, jeśli ma "pozytywne" sygnały i brak "negatywnych"
         boolean result = positive && !negative;
         if (result) {
-            log.debug("Offer identified as Junior Friendly: {}", offer.title());
+            log.debug("Offer identified as Junior Friendly: {}", offer.id());
         }
         return result;
     }

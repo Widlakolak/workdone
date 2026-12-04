@@ -50,7 +50,7 @@ public class DiscordNotifier {
         if (!properties.discord().instant().enabled()) return;
         String content = contentBuilder.buildInstantMessage(offer);
         if (permitSend.getAsBoolean()) {
-            postMessage(properties.discord().instant().url(), instantPayload(content, offer.sourceUrl()));
+            postMessage(properties.discord().instant().url(), instantPayload(content, offer));
         }
     }
 
@@ -147,13 +147,18 @@ public class DiscordNotifier {
         return false;
     }
 
-    private Map<String, Object> instantPayload(String content, String sourceUrl) {
+    static Map<String, Object> instantPayload(String content, JobOfferRecord offer) {
+        String decisionTarget = offer.sourceUrl();
+        if (decisionTarget == null || decisionTarget.length() > 92) {
+            if (offer.id() == null) return Map.of("content", content);
+            decisionTarget = "id:" + offer.id();
+        }
         return Map.of(
                 "content", content,
                 "components", List.of(
                         Map.of("type", 1, "components", List.of(
-                                Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + sourceUrl),
-                                Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + sourceUrl)
+                                Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + decisionTarget),
+                                Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + decisionTarget)
                         ))
                 )
         );

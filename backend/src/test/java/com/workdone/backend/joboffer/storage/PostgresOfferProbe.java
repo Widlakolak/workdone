@@ -16,6 +16,9 @@ import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
+import com.workdone.backend.joboffer.manual.ManualOfferException;
+import com.workdone.backend.joboffer.manual.ManualOfferJson;
+import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.orchestration.OfferEnricher;
@@ -34,6 +37,10 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.web.client.RestClient;
 
 import javax.sql.DataSource;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -56,13 +63,18 @@ public final class PostgresOfferProbe {
     private final JdbcTemplate jdbc;
     private final OfferEmbeddingService embeddings;
     private final DynamicConfigService config;
+    private final ManualOfferImports imports;
+    private final ManualOfferJson manualJson;
 
     private final CandidateProfileService candidate;
 
-    private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc, ConfigurationStore settings, CandidateStore candidates) {
+    private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc, ConfigurationStore settings, CandidateStore candidates,
+                               ManualOfferImports imports, ManualOfferJson manualJson) {
         this.candidate = new CandidateProfileService(candidates, null, new LocalHashEmbeddingModel(), null);
         this.store = store;
         this.jdbc = jdbc;
+        this.imports = imports;
+        this.manualJson = manualJson;
         this.config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), settings);
         config.init();
         embeddings = new OfferEmbeddingService(new LocalHashEmbeddingModel(), new OfferContentBuilder(),
@@ -78,9 +90,12 @@ public final class PostgresOfferProbe {
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(datasource));
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(datasource));
-            context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class, JdbcCandidateStore.class, CandidateJson.class);
+            context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
+                    JdbcCandidateStore.class, CandidateJson.class, ManualOfferImports.class, ManualOfferJson.class,
+                    TechStackExtractor.class, OfferEnricher.class, OfferFingerprintFactory.class);
             context.refresh();
-            var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class), context.getBean(ConfigurationStore.class), context.getBean(CandidateStore.class));
+            var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class), context.getBean(ConfigurationStore.class), context.getBean(CandidateStore.class),
+                    context.getBean(ManualOfferImports.class), context.getBean(ManualOfferJson.class));
             if (args.length == 1 && args[0].equals("wait-for-profile")) {
                 probe.waitForProfile();
                 return;
@@ -94,17 +109,19 @@ public final class PostgresOfferProbe {
             probe.claimsAndDecisions();
             probe.providerMetadataAndPolling();
             probe.notificationGuards();
+            probe.manualImports();
             probe.prepareNotificationBatch();
             System.out.println("03B PostgreSQL Java probe passed (ingestion, identities, claims, notification guards, first batch).");
         }
     }
 
-    @EnableTransactionManagement
+    @EnableTransactionManagement(proxyTargetClass = true)
     static class Transactions {}
 
     private void waitForProfile() {
         var discord = new RecordingDiscord();
         var before = jdbc.queryForObject("SELECT count(*) FROM offer_lifecycle WHERE processing_state='PENDING' AND attempts=0", Long.class);
+        long manualBefore = count("SELECT count(*) FROM offer_content_revision WHERE provenance = ?", "MANUAL");
         var offer = offer("waiting-for-approval", "feed", "waiting-for-approval", "synthetic");
         var cycle = orchestrator(List.of(offer), discord);
         cycle.runIngestion();
@@ -112,6 +129,10 @@ public final class PostgresOfferProbe {
                 && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Unapproved profile blocked observation or processed offers");
         check(jdbc.queryForObject("SELECT count(*) FROM offer_lifecycle WHERE processing_state='PENDING' AND attempts=0", Long.class) == before + 1,
                 "Waiting for candidate approval consumed a queue attempt");
+        check(manualBefore > 0 && count("""
+                SELECT count(*) FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
+                WHERE r.provenance=? AND l.processing_state='PENDING' AND l.attempts=0 AND NOT l.notifications_allowed
+                """, "MANUAL") == manualBefore, "Unapproved profile consumed manual work");
         check("true".equals(state(offer.sourceUrl(), "notifications_allowed")), "Observation lost initial eligibility");
         check(store.decide(offer.sourceUrl(), OfferStore.Decision.APPLIED), "Could not decide while waiting");
         System.out.println("Candidate approval gate retained unclaimed offers and their retry budget.");
@@ -123,6 +144,11 @@ public final class PostgresOfferProbe {
         recovery.runIngestion();
         check(recovery.lastReport().completed() && recovery.lastReport().resumed() >= 1 && discord.sent.isEmpty(),
                 "Legacy queue must resume without providers or alerts");
+        check(count("""
+                SELECT count(*) FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
+                WHERE r.provenance=? AND l.processing_state='PROCESSED' AND l.attempts=1
+                  AND NOT l.notifications_allowed AND l.notification_state='NOT_SENT'
+                """, "MANUAL") >= 1, "Manual work did not resume after candidate approval");
         var fresh = offer("new", "feed", "new", "fresh content");
         var filtered = offer("filtered", "feed", "filtered", "filter this fixture");
         var cycle = orchestrator(List.of(fresh, filtered, fresh), discord);
@@ -305,6 +331,124 @@ public final class PostgresOfferProbe {
         var claims = store.claimPending();
         check(claims.size() == 1, "Expected one available claim for the fixture");
         return claims.getFirst();
+    }
+
+    private void manualImports() throws Exception {
+        String body = "Build a synthetic Java scheduler and document tests for all recurring jobs.";
+        var linked = manualFixture("https://jobs.test/manual-stage?job=5#details", body);
+        var created = parallel(() -> imports.create(linked), () -> imports.create(linked));
+        var first = created.getFirst();
+        check(created.stream().map(ManualOfferImports.Result::importId).distinct().count() == 1
+                && created.stream().filter(result -> !result.duplicate()).count() == 1, "Concurrent URL import duplicated");
+        var canonical = imports.create(linked.withSourceUrl("HTTPS://JOBS.TEST/manual-stage?job=5#details"));
+        check(canonical.duplicate() && canonical.offerId().equals(first.offerId()), "Canonical URL did not resolve");
+        var distinct = imports.create(linked.withSourceUrl("https://jobs.test/manual-stage?job=6#details"));
+        check(!distinct.offerId().equals(first.offerId()), "Canonicalization removed a meaningful query");
+        expectManual("OFFER_IDENTITY_OR_REVISION_CONFLICT", () -> imports.create(manualFixture(linked.sourceUrl(), body + " Rewritten.")));
+        expectManual("OFFER_IDENTITY_OR_REVISION_CONFLICT", () -> imports.create(linked.withSourceUrl("https://AMBIGUOUS.test/job")));
+
+        var text = manualFixture(null, body);
+        var textResult = imports.create(text);
+        check(imports.create(manualFixture(null, "  " + body + "  ")).offerId().equals(textResult.offerId()),
+                "Normalized URL-less repeat lost identity");
+        var otherText = imports.create(manualFixture(null, body + " Different vacancy."));
+        check(!otherText.offerId().equals(textResult.offerId()), "Different text-only offers were merged");
+        check(store.decideById(textResult.offerId(), OfferStore.Decision.APPLIED), "UUID decision did not use the lifecycle");
+        var revision = imports.revise(textResult.offerId(), textResult.offerRevision(), manualFixture(null, body + " Corrected details."));
+        check(revision.observation() == UPDATED && revision.offerId().equals(textResult.offerId())
+                && !revision.offerRevision().equals(textResult.offerRevision())
+                && store.findRevision(textResult.offerId(), textResult.offerRevision()).orElseThrow().rawDescription().equals(body),
+                "Explicit amendment replaced an immutable revision");
+        check(imports.create(text).offerId().equals(textResult.offerId()), "Previous text fingerprint was lost");
+        check(imports.revise(textResult.offerId(), textResult.offerRevision(), manualFixture(null, body + " Corrected details.")).duplicate(),
+                "Repeated amendment created another revision");
+        expectManual("OFFER_IDENTITY_OR_REVISION_CONFLICT",
+                () -> imports.revise(textResult.offerId(), revision.offerRevision(), manualFixture(null, body + " Different vacancy.")));
+        check(count("SELECT count(*) FROM offer_lifecycle WHERE offer_id=? AND user_decision='APPLIED' AND actionable_url IS NULL",
+                textResult.offerId()) == 1, "Manual amendment cleared the decision or fabricated a URL");
+
+        var rich = offer("manual-existing", "feed", "manual-existing", "Detailed description from a provider with stable external ID");
+        var provider = store.observe(rich);
+        var duplicate = imports.create(manualFixture(rich.sourceUrl(), body));
+        check(duplicate.duplicate() && duplicate.offerId().equals(provider.offerId()) && duplicate.offerRevision() == provider.revisionId(),
+                "Manual copy displaced an existing provider revision");
+        check(count("SELECT count(*) FROM offer_lifecycle WHERE offer_id=? AND notifications_allowed", provider.offerId()) == 1,
+                "Import changed provider notification eligibility");
+        check(store.findRevision(provider.offerId(), provider.revisionId()).orElseThrow().rawDescription().equals(rich.rawDescription()),
+                "Manual copy removed richer provider content");
+        check(store.decideById(provider.offerId(), OfferStore.Decision.REJECTED), "Provider fixture decision failed");
+        check(imports.create(manualFixture(rich.sourceUrl(), body)).duplicate(), "Manual copy of decided offer created work");
+        check(count("SELECT count(*) FROM offer_lifecycle WHERE offer_id=? AND user_decision='REJECTED' AND NOT notifications_allowed",
+                provider.offerId()) == 1, "Manual copy reset an existing decision");
+        var observed = store.observe(offer("manual-stage?job=5#details", "provider", "manual-authoritative", "Authoritative provider revision"));
+        check(observed.state() == UPDATED && observed.offerId().equals(first.offerId())
+                && store.findRevision(first.offerId(), first.offerRevision()).orElseThrow().provenance() == JobOfferRecord.Provenance.MANUAL,
+                "Provider did not preserve the manual history and identity");
+
+        String draftUrl = "https://jobs.test/manual-draft";
+        var draftRequest = manualFixture(draftUrl, null);
+        var drafts = parallel(() -> imports.create(draftRequest), () -> imports.create(draftRequest));
+        var draft = drafts.getFirst();
+        check(draft.state() == ManualOfferImports.State.DRAFT && drafts.getLast().importId().equals(draft.importId())
+                && store.findRevision(draft.importId(), 1).isEmpty(), "Concurrent URL drafts duplicated");
+        var corrections = imports.complete(draft.importId(), 1, manualFixture(draftUrl + "?fixed=1", "Pending details"));
+        check(corrections.state() == ManualOfferImports.State.DRAFT && corrections.draftVersion() == 2,
+                "Incomplete correction failed to keep a draft");
+        expectManual("DRAFT_VERSION_CONFLICT", () -> imports.complete(draft.importId(), 1, text));
+        var completions = parallel(() -> imports.complete(draft.importId(), 2, text), () -> imports.complete(draft.importId(), 2, text));
+        check(completions.stream().map(ManualOfferImports.Result::offerId).distinct().count() == 1
+                && completions.stream().filter(result -> !result.duplicate()).count() == 1,
+                "Concurrent completion created duplicate work");
+        expectManual("IMPORT_CLOSED", () -> imports.complete(draft.importId(), 2, linked));
+        expectManual("IMPORT_CLOSED", () -> imports.cancel(draft.importId()));
+        var cancellable = imports.create(draftRequest);
+        check(imports.cancel(cancellable.importId()).state() == ManualOfferImports.State.CANCELLED
+                && imports.cancel(cancellable.importId()).duplicate(), "Cancellation was not retry-safe");
+        expectManual("IMPORT_CLOSED", () -> imports.complete(cancellable.importId(), 1, text));
+
+        try (var listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))) {
+            listener.setSoTimeout(200);
+            String watched = "http://127.0.0.1:" + listener.getLocalPort();
+            var unusedDraft = imports.create(manualFixture(watched + "/draft", null));
+            imports.create(manualFixture(watched + "/original", body + " <a href='" + watched + "/linked'>synthetic</a>"));
+            try (var connection = listener.accept()) {
+                throw new AssertionError("Manual import performed an HTTP connection");
+            } catch (SocketTimeoutException expected) {
+                check(imports.get(unusedDraft.importId()).draft() != null, "URL-only request lost its draft");
+            }
+        }
+
+        for (int i = 0; i < OfferStore.BATCH_SIZE; i++) {
+            imports.create(manualFixture("https://jobs.test/manual-batch/" + i, body));
+        }
+        var discord = new RecordingDiscord();
+        var cycle = orchestrator(List.of(), discord);
+        cycle.runIngestion();
+        check(cycle.lastReport().processed() == OfferStore.BATCH_SIZE && discord.sent.isEmpty(),
+                "Manual batch bypassed the durable limit or sent a notification");
+        cycle.runIngestion();
+        check(cycle.lastReport().processed() > 0 && cycle.lastReport().processed() < OfferStore.BATCH_SIZE && discord.sent.isEmpty(),
+                "Manual remainder did not resume on the next cycle");
+        check(count("""
+                SELECT count(*) FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
+                WHERE r.provenance=? AND (l.notifications_allowed OR l.notification_attempted_at IS NOT NULL
+                  OR l.notification_state <> 'NOT_SENT' OR l.processing_state <> 'PROCESSED')
+                """, "MANUAL") == 0, "Manual offers did not finish in the normal queue without notification eligibility");
+        System.out.println("Manual PostgreSQL identities, concurrent imports and draft completion, provenance, decisions and batches verified.");
+    }
+
+    private ManualOfferRequest manualFixture(String url, String description) {
+        return new ManualOfferRequest(url, "Synthetic board", null, null, description, null, null,
+                null, null, null, null, null, null, null).normalize();
+    }
+
+    private static void expectManual(String code, Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("Expected manual import rejection: " + code);
+        } catch (ManualOfferException error) {
+            check(code.equals(error.getCode()), "Unexpected manual import rejection: " + error.getCode());
+        }
     }
 
     private void prepareNotificationBatch() {

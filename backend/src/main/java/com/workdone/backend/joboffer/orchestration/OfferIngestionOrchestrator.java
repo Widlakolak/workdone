@@ -229,6 +229,7 @@ public class OfferIngestionOrchestrator {
     }
 
     private Row recoveredFrom(JobOfferRecord offer, IngestionMetrics metrics) {
+        if (offer.provenance() == JobOfferRecord.Provenance.MANUAL) return metrics.providers.row("MANUAL", null);
         String provider = offer.ingestionProvider();
         String source = offer.sourcePlatform();
         if (provider == null) return metrics.providers.row(source == null ? "RECOVERY" : source, null);

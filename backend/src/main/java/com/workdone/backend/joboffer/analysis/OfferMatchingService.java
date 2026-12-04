@@ -25,7 +25,7 @@ public class OfferMatchingService {
             boolean matchesDynamic = dynamicMustHave.stream()
                     .anyMatch(k -> containsTerm(context, normalize(k)));
             if (!matchesDynamic) {
-                log.debug("❌ Oferta {} odrzucona: brak moich słów kluczowych z bota", offer.title());
+                log.debug("❌ Oferta {} odrzucona: brak moich słów kluczowych z bota", offer.id());
                 return false;
             }
         }
@@ -38,10 +38,10 @@ public class OfferMatchingService {
             boolean matched = containsAny(context, group.keywords());
             if (matched) {
                 matchedGroups++;
-                log.debug("✅ Grupa {} dopasowana dla {}", group.name(), offer.title());
+                log.debug("✅ Grupa {} dopasowana dla {}", group.name(), offer.id());
             } else if (group.required()) {
                 // Jeśli brakuje czegoś krytycznego (np. Javy), to od razu odrzucam
-                log.debug("❌ Oferta {} odrzucona: brak wymaganej grupy {}", offer.title(), group.name());
+                log.debug("❌ Oferta {} odrzucona: brak wymaganej grupy {}", offer.id(), group.name());
                 return false;
             }
         }
@@ -51,7 +51,7 @@ public class OfferMatchingService {
         boolean passed = matchedGroups >= minRequired;
         
         if (!passed) {
-            log.debug("❌ Oferta {} odrzucona: dopasowano {}/{} grup", offer.title(), matchedGroups, minRequired);
+            log.debug("❌ Oferta {} odrzucona: dopasowano {}/{} grup", offer.id(), matchedGroups, minRequired);
         }
 
         return passed;

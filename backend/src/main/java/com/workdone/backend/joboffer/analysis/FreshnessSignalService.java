@@ -13,7 +13,7 @@ public class FreshnessSignalService {
 
     public double calculatePenalty(JobOfferRecord offer) {
         if (offer.publishedAt() == null) {
-            log.trace("Brak daty publikacji dla {}, pomijam karę.", offer.title());
+            log.trace("Brak daty publikacji dla {}, pomijam karę.", offer.id());
             return 0;
         }
 
@@ -25,7 +25,7 @@ public class FreshnessSignalService {
         double finalPenalty = Math.min(penalty, 15);
 
         if (finalPenalty > 0) {
-            log.debug("Kara za świeżość dla {} ({}h temu): {}", offer.title(), hours, finalPenalty);
+            log.debug("Kara za świeżość dla {} ({}h temu): {}", offer.id(), hours, finalPenalty);
         }
         return finalPenalty;
     }
