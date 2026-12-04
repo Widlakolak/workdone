@@ -360,6 +360,43 @@ run_java_probe() {
 run_java_probe com.workdone.backend.configuration.PostgresConfigurationProbe
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe wait-for-profile
 
+preview_ref=$(sql "$regression_database" -c "
+    SELECT l.offer_id || '/revisions/' || l.current_revision_id
+    FROM offer_lifecycle l WHERE actionable_url='https://jobs.test/waiting-for-approval'")
+eligibility_url=$health/api/admin/eligibility/$preview_ref
+config_revision=$(sql "$regression_database" -c "
+    SELECT max(ref.configuration_revision) FROM configuration_search_profile ref
+    JOIN search_profile_revision r ON r.search_profile_id=ref.search_profile_id
+        AND r.revision=ref.search_profile_revision
+    WHERE (r.settings->>'enabled')::boolean")
+preview_snapshot() {
+    sql "$regression_database" -c "
+        SELECT jsonb_build_array(
+            (SELECT to_jsonb(l) FROM offer_lifecycle l WHERE actionable_url='https://jobs.test/waiting-for-approval'),
+            (SELECT count(*) FROM offer_assessment),
+            (SELECT to_jsonb(a) FROM active_configuration a),
+            (SELECT to_jsonb(p) FROM active_candidate_profile p))"
+}
+preview_snapshot > "$scratch/eligibility-before.json"
+request 401 "$eligibility_url"
+request 200 --header="$owner" "$eligibility_url"
+grep -Eq '"profiles":\[\]' "$scratch/response" || fail 'Disabled profiles were evaluated'
+request 200 --header="$owner" "$eligibility_url?configurationRevision=$config_revision"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'eligibility preview can be cached'
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+preview = json.loads(Path(sys.argv[1]).read_text())
+assert len(preview["profiles"]) == 2, preview
+assert all(p["eligibility"]["outcome"] == "REVIEW_REQUIRED" and not p["eligibility"]["instantAllowed"]
+           for p in preview["profiles"]), preview
+PYTEST
+preview_snapshot > "$scratch/eligibility-after.json"
+cmp -s "$scratch/eligibility-before.json" "$scratch/eligibility-after.json" || fail 'Eligibility preview mutated stored state'
+printf 'Owner-only eligibility preview evaluated explicit profile revisions without writes.\n'
+
 profile_url=$health/api/profile
 request 401 "$profile_url/documents"
 request 401 "$profile_url/scan"
