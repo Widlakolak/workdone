@@ -4,11 +4,11 @@ import com.rometools.rome.feed.synd.SyndEntry;
 import com.rometools.rome.io.FeedException;
 import com.rometools.rome.io.SyndFeedInput;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics.Row;
-import com.workdone.backend.joboffer.analysis.LocationGuard;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static com.workdone.backend.common.util.ProviderErrorType.*;
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 
 @Component
 @ConditionalOnProperty(prefix = "workdone.providers.rss", name = "enabled", havingValue = "true")
@@ -45,14 +46,13 @@ public class RssJobProvider implements JobProvider {
             "application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/xml", "text/xml");
 
     private final RssProperties properties;
-    private final LocationGuard locationGuard;
+    private final Set<URI> retired = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final ProviderCallExecutor executor;
     private final CloseableHttpClient client;
 
-    public RssJobProvider(RssProperties properties, LocationGuard locationGuard, ProviderCallExecutor executor,
+    public RssJobProvider(RssProperties properties, ProviderCallExecutor executor,
             @Qualifier("jobProviderHttpClient") CloseableHttpClient client) {
         this.properties = properties;
-        this.locationGuard = locationGuard;
         this.executor = executor;
         this.client = client;
     }
@@ -67,30 +67,69 @@ public class RssJobProvider implements JobProvider {
         // Keep a provider summary even when every configured source is disabled.
         metrics.row(PROVIDER, null);
         var offers = new ArrayList<JobOfferRecord>();
+        var seen = new java.util.HashSet<URI>();
+        boolean broad = properties.sources().stream().filter(RssProperties.RssSource::enabled)
+                .map(source -> httpUri(source.url())).anyMatch(uri -> isWwr(uri) && "/remote-jobs.rss".equals(uri.getPath())
+                        && uri.getRawQuery() == null);
+        int limit = context.resultLimit(100, 100);
         for (var source : properties.sources()) {
             if (Thread.currentThread().isInterrupted()) break;
-            if (source.enabled()) offers.addAll(fetchSource(source, metrics.row(PROVIDER, source.name())));
+            if (!source.enabled()) continue;
+            var row = metrics.row(PROVIDER, source.name());
+            URI uri = httpUri(source.url());
+            if (uri != null && (!seen.add(uri.normalize()) || broad && isWwr(uri) && uri.getPath().startsWith("/categories/"))) {
+                row.increment(DEDUPLICATED_REQUESTS);
+                continue;
+            }
+            if (offers.size() == limit) {
+                row.increment(REQUESTS_OMITTED);
+                continue;
+            }
+            offers.addAll(fetchSource(source, uri, limit - offers.size(), row));
         }
         return offers;
     }
 
-    private List<JobOfferRecord> fetchSource(RssProperties.RssSource source, Row row) {
+    private static boolean isWwr(URI uri) {
+        return uri != null && ("weworkremotely.com".equalsIgnoreCase(uri.getHost())
+                || "www.weworkremotely.com".equalsIgnoreCase(uri.getHost()));
+    }
+
+    private List<JobOfferRecord> fetchSource(RssProperties.RssSource source, URI uri, int limit, Row row) {
         String identity = PROVIDER + "/" + source.name();
         long started = System.nanoTime();
         try {
-            URI uri = httpUri(source.url());
             if (uri == null || uri.getRawFragment() != null || ("http".equalsIgnoreCase(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost()))) {
                 executor.recordError(identity, row, INVALID_CONFIGURATION);
+                return List.of();
+            }
+            if (retired.contains(uri)) {
+                row.increment(COOLDOWN_SKIPS);
+                row.error(HTTP_GONE);
                 return List.of();
             }
             List<SyndEntry> entries;
             try {
                 entries = executor.execute(identity, row, false, () -> parse(fetchWithinDeadline(uri)));
+            } catch (RequestFailure e) {
+                if (e.type() == HTTP_GONE) retired.add(uri);
+                return List.of();
             } catch (Exception e) {
                 return List.of();
             }
-            return JobProvider.collectOffers(entries, entry -> toRecord(entry, source.name()),
-                    offer -> true, locationGuard::isAccepted, row);
+            row.increment(PAGES_FETCHED);
+            var ids = new java.util.HashSet<String>();
+            var urls = new java.util.HashSet<String>();
+            var unique = new ArrayList<SyndEntry>();
+            for (var entry : entries) {
+                boolean uniqueId = entry.getUri() == null || ids.add(entry.getUri());
+                boolean uniqueUrl = entry.getLink() == null || urls.add(entry.getLink());
+                if (uniqueId && uniqueUrl) unique.add(entry);
+            }
+            int duplicates = entries.size() - unique.size();
+            row.add(RECEIVED_OFFERS, duplicates);
+            row.add(OFFERS_OMITTED, duplicates);
+            return JobProvider.collectOffers(unique, entry -> toRecord(entry, source.name(), uri), limit, row);
         } catch (RuntimeException e) {
             executor.recordError(identity, row, OTHER);
             return List.of();
@@ -167,18 +206,24 @@ public class RssJobProvider implements JobProvider {
         }
     }
 
-    private JobOfferRecord toRecord(SyndEntry entry, String platform) {
+    private JobOfferRecord toRecord(SyndEntry entry, String platform, URI feed) {
         if (httpUri(entry.getLink()) == null) return null;
+        boolean remoteOk = "remoteok.com".equalsIgnoreCase(feed.getHost())
+                || "www.remoteok.com".equalsIgnoreCase(feed.getHost());
+        String source = isWwr(feed) ? "WeWorkRemotely" : remoteOk ? "RemoteOK" : platform;
+        String remote = isWwr(feed) || remoteOk ? "REMOTE" : null;
+        String uri = entry.getUri();
+        String id = uri != null && !uri.equals(entry.getLink()) && uri.length() <= 255 ? uri : null;
         return JobOfferRecord.builder()
+                .externalId(id)
                 .title(entry.getTitle())
-                .companyName(entry.getAuthor() == null || entry.getAuthor().isBlank() ? platform : entry.getAuthor())
                 .sourceUrl(entry.getLink())
-                .location("Remote")
+                .sourceMetadata(remote == null ? null : SourceMetadata.reported(null, remote, null, null, null))
                 .rawDescription(entry.getDescription() == null ? "" : entry.getDescription().getValue())
                 .techStack(List.of())
                 .publishedAt(entry.getPublishedDate() == null ? null
                         : entry.getPublishedDate().toInstant())
-                .sourcePlatform(platform)
+                .sourcePlatform(source)
                 .build();
     }
 

@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 public final class ProviderRunMetrics {
 
     public enum Counter {
+        PLANNED_REQUESTS, DEDUPLICATED_REQUESTS, REQUESTS_OMITTED, COOLDOWN_SKIPS, PAGES_FETCHED, OFFERS_OMITTED,
         REQUESTS, SUCCESSFUL_REQUESTS, FAILED_REQUESTS, RECEIVED_OFFERS, RETURNED_OFFERS,
         LOCATION_FILTERED, KEYWORD_FILTERED, INVALID_OFFERS, DUPLICATES, MUST_HAVE_FILTERED,
         PROCESSED, WRITE_FAILURES, CREATED, CHANGED, RESUMED, IDENTITY_CONFLICTS, INVALID_OBSERVATIONS
@@ -42,6 +43,8 @@ public final class ProviderRunMetrics {
         private final EnumMap<Counter, Long> counts = new EnumMap<>(Counter.class);
         private final EnumMap<ProviderErrorType, Long> errors = new EnumMap<>(ProviderErrorType.class);
         private long executionNanos;
+
+        public long count(Counter counter) { return counts.getOrDefault(counter, 0L); }
 
         public void add(Counter counter, long amount) {
             counts.merge(counter, amount, Long::sum);

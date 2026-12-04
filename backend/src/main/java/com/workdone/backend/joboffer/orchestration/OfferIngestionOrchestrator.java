@@ -11,6 +11,7 @@ import com.workdone.backend.joboffer.analysis.OfferEmbeddingService;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
+import com.workdone.backend.joboffer.ingestion.SearchPlanner;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore.Claim;
@@ -25,10 +26,8 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
@@ -97,28 +96,19 @@ public class OfferIngestionOrchestrator {
     private Map<Long, Row> collect(IngestionMetrics metrics) {
         List<SearchContext> contexts = searchParameters.getContexts();
         var observations = new HashMap<Long, Row>();
-        var requests = new HashSet<String>();
-        SearchContext fallback = contexts.isEmpty() ? SearchContext.builder().keywords(List.of("java"))
-                .location(SearchContext.REMOTE_GLOBAL).remoteOnly(true).maxResults(100).build() : contexts.getFirst();
-        for (JobProvider provider : providers) {
-            if (provider.scope() == JobProvider.Scope.GLOBAL) fetch(provider, fallback, requests, observations, metrics);
-        }
-        for (SearchContext context : contexts) {
-            for (JobProvider provider : providers) {
-                if (provider.scope() == JobProvider.Scope.CONTEXTUAL) fetch(provider, context, requests, observations, metrics);
-            }
+        for (var request : SearchPlanner.plan(providers, contexts, metrics.providers)) {
+            fetch(request.provider(), request.query(), observations, metrics);
         }
         return observations;
     }
 
-    private void fetch(JobProvider provider, SearchContext context, Set<String> requests,
+    private void fetch(JobProvider provider, SearchContext context,
                        Map<Long, Row> observations, IngestionMetrics metrics) {
         if (Thread.currentThread().isInterrupted()) return;
         String name = provider.sourceName();
         Row summary = metrics.providers.row(name, null);
         List<JobOfferRecord> offers;
         try {
-            if (!requests.add(provider.requestKey(context))) return;
             offers = java.util.Objects.requireNonNull(provider.fetchOffers(context, metrics.providers));
         } catch (RuntimeException e) {
             summary.error(ProviderErrorType.OTHER);

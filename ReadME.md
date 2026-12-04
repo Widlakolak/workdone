@@ -139,35 +139,19 @@ POST /api/admin/test/show-panel
 
 ## Źródła i diagnostyka
 
-`WORKDONE_RSS_ENABLED=true` włącza RSS. We Work Remotely jest wtedy aktywne
-domyślnie. `WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED=false` wyłącza je osobno.
-Stary adres Remote OK dla Javy zwracał HTTP 410. Ogólny adres z [poradnika
-Remote OK](https://remoteok.featurebase.app/help/articles/3140840-is-there-an-api-or-rssjson-feed-of-remote-jobs)
-jest zapisany jako opcjonalne źródło `WORKDONE_RSS_REMOTE_OK_ENABLED`.
-Pozostaje wyłączony do potwierdzenia odpowiedzi RSS z miejsca uruchomienia.
-Własne feedy można skonfigurować listą `workdone.providers.rss.sources`
-z polami `name`, `url` i `enabled`.
+Obsługiwane źródła to Jooble, Jobicy, Remotive i kanały RSS We Work
+Remotely oraz opcjonalnego Remote OK. Włącza się je osobnymi flagami
+`WORKDONE_JOOBLE_ENABLED`, `WORKDONE_JOBICY_ENABLED`, `WORKDONE_REMOTIVE_ENABLED`
+i `WORKDONE_RSS_ENABLED`. Remote OK pozostaje domyślnie wyłączony.
 
-RSS wymaga bezpośredniego adresu HTTPS i odpowiedzi XML feedu. Każde
-pobranie ma domyślny limit 8 s i 2 MiB. Rozmiar i czas ustawia się przez
-`WORKDONE_RSS_MAX_RESPONSE_BYTES` i `WORKDONE_RSS_REQUEST_TIMEOUT`.
-Przekierowania i dokumenty XML z DTD są odrzucane. RSS i Jooble wykonują
-po jednej próbie. Jobicy i Remotive mogą ponowić raz błąd transportu.
-HTTP 429 wstrzymuje kolejne próby danego źródła zgodnie z ograniczonym
-`Retry-After`.
+Przypięta konfiguracja legacy wciąż steruje cyklem. Planer grupuje
+kryteria prowadzące do tego samego zapytania. Adaptery zachowują poprawne
+oferty do trwałej obserwacji, także przy nieznanej kwalifikowalności
+geograficznej. Dopasowanie następuje po zapisaniu obserwacji.
 
-Właściciel może odczytać ostatni raport przez
-`GET /api/admin/test/ingestion-metrics`. Raport rozdziela dostawców i feedy.
-`REQUESTS` to próby HTTP wraz z ponowieniami. `RECEIVED_OFFERS` obejmuje
-rekordy z odpowiedzi przed filtrowaniem klienta, a `RETURNED_OFFERS`
-oferty przekazane do ingestii. `PROCESSED` liczy zakończone dopasowania.
-Liczniki `CREATED`, `CHANGED`,
-`RESUMED` i `IDENTITY_CONFLICTS` rozróżniają zapis obserwacji od wznowienia
-pracy i konfliktu tożsamości.
-Raport pokazuje odrzucenia przed i po przekazaniu do ingestii oraz czas
-pobrania, parsowania i filtrowania. Wstrzymane próby mają kategorię błędu
-bez zwiększania licznika żądań. `/api/admin/test/provider-metrics` nadal
-zwraca zbiorcze błędy od uruchomienia procesu. Raporty nie przeżywają restartu.
+Raport właściciela `GET /api/admin/test/ingestion-metrics` pokazuje plan,
+deduplikację, faktyczne próby HTTP, wstrzymania, strony, rekordy i wyniki
+zapisu. [Konfiguracja źródeł, limity i odbiór](infra/PROVIDERS.md)
 
 ## Konfiguracja wyszukiwania
 

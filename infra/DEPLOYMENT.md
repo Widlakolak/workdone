@@ -228,3 +228,12 @@ stacka przed jego ponownym udostępnieniem.
 
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
+
+## Odbiór dostawców i V12
+
+Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
+Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
+wersję profilu oraz stan kolejki. V12 dodaje metadane do rewizji ofert
+i trwałe okna odpytywania bez przepisywania dotychczasowych danych.
+Procedura odbioru obejmuje też ponowny skan CV w wersji 2.
+[Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)

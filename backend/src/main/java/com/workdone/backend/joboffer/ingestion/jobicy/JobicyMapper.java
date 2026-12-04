@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.ingestion.jobicy;
 
 import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.SourceMetadata;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Named;
@@ -39,8 +40,14 @@ public abstract class JobicyMapper {
     @Mapping(target = "matchingScore", ignore = true)
     @Mapping(target = "priorityScore", ignore = true)
     @Mapping(target = "publishedAt", source = "pubDate", qualifiedByName = "parseDateTime")
+    @Mapping(target = "sourceMetadata", expression = "java(sourceMetadata(dto))")
     @Mapping(target = "sourcePlatform", constant = "JOBICY")
     public abstract JobOfferRecord toDomain(JobicyJobDto dto);
+
+    protected SourceMetadata sourceMetadata(JobicyJobDto dto) {
+        return SourceMetadata.reported(dto.getJobGeo(), "REMOTE", SourceMetadata.labels(dto.getJobType()),
+                "Any".equalsIgnoreCase(dto.getJobLevel()) ? null : dto.getJobLevel(), SourceMetadata.labels(dto.getJobIndustry()));
+    }
 
     @Named("parseDateTime")
     protected Instant parseDateTime(String pubDate) {

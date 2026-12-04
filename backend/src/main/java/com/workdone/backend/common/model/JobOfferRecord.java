@@ -26,6 +26,7 @@ public record JobOfferRecord(
         Instant publishedAt,
         String sourceDate,
         String sourcePlatform,
+        SourceMetadata sourceMetadata,
         String ingestionProvider
 ) {
 }

@@ -313,6 +313,21 @@ jego trwałość po restarcie. Zakres kandydatów i obsługi dokumentów
 pozostaje w 03C2.
 
 
+## Obserwacje dostawców od V12
+
+V12 dodaje opcjonalne `source_metadata` do niezmiennych rewizji ofert
+oraz tabelę `provider_poll_window` dla Jobicy i Remotive. Migracja
+pozostawia istniejące rekordy i nie zleca przeliczenia ofert.
+Rewizje bez nowych metadanych zachowują dotychczasowy algorytm skrótu.
+Dla nowych metadanych skrót obejmuje też obiekt danych źródłowych.
+
+Zmiana samych metadanych może utworzyć rewizję bez zmiany decyzji,
+wyniku dopasowania, liczby prób i uprawnień do powiadomienia. Gdy
+oferta ma aktywne zgłoszenie przetwarzania, aktualizacja samych
+metadanych może zostać odnotowana przy następnej obserwacji. Zmiana
+głównej treści nadal przechodzi dotychczasową ścieżkę rewizji.
+[Kontrakty i ograniczenia dostawców](PROVIDERS.md)
+
 ## Profil kandydata od V11
 
 Profil kandydata opisuje fakty i ich pochodzenie. Profile wyszukiwania

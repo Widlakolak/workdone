@@ -20,7 +20,7 @@ public class LocationSignalService {
 
     public boolean isRemote(JobOfferRecord offer) {
         String fullText = (offer.location() + " " + offer.rawDescription()).toLowerCase(Locale.ROOT);
-        return locationGuard.isRemote(fullText);
+        return LocationGuard.reportedRemote(offer) || locationGuard.isRemote(fullText);
     }
 
     public boolean isHybrid(JobOfferRecord offer) {
@@ -34,7 +34,8 @@ public class LocationSignalService {
     }
 
     public boolean isRemoteFromLocation(JobOfferRecord offer) {
-        return offer.location().toLowerCase(Locale.ROOT).contains("remote");
+        return LocationGuard.reportedRemote(offer)
+                || offer.location() != null && offer.location().toLowerCase(Locale.ROOT).contains("remote");
     }
 
     public boolean isAllowedLocation(JobOfferRecord offer) {

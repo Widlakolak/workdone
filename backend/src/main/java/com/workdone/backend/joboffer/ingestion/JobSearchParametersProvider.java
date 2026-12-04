@@ -22,26 +22,14 @@ public class JobSearchParametersProvider {
     private final MustHaveGroupConfig mustHaveGroupConfig;
 
     public List<SearchContext> getContexts() {
-        // Składam listę słów kluczowych do wyszukiwarek ofert
-        Set<String> keywords = new LinkedHashSet<>();
-        
-        // Moje priorytety z Discorda idą na pierwszy ogień
-        keywords.addAll(dynamicConfig.getMustHaveKeywords());
-        
-
-        // Na koniec dorzucam główne technologie (np. Java, Spring), żeby zawęzić wyniki
+        Set<String> keywords = new LinkedHashSet<>(dynamicConfig.getMustHaveKeywords());
         mustHaveGroupConfig.groups().stream()
                 .filter(MustHaveGroup::required)
-                .flatMap(g -> g.keywords().stream().limit(2)) // 2 pierwsze z grupy wystarczą, żeby nie przesadzić
+                .flatMap(group -> group.keywords().stream().limit(2))
                 .forEach(keywords::add);
-
-        // Wywalam śmieci i duplikaty
-        List<String> finalKeywords = keywords.stream()
-                .filter(k -> k != null && k.length() > 1)
-                .map(String::toLowerCase)
-                .distinct()
-                .limit(10) // 10 słów to max, inaczej API wyszukiwarek zgłupieje albo mnie zablokuje
-                .toList();
+        List<String> finalKeywords = keywords.stream().filter(java.util.Objects::nonNull)
+                .map(keyword -> keyword.strip().toLowerCase(java.util.Locale.ROOT))
+                .filter(keyword -> keyword.length() > 1).distinct().limit(10).toList();
 
         if (finalKeywords.isEmpty()) {
             // Jakimś cudem nic nie mam? Szukam Javy, bo to moja baza

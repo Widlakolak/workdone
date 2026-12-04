@@ -57,6 +57,7 @@ class OfferIngestionOrchestratorFallbackTest {
         JobProvider failed = mock(JobProvider.class);
         when(failed.sourceName()).thenReturn("failed");
         when(failed.scope()).thenReturn(JobProvider.Scope.GLOBAL);
+        when(failed.supports(any())).thenReturn(true);
         when(failed.requestKey(any())).thenReturn("failed");
         when(failed.fetchOffers(any(), any())).thenThrow(new IllegalStateException("synthetic"));
         var filtered = offer("filtered");
@@ -124,6 +125,7 @@ class OfferIngestionOrchestratorFallbackTest {
     private OfferIngestionOrchestrator orchestrator(List<JobProvider> providers) {
         when(provider.scope()).thenReturn(JobProvider.Scope.CONTEXTUAL);
         when(provider.sourceName()).thenReturn("fixture");
+        when(provider.supports(any())).thenReturn(true);
         when(provider.requestKey(any())).thenReturn("fixture");
         var search = mock(JobSearchParametersProvider.class);
         var context = SearchContext.builder().build();

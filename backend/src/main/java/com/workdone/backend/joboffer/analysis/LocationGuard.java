@@ -31,7 +31,7 @@ public class LocationGuard {
         String fullText = normalizedLocation + " " + normalizedDescription;
 
         // 1. Sprawdzamy, czy oferta jest zdalna/hybrydowa na podstawie tekstu
-        boolean isOfferRemote = isRemote(fullText);
+        boolean isOfferRemote = reportedRemote(offer) || isRemote(fullText);
         boolean isOfferHybrid = isHybrid(fullText);
         boolean isOfferOnsite = !isOfferRemote && !isOfferHybrid; // Uznajemy, że jeśli nie zdalna/hybrydowa, to stacjonarna
 
@@ -83,6 +83,10 @@ public class LocationGuard {
     }
 
     // Metody pomocnicze do sprawdzania trybu pracy - Publiczne dla LocationSignalService
+    static boolean reportedRemote(JobOfferRecord offer) {
+        return offer.sourceMetadata() != null && "REMOTE".equals(offer.sourceMetadata().workMode());
+    }
+
     public boolean isRemote(String text) {
         return text.contains("remote") || text.contains("anywhere") || text.contains("100% remote") || text.contains("zdalna");
     }

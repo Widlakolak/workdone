@@ -273,8 +273,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 11
-expect_migrations 11 workdone_clean
+verify_flyway 12
+expect_migrations 12 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -329,20 +329,20 @@ expect_sql t "$regression_database" -c "SELECT bool_and(settings::text NOT LIKE 
 snapshot_regression > "$scratch/after-config.json"
 cmp -s "$scratch/before-config.json" "$scratch/after-config.json" || fail 'Configuration writes changed offers, queue or historical data'
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='11'" > "$scratch/v11-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='12'" > "$scratch/v12-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V11 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V12 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 11
-expect_migrations 11 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='11'" > "$scratch/v11-restart.json"
-cmp -s "$scratch/v11-history.json" "$scratch/v11-restart.json" || fail 'V11 was reapplied on restart'
+verify_flyway 12
+expect_migrations 12 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='12'" > "$scratch/v12-restart.json"
+cmp -s "$scratch/v12-history.json" "$scratch/v12-restart.json" || fail 'V12 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V11 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V12 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 fixture_jar=${WORKDONE_POSTGRES_FIXTURES_JAR:-$infra/../backend/build/libs/workdone-postgres-fixtures.jar}
@@ -502,6 +502,7 @@ from pathlib import Path
 before, after = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
 assert before == after, "Approved candidate profile changed after restart"
 PYTEST
+expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() FROM provider_poll_window WHERE provider='JOBICY'"
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
 
 verify_fixture_logging() {

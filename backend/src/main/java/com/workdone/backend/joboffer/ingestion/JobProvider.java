@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
-import java.util.function.Predicate;
+
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 
@@ -33,6 +33,7 @@ public interface JobProvider {
     }
 
     default String requestKey(SearchContext context) {
+        if (scope() == Scope.GLOBAL) return sourceName();
         String location = (context.location() == null || context.isGlobalRemote())
                 ? SearchContext.REMOTE_GLOBAL
                 : context.location().trim().toLowerCase(Locale.ROOT);
@@ -40,23 +41,42 @@ public interface JobProvider {
         return sourceName() + "|" + context.remoteOnly() + "|" + location + "|" + keywords;
     }
 
-    static <T> List<JobOfferRecord> collectOffers(List<T> items, Function<T, JobOfferRecord> mapper,
-            Predicate<JobOfferRecord> keywords, Predicate<JobOfferRecord> location, Row row) {
+    default boolean supports(SearchContext context) { return true; }
+
+    static <T> List<JobOfferRecord> collectOffers(List<T> items, Function<T, JobOfferRecord> mapper, int limit, Row row) {
         row.add(RECEIVED_OFFERS, items.size());
         var offers = new ArrayList<JobOfferRecord>();
-        for (T item : items) {
+        for (int index = 0; index < items.size(); index++) {
+            T item = items.get(index);
+            if (Thread.currentThread().isInterrupted()) break;
+            if (offers.size() == limit) {
+                row.add(OFFERS_OMITTED, items.size() - index);
+                break;
+            }
             JobOfferRecord offer;
             try {
                 offer = item == null ? null : mapper.apply(item);
             } catch (IllegalArgumentException e) {
                 offer = null;
             }
-            if (offer == null || offer.sourceUrl() == null || offer.sourceUrl().isBlank()) row.increment(INVALID_OFFERS);
-            else if (!keywords.test(offer)) row.increment(KEYWORD_FILTERED);
-            else if (!location.test(offer)) row.increment(LOCATION_FILTERED);
-            else offers.add(offer);
+            if (offer == null || offer.title() == null || offer.title().isBlank() || !validUrl(offer.sourceUrl())) {
+                row.increment(INVALID_OFFERS);
+            } else {
+                offers.add(offer);
+            }
         }
         row.add(RETURNED_OFFERS, offers.size());
         return offers;
+    }
+
+    static boolean validUrl(String value) {
+        if (value == null || value.length() > 2000) return false;
+        try {
+            var uri = java.net.URI.create(value);
+            return uri.getHost() != null && uri.getRawUserInfo() == null && uri.getPort() <= 65535
+                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }
