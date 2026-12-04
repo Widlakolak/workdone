@@ -49,6 +49,11 @@ public class ProviderCallExecutor {
     void setPollStore(ProviderPollStore pollStore) { this.pollStore = pollStore; }
 
     public <T> T executePolled(String source, Row row, Duration interval, Callable<T> action) throws Exception {
+        reservePoll(source, row, interval);
+        return execute(source, row, false, action);
+    }
+
+    public void reservePoll(String source, Row row, Duration interval) throws InterruptedException {
         checkBlocked(source, row);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         boolean reserved;
@@ -73,7 +78,6 @@ public class ProviderCallExecutor {
         if (!reserved) {
             cooldown(source, row, RATE_LIMIT_COOLDOWN);
         }
-        return execute(source, row, false, action);
     }
 
     private void checkBlocked(String source, Row row) {

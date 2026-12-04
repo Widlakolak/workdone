@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      postgres:
+        description: Bazy do pełnej regresji
+        type: choice
+        default: '15.4'
+        options: ['15.4', '17', both]
   schedule:
     - cron: '23 4 * * 1'
 
@@ -17,6 +23,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       mode: ${{ steps.regression.outputs.mode }}
+      postgres: ${{ steps.regression.outputs.postgres }}
       image-id: ${{ steps.image.outputs.id }}
       probe-checksum: ${{ steps.image.outputs.probe-checksum }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -34,6 +41,8 @@ jobs:
           else
             echo 'mode=full' >> "$GITHUB_OUTPUT"
           fi
+          postgres=$(python3 infra/ci-regression-mode.py --postgres "$GITHUB_EVENT_NAME" "$GITHUB_EVENT_PATH")
+          printf 'postgres=%s\n' "$postgres" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           java-version: '21'
@@ -82,13 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - postgres: '15.4'
-            image: ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
-            vector: '0.5.1'
-          - postgres: '17'
-            image: pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
-            vector: '0.8.2'
+        postgres: ${{ fromJSON(needs.build.outputs.postgres) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,8 +113,8 @@ jobs:
       - name: Run PostgreSQL regression
         env:
           REGRESSION_MODE: ${{ needs.build.outputs.mode }}
-          POSTGRES_IMAGE: ${{ matrix.image }}
-          PGVECTOR_VERSION: ${{ matrix.vector }}
+          POSTGRES_IMAGE: ${{ matrix.postgres == '17' && 'pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966' || 'ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7' }}
+          PGVECTOR_VERSION: ${{ matrix.postgres == '17' && '0.8.2' || '0.5.1' }}
           WORKDONE_POSTGRES_FIXTURES_JAR: ${{ runner.temp }}/workdone-build/workdone-postgres-fixtures.jar
         run: sh infra/smoke-test.sh --mode "$REGRESSION_MODE" workdone-ci:smoke "$POSTGRES_IMAGE" "$PGVECTOR_VERSION"
 
@@ -121,7 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require the build and both PostgreSQL checks
+      - name: Require the build and all selected PostgreSQL checks
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           POSTGRES_RESULT: ${{ needs.postgres.result }}

@@ -10,7 +10,8 @@ unset DB_NAME DB_USERNAME DB_PASSWORD WORKDONE_OWNER_TOKEN WORKDONE_PROFILE_HOST
     DISCORD_INSTANT_ENABLED DISCORD_INSTANT_URL DISCORD_DIGEST_ENABLED DISCORD_DIGEST_URL \
     JOOBLE_API_KEY WORKDONE_JOOBLE_ENABLED WORKDONE_RSS_ENABLED WORKDONE_REMOTIVE_ENABLED WORKDONE_JOBICY_ENABLED \
     WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED WORKDONE_RSS_REMOTE_OK_ENABLED WORKDONE_RSS_REQUEST_TIMEOUT \
-    WORKDONE_RSS_MAX_RESPONSE_BYTES
+    WORKDONE_RSS_MAX_RESPONSE_BYTES WORKDONE_SOLID_JOBS_ENABLED WORKDONE_SOLID_JOBS_CAMPAIGN \
+    WORKDONE_SOLID_JOBS_DIVISIONS WORKDONE_SOLID_JOBS_SEARCH_TERMS WORKDONE_SOLID_JOBS_EXPERIENCES
 export COMPOSE_REMOVE_ORPHANS=false
 
 fail() {
@@ -30,8 +31,8 @@ image=${1:?Usage: smoke-test.sh [--mode standard|full] LOCAL_BACKEND_IMAGE [POST
 infra=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 project=workdone-smoke-$$
-database_image=${2:-pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966}
-vector_version=${3:-0.8.2}
+database_image=${2:-ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7}
+vector_version=${3:-0.5.1}
 owner_token=synthetic-owner-for-stage-02c-smoke
 password=synthetic-db-password-for-02c
 profile_text=synthetic-private-profile-02c
@@ -160,7 +161,7 @@ for variant in (base, proxy, isolated):
     assert not any(key.startswith("WORKDONE_OFFER_AI_") and key.endswith("_API_KEY") for key in env)
     assert all(env[name] == "false" for name in (
         "DISCORD_INSTANT_ENABLED", "DISCORD_DIGEST_ENABLED", "WORKDONE_JOOBLE_ENABLED",
-        "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED"))
+        "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED", "WORKDONE_SOLID_JOBS_ENABLED"))
     assert env["WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED"] == "true"
     assert env["WORKDONE_RSS_REMOTE_OK_ENABLED"] == "false"
     assert env["WORKDONE_RSS_REQUEST_TIMEOUT"] == "8s" and env["WORKDONE_RSS_MAX_RESPONSE_BYTES"] == "2097152"
@@ -273,8 +274,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 13
-expect_migrations 13 workdone_clean
+verify_flyway 14
+expect_migrations 14 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -353,20 +354,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='13'" > "$scratch/v13-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='14'" > "$scratch/v14-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V13 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V14 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 13
-expect_migrations 13 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='13'" > "$scratch/v13-restart.json"
-cmp -s "$scratch/v13-history.json" "$scratch/v13-restart.json" || fail 'V13 was reapplied on restart'
+verify_flyway 14
+expect_migrations 14 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='14'" > "$scratch/v14-restart.json"
+cmp -s "$scratch/v14-history.json" "$scratch/v14-restart.json" || fail 'V14 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V13 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V14 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"
@@ -485,6 +486,40 @@ PYTEST
 manual_snapshot > "$scratch/manual-after-preview.json"
 cmp -s "$scratch/manual-before-preview.json" "$scratch/manual-after-preview.json" || fail 'Manual preview mutated persisted state'
 printf 'Authenticated manual offers, draft restart and completion, limits and read-only eligibility verified.\n'
+
+solid_ref=$(sql "$regression_database" -c "
+    SELECT offer_id || '/revisions/' || current_revision_id FROM offer_lifecycle
+    WHERE offer_id IN (SELECT offer_id FROM offer_provider_identity WHERE provider_namespace='solid_jobs'
+      AND external_id='synthetic-stage-04d')")
+solid_id=${solid_ref%%/*}
+[ -n "$solid_id" ] || fail 'SOLID.Jobs fixture has no stored revision'
+solid_snapshot() {
+    sql "$regression_database" -c "
+        SELECT jsonb_build_array(to_jsonb(l), to_jsonb(r), (SELECT to_jsonb(a) FROM active_configuration a),
+            (SELECT to_jsonb(p) FROM active_candidate_profile p), (SELECT count(*) FROM offer_assessment))
+        FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id WHERE l.offer_id='$solid_id'"
+}
+solid_snapshot > "$scratch/solid-before-preview.json"
+request 200 --header="$owner" "$health/api/admin/eligibility/$solid_ref?configurationRevision=$config_revision"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'SOLID.Jobs eligibility preview can be cached'
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+profiles = json.loads(Path(sys.argv[1]).read_text())["profiles"]
+assert profiles
+for profile in profiles:
+    evidence = profile["eligibility"]
+    assert evidence["work"]["modes"] == ["REMOTE"] and evidence["requirements"]["seniority"] == "MID"
+    alternatives = evidence["salary"]["alternatives"]
+    assert [(a["contract"], a["period"]) for a in alternatives] == [
+        ("EMPLOYMENT", "MONTHLY"), ("BUSINESS_TO_BUSINESS", "HOURLY")]
+    assert all(a.get("basis") is None and a.get("vat") is None for a in alternatives)
+PYTEST
+solid_snapshot > "$scratch/solid-after-preview.json"
+cmp -s "$scratch/solid-before-preview.json" "$scratch/solid-after-preview.json" || fail 'SOLID.Jobs preview mutated stored state'
+printf 'SOLID.Jobs PostgreSQL and read-only eligibility verified.\n'
 
 profile_url=$health/api/profile
 request 401 "$profile_url/documents"

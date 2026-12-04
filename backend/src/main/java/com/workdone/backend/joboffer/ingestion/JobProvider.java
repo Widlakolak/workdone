@@ -24,6 +24,13 @@ public interface JobProvider {
         return fetchOffers(context, new ProviderRunMetrics());
     }
 
+    /** Dostawca wyznacza zapytania na podstawie wspólnej grupy kryteriów. */
+    default boolean plansOwnQueries() { return false; }
+
+    default List<JobOfferRecord> fetchPlanned(SearchPlanner.Request request, ProviderRunMetrics metrics) {
+        return fetchOffers(request.query(), metrics);
+    }
+
     default String sourceOf(JobOfferRecord offer) {
         return null;
     }

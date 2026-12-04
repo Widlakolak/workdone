@@ -97,19 +97,20 @@ public class OfferIngestionOrchestrator {
         List<SearchContext> contexts = searchParameters.getContexts();
         var observations = new HashMap<Long, Row>();
         for (var request : SearchPlanner.plan(providers, contexts, metrics.providers)) {
-            fetch(request.provider(), request.query(), observations, metrics);
+            fetch(request, observations, metrics);
         }
         return observations;
     }
 
-    private void fetch(JobProvider provider, SearchContext context,
+    private void fetch(SearchPlanner.Request request,
                        Map<Long, Row> observations, IngestionMetrics metrics) {
         if (Thread.currentThread().isInterrupted()) return;
+        var provider = request.provider();
         String name = provider.sourceName();
         Row summary = metrics.providers.row(name, null);
         List<JobOfferRecord> offers;
         try {
-            offers = java.util.Objects.requireNonNull(provider.fetchOffers(context, metrics.providers));
+            offers = java.util.Objects.requireNonNull(provider.fetchPlanned(request, metrics.providers));
         } catch (RuntimeException e) {
             summary.error(ProviderErrorType.OTHER);
             providerErrors.increment(name, ProviderErrorType.OTHER);

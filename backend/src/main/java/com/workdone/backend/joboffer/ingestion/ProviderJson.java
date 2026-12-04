@@ -40,10 +40,16 @@ public final class ProviderJson {
         throw new IllegalArgumentException("Invalid provider endpoint");
     }
 
-    public record Page<T>(List<T> items, Integer total) {}
+    public record Page<T>(List<T> items, Integer total, Integer pageIndex, Integer totalPages) {}
 
     public static <T> Page<T> jobs(RestClient.RequestHeadersSpec<?> request, Class<T> type, String totalField)
             throws Exception {
+        return jobs(request, type, totalField, MAX_BYTES);
+    }
+
+    public static <T> Page<T> jobs(RestClient.RequestHeadersSpec<?> request, Class<T> type, String totalField,
+                                  int maxBytes) throws Exception {
+        if (maxBytes < 1 || maxBytes > MAX_BYTES) throw new IllegalArgumentException("Invalid provider response limit");
         var task = new FutureTask<>(() -> request.accept(MediaType.APPLICATION_JSON)
                 .exchange((outbound, response) -> {
                     int status = response.getStatusCode().value();
@@ -53,9 +59,9 @@ public final class ProviderJson {
                             || "application".equals(media.getType()) && media.getSubtype().endsWith("+json"))) {
                         throw new RequestFailure(UNEXPECTED_CONTENT_TYPE);
                     }
-                    if (response.getHeaders().getContentLength() > MAX_BYTES) throw new RequestFailure(RESPONSE_TOO_LARGE);
-                    byte[] body = response.getBody().readNBytes(MAX_BYTES + 1);
-                    if (body.length > MAX_BYTES) throw new RequestFailure(RESPONSE_TOO_LARGE);
+                    if (response.getHeaders().getContentLength() > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
+                    byte[] body = response.getBody().readNBytes(maxBytes + 1);
+                    if (body.length > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
                     return decode(body, type, totalField);
                 }));
         Thread.ofVirtual().start(task);
@@ -76,7 +82,6 @@ public final class ProviderJson {
                     .readTree(body);
             if (root == null || !root.path("jobs").isArray() || root.path("success").isBoolean() && !root.get("success").booleanValue())
                 throw new RequestFailure(INVALID_RESPONSE);
-            var total = root.path(totalField);
             var items = new ArrayList<T>();
             for (JsonNode job : root.path("jobs")) {
                 try {
@@ -87,10 +92,14 @@ public final class ProviderJson {
                     items.add(null);
                 }
             }
-            return new Page<>(items, total.isIntegralNumber() && total.canConvertToInt() && total.intValue() >= 0
-                    ? total.intValue() : null);
+            return new Page<>(items, nonnegative(root.path(totalField)),
+                    nonnegative(root.path("pageIndex")), nonnegative(root.path("totalPages")));
         } catch (IOException e) {
             throw new RequestFailure(INVALID_RESPONSE);
         }
+    }
+
+    private static Integer nonnegative(JsonNode value) {
+        return value.isIntegralNumber() && value.canConvertToInt() && value.intValue() >= 0 ? value.intValue() : null;
     }
 }

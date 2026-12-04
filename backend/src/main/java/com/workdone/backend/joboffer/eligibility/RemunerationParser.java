@@ -1,6 +1,7 @@
 package com.workdone.backend.joboffer.eligibility;
 
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.configuration.Preferences.Basis;
 import com.workdone.backend.configuration.Preferences.Contract;
 import com.workdone.backend.configuration.Preferences.Period;
@@ -65,6 +66,11 @@ public final class RemunerationParser {
     static Parsed parse(JobOfferRecord offer, String description) {
         var reportedContracts = contracts(offer);
         var work = workload(offer, description);
+        var metadata = offer.sourceMetadata();
+        if (metadata != null && metadata.listing() != null && metadata.listing().remuneration() != null) {
+            var listed = listingRemuneration(metadata.listing().remuneration(), work);
+            if (listed != null) return listed;
+        }
         var raw = offer.rawSalary();
         if (raw != null && offer.provenance() == JobOfferRecord.Provenance.MANUAL) {
             var contract = field(raw, "salaryContract", Contract.class);
@@ -104,6 +110,30 @@ public final class RemunerationParser {
                         && java.util.Objects.equals(a.currency, b.currency)
                         && (!java.util.Objects.equals(a.minimum, b.minimum) || !java.util.Objects.equals(a.maximum, b.maximum))));
         return finish(ranges, invalid || conflict);
+    }
+
+    private static Parsed listingRemuneration(List<SourceMetadata.Pay> pay, Workload workload) {
+        var ranges = new ArrayList<Range>();
+        boolean invalid = false;
+        for (var entry : pay) {
+            var min = entry.minimum();
+            var max = entry.maximum();
+            if (min == null && max == null) continue;
+            if (inverted(min, max)) {
+                invalid = true;
+                continue;
+            }
+            // Wartość Fixed określa stałą kwotę bez wskazania jednostki rozliczenia.
+            var period = "fixed".equalsIgnoreCase(entry.period()) ? null : structuredPeriod(entry.period());
+            ranges.add(new Range(min, max, currency(entry.currency()), period, null,
+                    listingContract(entry.contract()), null, workload, Source.PROVIDER_FIELDS, null));
+        }
+        return ranges.isEmpty() && !invalid ? null : finish(ranges, invalid);
+    }
+
+    private static Contract listingContract(String value) {
+        if ("UZ".equalsIgnoreCase(value) || "UoD".equalsIgnoreCase(value)) return Contract.CIVIL_CONTRACT;
+        return single(parseContracts(value));
     }
 
     private static <E extends Enum<E>> E field(Map<String, String> fields, String name, Class<E> type) {
@@ -251,6 +281,11 @@ public final class RemunerationParser {
         if (meta != null && meta.employmentTypes() != null) {
             if (offer.provenance() == JobOfferRecord.Provenance.MANUAL) {
                 meta.employmentTypes().forEach(type -> result.add(Contract.valueOf(type)));
+            } else if (meta.listing() != null) {
+                for (String type : meta.employmentTypes()) {
+                    var contract = listingContract(type);
+                    if (contract != null) result.add(contract);
+                }
             } else {
                 meta.employmentTypes().forEach(type -> result.addAll(parseContracts(type)));
             }
@@ -269,7 +304,9 @@ public final class RemunerationParser {
     private static Workload workload(JobOfferRecord offer, String description) {
         String declared = offer.sourceMetadata() == null || offer.sourceMetadata().employmentTypes() == null ? ""
                 : String.join(" ", offer.sourceMetadata().employmentTypes());
-        String text = OfferText.fold(OfferText.bounded(declared, 320) + "\n" + description);
+        var meta = offer.sourceMetadata();
+        String listed = meta == null || meta.listing() == null ? "" : OfferText.bounded(meta.listing().workload(), 40);
+        String text = OfferText.fold(OfferText.bounded(declared, 320) + "\n" + listed + "\n" + description);
         var fraction = FRACTION.matcher(text);
         BigDecimal scale = null;
         if (fraction.find()) {
