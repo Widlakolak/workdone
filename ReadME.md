@@ -41,7 +41,11 @@ użyj osobnej bazy i syntetycznych dokumentów w katalogu wskazanym przez
   `202` ze stanem zadania. Dokumenty pozostają w katalogu tylko do odczytu.
   Właściciel przegląda szkic i zatwierdza konkretną rewizję przez REST.
   Dopasowanie używa lokalnego wektora wyłącznie z zatwierdzonych faktów.
-  [Dokumenty, przegląd i aktywacja](infra/PERSISTENCE.md#profil-kandydata-od-v11)
+  Parser v2 rozpoznaje polskie i angielskie CV, w tym tabele DOCX,
+  wielowierszowe wpisy zatrudnienia i tekstowe PDF. Istniejące pliki mogą
+  otrzymać nową rewizję bez zmiany nazwy lub zawartości. Podsumowanie skanu
+  pokazuje powody ograniczeń i liczbę propozycji do przeglądu.
+  [Dokumenty, limity, przegląd i aktywacja](infra/PERSISTENCE.md#profil-kandydata-od-v11)
 
 REST nie używa sesji, ciasteczek ani HTTP Basic. Nagłówek właściciela klient
 wysyła jawnie. Callback Discorda ma własną weryfikację, a publiczny health

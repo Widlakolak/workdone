@@ -42,7 +42,15 @@ public final class CandidateReview {
         return merge(entries, List.of());
     }
 
+    public record ScanMerge(List<Entry> entries, int omittedEntries, int omittedEvidence) {}
+
     public static List<Entry> merge(List<Entry> reviewed, List<Entry> discovered) {
+        var result = mergeScan(reviewed, discovered);
+        if (result.omittedEntries() != 0 || result.omittedEvidence() != 0) throw invalid();
+        return result.entries();
+    }
+
+    public static ScanMerge mergeScan(List<Entry> reviewed, List<Entry> discovered) {
         if (reviewed == null || reviewed.size() > MAX_ENTRIES || reviewed.stream().anyMatch(Objects::isNull)) throw invalid();
         var byIdentity = new LinkedHashMap<List<?>, Entry>();
         for (Entry entry : reviewed) {
@@ -51,13 +59,28 @@ public final class CandidateReview {
                 return combine(a, b);
             });
         }
-        for (Entry entry : discovered) byIdentity.merge(identity(entry.fact()), entry, (previous, incoming) -> {
+        var omitted = new java.util.HashSet<List<?>>();
+        var omittedEvidence = new java.util.HashSet<java.util.Map.Entry<List<?>, Evidence>>();
+        // Keep reviewed entries in place. Structured facts get available slots before skill mentions.
+        var ordered = discovered.stream().sorted(java.util.Comparator.comparing(entry -> entry.fact() instanceof Skill)).toList();
+        for (Entry incoming : ordered) {
+            var key = identity(incoming.fact());
+            var previous = byIdentity.get(key);
+            if (previous == null) {
+                if (byIdentity.size() == MAX_ENTRIES) omitted.add(key);
+                else byIdentity.put(key, incoming);
+                continue;
+            }
+            var added = incoming.evidence().stream().filter(e -> !previous.evidence().contains(e)).toList();
+            if (previous.evidence().size() + added.size() > MAX_EVIDENCE) {
+                added.forEach(e -> omittedEvidence.add(java.util.Map.entry(key, e)));
+                continue;
+            }
             var combined = combine(previous, incoming);
-            return previous.decision() == Decision.ACCEPTED && !combined.equals(previous)
-                    ? new Entry(combined.fact(), combined.evidence(), Decision.PROPOSED) : combined;
-        });
-        if (byIdentity.size() > MAX_ENTRIES) throw invalid();
-        return List.copyOf(byIdentity.values());
+            byIdentity.put(key, previous.decision() == Decision.ACCEPTED && !combined.equals(previous)
+                    ? new Entry(combined.fact(), combined.evidence(), Decision.PROPOSED) : combined);
+        }
+        return new ScanMerge(List.copyOf(byIdentity.values()), omitted.size(), omittedEvidence.size());
     }
 
     private static Entry combine(Entry previous, Entry addition) {

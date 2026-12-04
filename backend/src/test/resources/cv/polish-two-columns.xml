@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+            xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p><w:r><w:t>Syntetyczny życiorys</w:t></w:r></w:p>
+    <w:tbl><w:tr>
+      <w:tc>
+        <w:p><w:r><w:t>UMIEJĘTNOŚCI TECHNICZNE:</w:t></w:r></w:p>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+          <w:r><w:t>Java 21, Spring</w:t></w:r><w:r><w:t xml:space="preserve"> Boot</w:t><w:tab/><w:t>PostgreSQL</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Docker Compose</w:t><w:br/><w:t>JUnit 5, Mockito</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Języki obce</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Angielski – B2</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Niemiecki</w:t></w:r></w:p>
+      </w:tc>
+      <w:tc>
+        <w:p><w:r><w:t>Doświadczenie zawodowe</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Programista Java</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Studio Koral sp. z o.o.</w:t></w:r></w:p>
+        <w:p><w:r><w:t>03.2020 – obecnie</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Umowa o pracę</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Wdrożenie integracji REST i Kafka.</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Wykształcenie i szkolenia</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Uniwersytet Fikcyjny</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Kierunek: Informatyka (nieukończone)</w:t></w:r></w:p>
+        <w:p><w:r><w:t>2018–2020</w:t></w:r></w:p>
+      </w:tc>
+    </w:tr></w:tbl>
+    <w:p><w:r><mc:AlternateContent>
+      <mc:Choice Requires="wps"><w:drawing><wps:wsp><wps:txbx><w:txbxContent>
+        <w:p><w:r><w:t>Projekty własne</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Projekt: Katalog fikcyjny</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Opracowanie katalogu w React, TypeScript i Redis.</w:t></w:r></w:p>
+      </w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice>
+      <mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>Unique fallback text</w:t></w:r></w:p></w:txbxContent></w:pict></mc:Fallback>
+    </mc:AlternateContent></w:r></w:p>
+    <w:p><w:r><w:t>Dane kontaktowe</w:t></w:r></w:p>
+    <w:p><w:r><w:t>fixture.java@example.test · Telefon +48 000 111 222</w:t></w:r></w:p>
+    <w:sectPr><w:cols w:num="2"/></w:sectPr>
+  </w:body>
+</w:document>

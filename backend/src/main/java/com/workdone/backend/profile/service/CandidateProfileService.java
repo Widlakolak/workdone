@@ -95,9 +95,12 @@ public class CandidateProfileService {
     public Status status() {
         var active = store.active().orElse(null);
         var draft = store.draft().orElse(null);
-        var pending = draft != null && (active == null || !draft.conflicts().isEmpty()
+        var currentScan = scan;
+        var result = currentScan.result();
+        boolean overflow = result != null && (result.omittedDraftEntries() > 0 || result.omittedEvidence() > 0);
+        var pending = draft != null && (active == null || overflow || !draft.conflicts().isEmpty()
                 || draft.entries().stream().anyMatch(entry -> entry.decision() == CandidateReview.Decision.PROPOSED));
-        return new Status(active, draft == null ? null : draft.revision(), pending, scan);
+        return new Status(active, draft == null ? null : draft.revision(), pending, currentScan);
     }
 
     public String privateStatus() {

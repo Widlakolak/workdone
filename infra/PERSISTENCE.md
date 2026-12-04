@@ -336,43 +336,99 @@ rozpoczynające się od `~` lub `@` są pomijane.
 | --- | --- |
 | Skan | Jeden na instancję, maksymalnie 128 wpisów, 16 dokumentów i dwa poziomy podkatalogów |
 | Odczyt | 4 MiB na dokument, 20 MiB na skan |
-| Wynik ekstrakcji | 32 000 jednostek UTF-16 na dokument, 128 000 na skan |
-| Proces ekstrakcji | Jeden naraz, max 64 MiB sterty, 16 MiB pamięci bezpośredniej i 7 s na dokument |
-| Budżet skanu parsera | Kolejny proces nie startuje po 60 s |
-| DOCX i PDF | 128 części i 12 MiB po dekompresji DOCX, 30 stron PDF, tekst z treści dokumentu |
-| Szkic i API | 64 wpisy, do 12 źródeł na wpis i 192 KiB treści żądania |
+| Wynik ekstrakcji | 32 000 jednostek UTF-16 na dokument, 128 000 na skan. Wiersze powyżej 1000 jednostek są pomijane z oznaczeniem częściowej ekstrakcji |
+| Proces ekstrakcji | Jeden naraz, 64 MiB sterty, 16 MiB pamięci bezpośredniej i jeden aktywny procesor JVM |
+| Czas procesu | 7 s dla DOCX, TXT i Markdown. PDF domyślnie 20 s, zakres 15–25 s przez `WORKDONE_PROFILE_PDF_TIMEOUT_SECONDS` |
+| Budżet skanu parsera | 60 s łącznie, w tym uruchomienia JVM. Ostatni proces dostaje najwyżej pozostały czas. Zakończenie procesu i zapis skanu mogą wydłużyć odpowiedź |
+| DOCX i PDF | 128 części i 12 MiB po dekompresji DOCX, 30 stron PDF |
+| Propozycje i szkic | Do 96 propozycji na dokument, 64 wpisy szkicu, 12 dowodów na wpis i 192 KiB treści żądania |
 
-Ekstrakcja korzysta ze znanych nagłówków po polsku i angielsku oraz
-ograniczonego słownika technologii. Wpisy rozdzielone znakiem `|`
-umożliwiają proponowanie faktów z danymi stanowiska, edukacji, projektu
-i kursu. Przykład syntetyczny:
+Parser DOCX czyta akapity, tabulatory, podziały wiersza, listy i tabele
+w kolejności zapisanej w głównej części dokumentu. Sąsiadujące fragmenty
+tego samego wiersza zachowują odstępy zapisane w XML. Tabele użyte jako
+kolumny są czytane komórkami. Obsługiwane są pola tekstowe z `w:txbxContent`.
+Jeśli alternatywny wariant w Wordzie zawiera odczytany tekst, zastępczy
+wariant nie jest dopisywany drugi raz. Kolejność z pliku może się różnić
+od układu wizualnego pływających elementów. Parser nie odczytuje osobnych
+nagłówków, stopek, obrazów ani załączników. DTD i odwołania zewnętrzne
+są blokowane. PDF jest czytany z warstwy tekstowej w kolejności pozycji.
+Skomplikowane układy PDF mogą wymagać przeglądu. OCR i zewnętrzne AI
+nie są używane.
+
+Parser i słownik w wersji 2 rozpoznają polskie i angielskie sekcje
+zatrudnienia, umiejętności, projektów, edukacji, szkoleń i języków.
+Przykład wielowierszowego wpisu:
 
 ```text
-Doświadczenie
-Studio Przykład | Programista | 2021-01 - 2022-05 | umowa o pracę
-Umiejętności
-Java, Postgres
-Edukacja
-Instytut Przykład | Informatyka | 2020 - 2021 | nieukończone
+Doświadczenie zawodowe
+Programista Java
+Firma: Studio Przykład
+03.2020 – obecnie
+Umowa o pracę
+
+Umiejętności techniczne
+Java 21, Spring Boot, PostgreSQL, Docker Compose
+
+Edukacja i szkolenia
+Uniwersytet Przykład
+Kierunek: Informatyka (nieukończone)
+
 Języki
-English
+Angielski: B2
+Niemiecki
 ```
 
-Niepasujące fragmenty wymagają ręcznego przeglądu. Sama wzmianka
-o technologii trafia do kontekstu `SELF_REPORTED`. Staż zawodowy, poziomy
-umiejętności, dyplomy i poziomy języka wymagają konkretnych danych.
-Daty zachowują precyzję roku, miesiąca lub dnia. Okresy zatrudnienia
-nie są sumowane. Skan PDF nie używa OCR, a parser DOCX czyta zwykły tekst
-głównego dokumentu.
+W zatrudnieniu można użyć też zapisu `stanowisko at firma` lub osobnych
+etykiet stanowiska i firmy. Daty zachowują precyzję roku, miesiąca lub dnia.
+Obsługiwane są między innymi `2024-03`, `03/2024`, `03.2024`, `Mar 2024`
+i jawne oznaczenia trwającego zatrudnienia. Zapis z separatorem `|`
+pozostaje dostępny. Rozpoznawanie języków odczytuje jawne poziomy CEFR
+i oznaczenia języka ojczystego. Brak danych pozostawia poziom `UNKNOWN`.
+
+Wzmianki w sekcjach umiejętności i podsumowania są zapisywane jako
+`SELF_REPORTED`. Sekcje oznaczone jako projekty własne, kursy lub edukacja
+nadają odpowiednio kontekst `PERSONAL_PROJECT`, `COURSE` lub `EDUCATION`.
+Wzmianki w opisach zatrudnienia i ogólnego portfolio trafiają do `UNKNOWN`.
+Sam zapis technologii nie potwierdza doświadczenia komercyjnego, czasu
+używania ani poziomu zaawansowania. Parser proponuje status ukończenia
+edukacji i zachowuje pole kierunku, gdy da się je odczytać bez przypisywania
+stopnia naukowego.
+
+#### Diagnostyka skanu
+
+Po ukończeniu `GET /api/profile/scan` zwraca maksymalnie 16 podsumowań
+dokumentów. Każde może zawierać ścieżkę względną, identyfikator dokładnej
+rewizji, stan, liczbę propozycji i kody z ostatniego skanu. Podsumowanie
+jest dostępne dla właściciela i przechowywane w pamięci do następnego skanu
+lub restartu. Szczegóły dokumentu dostępne po restarcie mają zapisany
+stan i wersję parsera.
+
+| Kody | Znaczenie |
+| --- | --- |
+| `FACTS_RECOGNIZED`, `NO_RECOGNIZED_FACTS`, `PARTIAL_EXTRACTION`, `UNRECOGNIZED_SECTIONS` | Wynik rozpoznawania faktów, niekompletne wpisy lub nierozpoznane fragmenty |
+| `NO_EXTRACTABLE_TEXT`, `UNSUPPORTED_LAYOUT`, `MALFORMED_DOCUMENT` | Brak tekstu, nieobsługiwana część lub układ DOCX albo błąd formatu |
+| `FILE_SIZE`, `ZIP_ENTRIES`, `ZIP_EXPANSION`, `PDF_PAGES`, `PDF_ENCRYPTED`, `OUTPUT_LIMIT`, `WORKER_MEMORY`, `WORKER_DIRECT_MEMORY` | Limit danego dokumentu lub procesu. Gdy plik da się odczytać w limicie wejścia, wynik może być zapisany jako rewizja |
+| `SOURCE_NOT_READY`, `SCAN_BYTES`, `SCAN_TEXT`, `SCAN_TIME` | Plik jeszcze się zmienia lub zabrakło budżetu tego skanu |
+| `WORKER_TIMEOUT`, `WORKER_UNAVAILABLE` | Nieudana próba procesu. Kolejny skan uruchomiony przez właściciela może ponowić próbę |
+| `PROPOSAL_LIMIT` | Dokument przekroczył limit propozycji. Fakty strukturalne trafiają na listę przed technologiami |
+| `CACHED_REVISION` | Wykorzystano zapisaną rewizję. Szczegółowy kod pierwotnej próby był dostępny w podsumowaniu skanu, który ją utworzył |
+
+W jednym skanie przetwarzanie jest wykonywane najwyżej raz dla danego
+SHA-256, również przy błędzie przejściowym. Ponowna próba wymaga kolejnego
+ręcznego skanu. Błąd przejściowy nie zajmuje pary SHA-256 i wersja parsera,
+więc późniejsze powodzenie nie wymaga zmiany pliku.
 
 ### Pochodzenie, przegląd i zatwierdzenie
 
 `candidate_document_revision` przechowuje SHA-256, format, wersję parsera,
 czas wykrycia, pierwszą ścieżkę względną i stan ekstrakcji. Bieżące ścieżki i ich dostępność
-są przechowywane oddzielnie. Identyczne bajty zachowują tę samą rewizję pod
-różnymi nazwami. Znana ścieżka ze zmienioną zawartością otrzymuje nową
-rewizję. Usunięcie pliku oznacza źródło jako niedostępne i zachowuje
-dowód w już zatwierdzonej wersji.
+są przechowywane oddzielnie. Identyczne bajty zachowują tę samą rewizję
+w ramach wersji parsera pod różnymi nazwami. Pierwszy skan wersją 2 tworzy
+nową rewizję dla niezmienionego dokumentu z wersji 1 i zachowuje jego
+identyfikator również po zmianie nazwy. Rewizja 1 oraz związane z nią
+dowody pozostają dostępne. Znana ścieżka ze zmienioną zawartością otrzymuje
+nową rewizję. Usunięcie pliku oznacza źródło jako niedostępne. Wersja 2
+korzysta ze schematu V11 i nie wymaga migracji bazy.
 
 Wpis szkicu zawiera typowany fakt, decyzję `PROPOSED`, `ACCEPTED` lub
 `REJECTED` oraz dowód `DOCUMENT` ze wskazaniem dokładnej rewizji albo
@@ -381,7 +437,12 @@ w obrębie tego samego kontekstu. Zgodne stanowisko, organizacja i
 okres zatrudnienia mogą mieć wspólny wpis z wieloma dowodami. Nakładające
 się niezgodne okresy tego samego stanowiska i sprzeczne kwalifikacje
 są widoczne w szkicu. Rozstrzygnięcie polega na poprawieniu dowodu,
-ponownym połączeniu wpisów lub odrzuceniu sprzecznej propozycji.
+ponownym połączeniu wpisów lub odrzuceniu sprzecznej propozycji. Skan
+zachowuje obecne wpisy szkicu. Wolne miejsca uzupełnia najpierw nowymi
+faktami strukturalnymi, potem wzmiankami o technologiach. Podsumowanie
+pokazuje `omittedDraftEntries` i `omittedEvidence`, gdy zabraknie miejsca.
+Propozycje źródłowe pozostają w rewizji dokumentu, więc po zwolnieniu miejsca
+kolejny skan może je dodać z tej rewizji.
 
 Skan zmienia szkic i nigdy nie przełącza aktywnego profilu. Zatwierdzenie
 wymaga ukończonego przeglądu i aktualnych numerów szkicu i aktywacji.
@@ -399,6 +460,24 @@ przed zatwierdzeniem. Wektor lokalny ma 1024 wymiary, powstaje z zatwierdzonych
 faktów w ustalonej kolejności, z zachowaniem kontekstu doświadczenia.
 Aplikacja oblicza go w razie potrzeby i buforuje według numeru wersji.
 Tekst dopasowania, wektor i dowody nie trafiają do dostawców ani do AI.
+
+### Odbiór istniejących plików po zmianie parsera
+
+1. Zapisać kopię bazy według procedury wdrożeniowej oraz odnotować aktywny
+   profil i numer aktywacji z `GET /api/profile/status`. Pozostawić pliki w
+   tym samym katalogu tylko do odczytu.
+2. Uruchomić pojedynczy skan z nagłówkiem właściciela i odczytać
+   `GET /api/profile/scan` po stanie `COMPLETE`. Sprawdzić oczekiwaną
+   liczbę znalezionych plików, kody diagnostyczne, liczbę propozycji, czas
+   skanu i zużycie pamięci kontenera.
+3. Porównać wersje na `GET /api/profile/documents` i zachowane identyfikatory
+   z `GET /api/profile/documents/revisions/{id}`. Dla odczytanych dokumentów
+   sprawdzić rewizję v2 oraz dostępność wcześniejszej rewizji v1. W przypadku
+   przejściowego wyniku ponowić ręcznie po ustaniu przyczyny. Przy powtarzalnym
+   limicie ocenić kod i uzupełnić brakujące fakty dowodem `OWNER`.
+4. Przejrzeć `GET /api/profile/draft`, zweryfikować fakty z dokumentami i
+   rozstrzygnąć konflikty. Porównać numer aktywacji przed i po skanie. Gdy
+   właściciel zakończy przegląd, może osobno zatwierdzić szkic.
 
 ### API właściciela
 

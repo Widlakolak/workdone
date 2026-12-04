@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Professional Summary</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Backend development with Spring Security and REST APIs.</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Employment History:</w:t></w:r></w:p>
+    <w:p><w:r><w:t>08/2021 - 02/2024</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Backend Engineer at Paper Lantern Labs</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Maintained integrations using XML, JSON and OpenAPI.</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Apr. 2024 - Present</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Company: Synthetic Dune Ltd</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Role: QA Engineer</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Created tests with Selenium and Playwright.</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Tools and technologies</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>GitHub Actions</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>JavaScript, HTML, CSS</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>Excel, Power BI</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>Salesforce, H2</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>Courses and Certifications</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Course: Synthetic Docker lab</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Languages</w:t></w:r></w:p>
+    <w:p><w:r><w:t>English (native)</w:t></w:r></w:p>
+    <w:p><w:r><w:t>French: conversational</w:t></w:r></w:p>
+  </w:body>
+</w:document>
