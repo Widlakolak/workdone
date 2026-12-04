@@ -40,11 +40,12 @@ public final class SearchPlanner {
         var requests = new ArrayList<Request>();
         for (JobProvider provider : providers.stream().sorted(Comparator.comparing(JobProvider::sourceName)).toList()) {
             var grouped = new LinkedHashMap<String, List<SearchContext>>();
+            boolean ownQueries = provider.plansOwnQueries();
             for (SearchContext context : criteria.stream().limit(MAX_CRITERIA).toList()) {
                 String key;
                 try {
                     if (!provider.supports(context)) continue;
-                    key = provider.requestKey(context);
+                    key = ownQueries ? provider.sourceName() : provider.requestKey(context);
                 } catch (IllegalArgumentException e) {
                     metrics.row(provider.sourceName(), null).error(com.workdone.backend.common.util.ProviderErrorType.INVALID_CONFIGURATION);
                     break;
@@ -53,12 +54,12 @@ public final class SearchPlanner {
                 var existing = grouped.get(key);
                 if (existing != null) {
                     existing.add(context);
-                    row.increment(DEDUPLICATED_REQUESTS);
+                    if (!ownQueries) row.increment(DEDUPLICATED_REQUESTS);
                 } else if (grouped.size() >= MAX_REQUESTS_PER_PROVIDER) {
                     row.increment(REQUESTS_OMITTED);
                 } else {
                     grouped.put(key, new ArrayList<>(List.of(context)));
-                    row.increment(PLANNED_REQUESTS);
+                    if (!ownQueries) row.increment(PLANNED_REQUESTS);
                 }
             }
             grouped.values().forEach(group -> requests.add(new Request(provider, List.copyOf(group))));

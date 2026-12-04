@@ -78,7 +78,7 @@ public class OfferMatchingService {
         return s == null ? "" : s.toLowerCase(Locale.ROOT).replace('-', ' ').replaceAll("(?U)\\s+", " ").strip();
     }
 
-    static boolean containsTerm(String text, String term) {
+    public static boolean containsTerm(String text, String term) {
         return !term.isBlank() && java.util.regex.Pattern.compile(
                 "(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(term) + "(?![\\p{L}\\p{N}_])")
                 .matcher(text).find();

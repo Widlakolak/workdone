@@ -65,6 +65,17 @@ def select_mode(event_name, event, head):
     return "full" if any(map(requires_full, paths)) else "standard"
 
 
+def postgres_versions(event_name, event):
+    if event_name != "workflow_dispatch":
+        return ["15.4"]
+    selected = event.get("inputs", {}).get("postgres", "15.4")
+    if selected == "both":
+        return ["15.4", "17"]
+    if selected in {"15.4", "17"}:
+        return [selected]
+    raise ValueError("Invalid PostgreSQL selection")
+
+
 def main(event_name, event_file, head):
     try:
         event = json.loads(Path(event_file).read_bytes())
@@ -75,4 +86,9 @@ def main(event_name, event_file, head):
 
 
 if __name__ == "__main__":
-    print(main(*sys.argv[1:]))
+    if sys.argv[1] == "--postgres":
+        event_name, event_file = sys.argv[2:]
+        event = json.loads(Path(event_file).read_bytes())
+        print(json.dumps(postgres_versions(event_name, event)))
+    else:
+        print(main(*sys.argv[1:]))

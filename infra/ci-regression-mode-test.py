@@ -81,6 +81,24 @@ class RegressionModeTest(unittest.TestCase):
         self.write(APP, "ordinary last commit\n")
         self.assertEqual(self.push_mode(self.commit("last commit")), "full")
 
+    def test_database_selection(self):
+        cases = [
+            ("pull_request", {"postgres": "17"}, ["15.4"]),
+            ("push", {"postgres": "both"}, ["15.4"]),
+            ("schedule", {"postgres": "17"}, ["15.4"]),
+            ("workflow_dispatch", {}, ["15.4"]),
+            ("workflow_dispatch", {"postgres": "15.4"}, ["15.4"]),
+            ("workflow_dispatch", {"postgres": "17"}, ["17"]),
+            ("workflow_dispatch", {"postgres": "both"}, ["15.4", "17"]),
+        ]
+        for event, inputs, expected in cases:
+            with self.subTest(event=event, inputs=inputs):
+                self.event.write_text(json.dumps({"inputs": inputs}))
+                selected = subprocess.check_output(
+                    [sys.executable, SCRIPT, "--postgres", event, self.event], text=True,
+                )
+                self.assertEqual(json.loads(selected), expected)
+
     def test_incomplete_diff_and_manual_or_scheduled_events_fall_back_to_full(self):
         self.write(APP, "ordinary\n")
         head = self.commit("ordinary")

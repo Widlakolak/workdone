@@ -35,8 +35,8 @@ użyj osobnej bazy i syntetycznych dokumentów w katalogu wskazanym przez
   `DISCORD_INSTANT_ENABLED` lub `DISCORD_DIGEST_ENABLED`. Panel nie jest
   wysyłany przy starcie.
 - Źródła ofert są domyślnie wyłączone. Flagi to `WORKDONE_RSS_ENABLED`,
-  `WORKDONE_REMOTIVE_ENABLED`, `WORKDONE_JOBICY_ENABLED` i
-  `WORKDONE_JOOBLE_ENABLED`. Jooble dodatkowo wymaga `JOOBLE_API_KEY`.
+  `WORKDONE_REMOTIVE_ENABLED`, `WORKDONE_JOBICY_ENABLED`,
+  `WORKDONE_SOLID_JOBS_ENABLED` i `WORKDONE_JOOBLE_ENABLED`. Jooble dodatkowo wymaga `JOOBLE_API_KEY`.
 - `POST /api/profile/rebuild` przyjmuje zlecenie lokalnego skanu i zwraca
   `202` ze stanem zadania. Dokumenty pozostają w katalogu tylko do odczytu.
   Właściciel przegląda szkic i zatwierdza konkretną rewizję przez REST.
@@ -73,11 +73,11 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 ```
 
 `test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
-zadaniu opt-in `liveTest`. CI buduje jeden obraz i równolegle sprawdza go
-na PostgreSQL 15.4 i 17 z pgvector. Zwykłe zmiany przechodzą regresję
-standardową. Zmiany persystencji lub infrastruktury przechodzą również
-migracje historyczne i odtwarzanie kopii. Pełny przebieg można też
-uruchomić ręcznie w GitHub Actions. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
+zadaniu opt-in `liveTest`. CI buduje jeden obraz. Pull requesty, push do
+`main` i harmonogram sprawdzają PostgreSQL 15.4 z pgvector 0.5.1.
+Zakres standardowy lub pełny zależy od zmian. W GitHub Actions opcja
+`postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 17
+albo na obu wersjach. Ręczne uruchomienia służą weryfikacji. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
 
 Aby powtórzyć test kontenerów, najpierw zbuduj JAR. Następnie z katalogu
 głównego uruchom:
@@ -150,7 +150,7 @@ POST /api/admin/test/show-panel
 
 Obsługiwane źródła to Jooble, Jobicy, Remotive i kanały RSS We Work
 Remotely oraz opcjonalnego Remote OK. Włącza się je osobnymi flagami
-`WORKDONE_JOOBLE_ENABLED`, `WORKDONE_JOBICY_ENABLED`, `WORKDONE_REMOTIVE_ENABLED`
+`WORKDONE_JOOBLE_ENABLED`, `WORKDONE_JOBICY_ENABLED`, `WORKDONE_REMOTIVE_ENABLED`, `WORKDONE_SOLID_JOBS_ENABLED`
 i `WORKDONE_RSS_ENABLED`. Remote OK pozostaje domyślnie wyłączony.
 
 Przypięta konfiguracja legacy wciąż steruje cyklem. Planer grupuje
@@ -309,7 +309,11 @@ pozostają poza tym etapem.
 - [ ] OCR dla CV obrazkowych
 - [ ] Uczenie preferencji na podstawie decyzji użytkownika
 
+- [x] **04D** SOLID.Jobs oraz domyślna regresja PostgreSQL 15.4.
+  [Kontrakt, budżety i stan polskich źródeł](infra/PROVIDERS.md#solidjobs)
 - [ ] **05A** Deterministyczna normalizacja nazw ról i technologii po polsku i angielsku.
+  Zaplanowano wieloprofilowe dopasowanie i wyjaśnialną ocenę kwalifikacji
+  oraz priorytetu.
   Przykłady par to Developer i Programista, Software Engineer i Inżynier
   oprogramowania, Data Analyst i Analityk danych oraz QA Tester i Tester
   oprogramowania. Zachować rozróżnienia takie jak Java i JavaScript oraz
@@ -322,10 +326,13 @@ pozostają poza tym etapem.
   wykonanie na QNAP TS-451 z dwurdzeniowym Intel Celeron J1800 i limitem
   kontenera 640 MiB, uwzględniając dostępność bibliotek bez AVX. Zachować
   niezależne reguły kwalifikowalności, tożsamość modelu, wersję reprezentacji,
-  rozdzielne cache i bezpieczny tryb zastępczy. Wektory z różnych modeli
+  rozdzielne cache i bezpieczny tryb zastępczy. Podobieństwo cosinusowe
+  pozostaje miarą zbieżności wektorów. Wektory z różnych modeli
   pozostają nieporównywalne także przy równych wymiarach. Dostawcy zewnętrzni
   wymagają oddzielnej weryfikacji prywatności, kosztów i dostępności. Surowe
   CV i prywatne fakty kandydata pozostają lokalne.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
-- [ ] **07** Migracja PostgreSQL 15.4 do 17 w osobnym zweryfikowanym klastrze
-  oraz końcowe przygotowanie wdrożenia i prób odbiorowych MVP.
+- [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,
+  weryfikacja pgvector, sprzętu, zużycia zasobów i odłożonej regresji.
+  Zachować pierwotny PGDATA do akceptacji. Zmienić domyślną wersję CI
+  po pomyślnej migracji produkcji.

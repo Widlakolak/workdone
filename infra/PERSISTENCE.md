@@ -137,9 +137,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V13.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V14.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -150,9 +150,10 @@ sh infra/smoke-test.sh --mode full workdone-local:smoke \
   ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7 0.5.1
 ```
 
-Pierwsze wywołanie używa przypiętego PostgreSQL 17 z pgvector 0.8.2, drugie
-PostgreSQL 15.4 z pgvector 0.5.1. Oba tryby działają na obu wersjach. Pełny
-tryb wymaga także dostępności przypiętych historycznych obrazów.
+Oba wywołania używają PostgreSQL 15.4 z pgvector 0.5.1. Pełny tryb
+wymaga także dostępności przypiętych historycznych obrazów. Opcjonalny
+przebieg zgodności używa PostgreSQL 17 z pgvector 0.8.2 oraz przypiętym
+obrazem z workflow. Regresja 17 pozostaje odłożona do etapu 07.
 
 CI dobiera zakres z różnicy względem bazy PR lub początku aktualizacji
 `main`. Zmiana infrastruktury, workflow, zależności, zasobów Springa,
@@ -164,14 +165,16 @@ w tych pakietach oraz sondy PostgreSQL uruchamiają pełny tryb. Nieznane
 przeniesionego pliku są brane pod uwagę. Szczegóły znajdują się w
 [`ci-regression-mode.py`](ci-regression-mode.py).
 
-Pełną regresję można uruchomić przez **Actions → Verify and publish
-WorkDone → Run workflow**. Harmonogram tygodniowy również wykonuje pełną
-regresję. Oba rodzaje uruchomień służą weryfikacji.
+Pull requesty, push do `main` i harmonogram używają wyłącznie PostgreSQL
+15.4. Harmonogram wybiera pełny zakres. Aby uruchomić pełną regresję
+ręcznie, wybrać **Actions → Verify and publish WorkDone → Run workflow**.
+Pole `postgres` ma opcje `15.4` (domyślna), `17` i `both`.
+Ręczne i tygodniowe przebiegi kończą się na weryfikacji.
 
-Gradle buduje JAR i sondy raz. Dwa zadania PostgreSQL pobierają ten sam
-artefakt, sprawdzają ID obrazu, SHA commita i sumę JAR-a sond, a następnie
-uruchamiają wybrany tryb równolegle. Dotychczasowa kontrola `test`
-pozostaje wspólną bramką dla buildu i obu zadań PostgreSQL.
+Gradle buduje JAR i sondy raz. Każde wybrane zadanie PostgreSQL pobiera
+ten sam artefakt i sprawdza ID obrazu, SHA commita oraz sumę JAR-a sond.
+Kontrola `test` wymaga sukcesu buildu i wszystkich wybranych zadań.
+Publikacja po pushu do `main` używa tego samego przetestowanego obrazu.
 
 ## Konfiguracja od V10
 
@@ -350,6 +353,15 @@ niezmiennej rewizji. Zapis szkicu i rozstrzyganie tożsamości korzystają z tej
 samej blokady transakcyjnej co obserwacje dostawców. Istniejące wiersze,
 historia V1–V12, tempo pracy kolejki i okna odpytywania pozostają bez zapisów
 migracyjnych. [Zasady importu i odbiór](MANUAL-IMPORT.md)
+
+## Okno SOLID.Jobs od V14
+
+V14 rozszerza ograniczenie `provider_poll_window` o `SOLID_JOBS`.
+Okno godzinne jest rezerwowane przed pierwszym żądaniem z grupy i
+trwa po restarcie. Pola listingu SOLID.Jobs stanowią opcjonalną część
+istniejącego `source_metadata`, w tym listę niezależnych alternatyw
+wynagrodzenia. Migracja zmienia wyłącznie ograniczenie tabeli okien.
+[Kontrakt i zasady tożsamości](PROVIDERS.md#solidjobs)
 
 ## Profil kandydata od V11
 

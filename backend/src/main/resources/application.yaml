@@ -139,6 +139,13 @@ workdone:
       geo: '${WORKDONE_JOBICY_GEO:europe}'
       industry: '${WORKDONE_JOBICY_INDUSTRY:}'
       tag: '${WORKDONE_JOBICY_TAG:}'
+    solid-jobs:
+      enabled: ${WORKDONE_SOLID_JOBS_ENABLED:false}
+      base-url: https://solid.jobs/public-api
+      campaign: "${WORKDONE_SOLID_JOBS_CAMPAIGN:workdone}"
+      divisions: "${WORKDONE_SOLID_JOBS_DIVISIONS:IT}"
+      search-terms: "${WORKDONE_SOLID_JOBS_SEARCH_TERMS:}"
+      experiences: "${WORKDONE_SOLID_JOBS_EXPERIENCES:}"
 
 logging:
   level:

@@ -19,7 +19,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class OfferIngestionOrchestratorFallbackTest {
-    private final JobProvider provider = mock(JobProvider.class);
+    private final JobProvider provider = mockProvider();
     private final InMemoryOfferStore store = spy(new InMemoryOfferStore());
     private final OfferProcessor processor = mock(OfferProcessor.class);
     private final OfferNotifications notifications = mock(OfferNotifications.class);
@@ -54,7 +54,7 @@ class OfferIngestionOrchestratorFallbackTest {
 
     @Test
     void isolatesProviderFailureAndAttributesObservationAndFilteringSeparately() {
-        JobProvider failed = mock(JobProvider.class);
+        JobProvider failed = mockProvider();
         when(failed.sourceName()).thenReturn("failed");
         when(failed.scope()).thenReturn(JobProvider.Scope.GLOBAL);
         when(failed.supports(any())).thenReturn(true);
@@ -138,6 +138,12 @@ class OfferIngestionOrchestratorFallbackTest {
         when(candidate.approvedRepresentation()).thenReturn(java.util.Optional.of(new CandidateProfileService.Representation(1, 1, new float[1024])));
         return new OfferIngestionOrchestrator(providers, new OfferEnricher(new OfferFingerprintFactory()), store, processor,
                 candidate, notifications, mock(OfferEmbeddingService.class), search, config, policy, errors);
+    }
+
+    private static JobProvider mockProvider() {
+        var provider = mock(JobProvider.class);
+        doCallRealMethod().when(provider).fetchPlanned(any(), any());
+        return provider;
     }
 
     private JobOfferRecord offer(String id) {

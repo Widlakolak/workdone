@@ -229,11 +229,16 @@ stacka przed jego ponownym udostępnieniem.
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
 
-## Odbiór dostawców i V12
+## Odbiór dostawców i V14
 
 Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
-wersję profilu oraz stan kolejki. V12 dodaje metadane do rewizji ofert
-i trwałe okna odpytywania bez przepisywania dotychczasowych danych.
-Procedura odbioru obejmuje też ponowny skan CV w wersji 2.
+wersję profilu oraz stan kolejki. V14 dodaje SOLID.Jobs do trwałych okien
+odpytywania. Odbiór obejmuje parser CV w wersji 2, źródła oraz import ręczny.
+
+Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
+`postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17.
+W etapie 07 należy odtworzyć dane w oddzielnym klastrze 17, zweryfikować
+pgvector, zgodność QNAP i zużycie zasobów. Zachować PGDATA 15.4 do akceptacji.
+Po pomyślnej migracji produkcji można przełączyć domyślny zakres CI.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)

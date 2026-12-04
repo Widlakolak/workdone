@@ -1,13 +1,16 @@
 package com.workdone.backend.joboffer.storage;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import com.workdone.backend.ai.embedding.LocalHashEmbeddingModel;
 import com.workdone.backend.ai.model.OfferAiProperties;
 import com.workdone.backend.ai.storage.JdbcEmbeddingCacheStore;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.OfferContentBuilder;
+import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
+import com.workdone.backend.common.util.ProviderPollStore;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.configuration.ConfigurationJson;
 import com.workdone.backend.configuration.ConfigurationStore;
@@ -16,6 +19,8 @@ import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
+import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProperties;
+import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProvider;
 import com.workdone.backend.joboffer.manual.ManualOfferException;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
@@ -38,9 +43,12 @@ import org.springframework.web.client.RestClient;
 
 import javax.sql.DataSource;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -56,6 +64,7 @@ import static com.workdone.backend.joboffer.storage.OfferStore.Completion.*;
 import static com.workdone.backend.joboffer.storage.OfferStore.ObservationState.*;
 
 public final class PostgresOfferProbe {
+    private static final String SOLID_URL = "https://solid.jobs/offer/synthetic-stage-04d?ref=source#details";
     private static final String BATCH_URL = "https://jobs.test/batch/";
     private static final int DEFERRED = 5;
 
@@ -67,13 +76,15 @@ public final class PostgresOfferProbe {
     private final ManualOfferJson manualJson;
 
     private final CandidateProfileService candidate;
+    private final ProviderCallExecutor providerCalls;
 
     private PostgresOfferProbe(OfferStore store, JdbcTemplate jdbc, ConfigurationStore settings, CandidateStore candidates,
-                               ManualOfferImports imports, ManualOfferJson manualJson) {
+                               ManualOfferImports imports, ManualOfferJson manualJson, ProviderCallExecutor providerCalls) {
         this.candidate = new CandidateProfileService(candidates, null, new LocalHashEmbeddingModel(), null);
         this.store = store;
         this.jdbc = jdbc;
         this.imports = imports;
+        this.providerCalls = providerCalls;
         this.manualJson = manualJson;
         this.config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), settings);
         config.init();
@@ -90,14 +101,17 @@ public final class PostgresOfferProbe {
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(datasource));
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(datasource));
+            context.registerBean(ProviderCallExecutor.class,
+                    () -> new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC()));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, ManualOfferImports.class, ManualOfferJson.class,
-                    TechStackExtractor.class, OfferEnricher.class, OfferFingerprintFactory.class);
+                    TechStackExtractor.class, OfferEnricher.class, OfferFingerprintFactory.class, ProviderPollStore.class);
             context.refresh();
             var probe = new PostgresOfferProbe(context.getBean(OfferStore.class), context.getBean(JdbcTemplate.class), context.getBean(ConfigurationStore.class), context.getBean(CandidateStore.class),
-                    context.getBean(ManualOfferImports.class), context.getBean(ManualOfferJson.class));
+                    context.getBean(ManualOfferImports.class), context.getBean(ManualOfferJson.class), context.getBean(ProviderCallExecutor.class));
             if (args.length == 1 && args[0].equals("wait-for-profile")) {
                 probe.waitForProfile();
+                probe.solidJobsWhileWaiting();
                 return;
             }
             if (args.length == 1 && args[0].equals("resume-notification-batch")) {
@@ -138,6 +152,70 @@ public final class PostgresOfferProbe {
         System.out.println("Candidate approval gate retained unclaimed offers and their retry budget.");
     }
 
+    private void solidJobsWhileWaiting() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        byte[] response = ("""
+                {"pageIndex":0,"pageSize":25,"totalCount":1,"totalPages":1,"jobs":[{
+                  "jobOfferKey":"synthetic-stage-04d","title":"QA automation engineer","company":"Spółka Przykład",
+                  "division":"IT","category":"Tester","locations":["Łódź"],"isRemote":true,"isHybrid":false,
+                  "description":"Praca dla kandydatów z Polski. QA automation i testy integracyjne.",
+                  "experienceLevel":"Regular","validFrom":"2025-02-01T10:00:00+01:00","validTo":"2035-01-01T10:00:00Z",
+                  "contractTime":"full_time","salary":{"from":10000,"to":14000,"currency":"PLN","period":"Month","employmentType":"UoP"},
+                  "secondarySalary":{"from":110,"to":130,"currency":"PLN","period":"Hour","employmentType":"B2B"},
+                  "skills":[{"name":"Playwright","level":"Advanced"}],"url":"%s"
+                }]}
+                """.formatted(SOLID_URL)).getBytes(StandardCharsets.UTF_8);
+        var hits = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/offers/IT", exchange -> {
+            try (exchange) {
+                hits.incrementAndGet();
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        try {
+            var properties = new SolidJobsProperties("http://127.0.0.1:" + server.getAddress().getPort(),
+                    "workdone-smoke", List.of("IT"), List.of("qa automation"), List.of());
+            var provider = new SolidJobsProvider(RestClient.builder(), properties, providerCalls, Clock.systemUTC());
+            var discord = new RecordingDiscord();
+            var cycle = orchestratorWithProviders(List.of(provider), discord);
+            cycle.runIngestion();
+            check(hits.get() > 0 && cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
+                    && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "SOLID.Jobs failed before approval");
+            check("PENDING".equals(state(SOLID_URL, "processing_state")) && "0".equals(state(SOLID_URL, "attempts")),
+                    "SOLID.Jobs consumed an unapproved offer's queue attempt");
+
+            var completed = imports.create(manualFixture(SOLID_URL, "Weryfikacja duplikatu syntetycznej oferty z checklistą testów integracyjnych."));
+            var prior = store.findRevision(completed.offerId(), completed.offerRevision()).orElseThrow();
+            check(completed.duplicate() && prior.provenance() == JobOfferRecord.Provenance.PROVIDER
+                    && prior.sourceMetadata().listing().remuneration().size() == 2, "Manual duplicate displaced SOLID.Jobs content");
+            var crossSource = store.observe(prior.withSourcePlatform("JOOBLE").withExternalId("foreign-id")
+                    .withRawDescription("Short cross-source summary"));
+            check(crossSource.state() == CONFLICT, "Cross-provider conflict displaced a direct SOLID.Jobs revision");
+            var repeat = store.observe(prior.withExternalId("synthetic-stage-04d")
+                    .withSourceUrl("HTTPS://SOLID.JOBS/offer/synthetic-stage-04d?ref=source#details"));
+            check(repeat.state() == UNCHANGED && repeat.offerId().equals(completed.offerId())
+                    && repeat.revisionId() == completed.offerRevision(), "Canonical SOLID.Jobs repeat changed identity");
+            check(store.decideById(completed.offerId(), OfferStore.Decision.REJECTED), "SOLID.Jobs fixture decision failed");
+
+            var manual = imports.create(manualFixture("https://solid.jobs/offer/synthetic-stage-04d-manual",
+                    "Wiadomość syntetyczna o projekcie integracji z opisem zadań i kryteriami akceptacji."));
+            var attempted = store.observe(prior.withSourceUrl("https://solid.jobs/offer/synthetic-stage-04d-manual")
+                    .withExternalId("synthetic-stage-04d-manual").withRawDescription(null));
+            check(attempted.state() == UNCHANGED && attempted.offerId().equals(manual.offerId())
+                    && attempted.revisionId() == manual.offerRevision(), "Short SOLID.Jobs observation displaced manual offer");
+
+            var oldHits = hits.get();
+            cycle.runIngestion();
+            check(hits.get() == oldHits, "Second cycle bypassed SOLID.Jobs poll window");
+            System.out.println("SOLID.Jobs queued real adapter output, persisted salary alternatives and preserved decisions and source identities.");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private void activeIngestion() {
         var discord = new RecordingDiscord();
         var recovery = orchestrator(List.of(), discord);
@@ -149,6 +227,13 @@ public final class PostgresOfferProbe {
                 WHERE r.provenance=? AND l.processing_state='PROCESSED' AND l.attempts=1
                   AND NOT l.notifications_allowed AND l.notification_state='NOT_SENT'
                 """, "MANUAL") >= 1, "Manual work did not resume after candidate approval");
+        check("PROCESSED".equals(state(SOLID_URL, "processing_state"))
+                && "REJECTED".equals(state(SOLID_URL, "user_decision"))
+                && "NOT_SENT".equals(state(SOLID_URL, "notification_state"))
+                && state(SOLID_URL, "notification_attempted_at") == null,
+                "SOLID.Jobs did not resume after approval or replayed a notification");
+        check(!new ProviderPollStore(jdbc).reserve(SolidJobsProvider.SOURCE, Duration.ofHours(1)),
+                "SOLID.Jobs poll window did not survive a fresh probe process");
         var fresh = offer("new", "feed", "new", "fresh content");
         var filtered = offer("filtered", "feed", "filtered", "filter this fixture");
         var cycle = orchestrator(List.of(fresh, filtered, fresh), discord);
@@ -544,6 +629,10 @@ public final class PostgresOfferProbe {
             public Scope scope() { return Scope.GLOBAL; }
             public List<JobOfferRecord> fetchOffers(SearchContext ignored, ProviderRunMetrics metrics) { return offers; }
         };
+        return orchestratorWithProviders(offers.isEmpty() ? List.of() : List.of(provider), discord);
+    }
+
+    private OfferIngestionOrchestrator orchestratorWithProviders(List<JobProvider> providers, DiscordNotifier discord) {
         var parameters = new JobSearchParametersProvider(config, new com.workdone.backend.joboffer.analysis.MustHaveGroupConfig());
         var processor = new OfferProcessor(null, null, null, new OfferAnalysisFacade(java.util.Optional.empty()), null, null) {
             @Override public JobOfferRecord prepare(JobOfferRecord offer, float[] candidate, float[] vector) {
@@ -559,7 +648,7 @@ public final class PostgresOfferProbe {
             }
         };
         var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null), new StandardEnvironment());
-        return new OfferIngestionOrchestrator(offers.isEmpty() ? List.of() : List.of(provider),
+        return new OfferIngestionOrchestrator(providers,
                 new OfferEnricher(new OfferFingerprintFactory()), store, processor, candidate,
                 new OfferNotifications(store, discord), embeddings, parameters, config, ai, new ProviderErrorMetrics());
     }

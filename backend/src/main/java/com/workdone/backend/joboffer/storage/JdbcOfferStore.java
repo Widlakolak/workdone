@@ -94,6 +94,10 @@ public class JdbcOfferStore implements OfferStore {
         }
 
         boolean currentManual = current != null && current.provenance() == JobOfferRecord.Provenance.MANUAL;
+        if (!isManual && currentManual && offer.sourceMetadata() != null && offer.sourceMetadata().listing() != null
+                && (offer.rawDescription() == null || offer.rawDescription().isBlank())) {
+            return new Observation(ObservationState.UNCHANGED, offerId, current.revision());
+        }
         if (isManual && manual.target() != null) {
             if (!currentManual || !sameManualUrl(current.url(), offer.sourceUrl())) {
                 return Observation.ignored(ObservationState.CONFLICT);
