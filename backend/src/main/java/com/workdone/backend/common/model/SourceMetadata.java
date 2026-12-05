@@ -10,7 +10,14 @@ public record SourceMetadata(String candidateLocation, String employerLocation, 
                              List<String> employmentTypes, String seniority, List<String> categories, String updated,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean technologyInferred,
                              @JsonInclude(JsonInclude.Include.NON_NULL) ListingDetails listing,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) Opportunity opportunity) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Opportunity opportunity,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) EmployerPosting employerPosting) {
+    public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
+                          List<String> employmentTypes, String seniority, List<String> categories, String updated,
+                          Boolean technologyInferred, ListingDetails listing, Opportunity opportunity) {
+        this(candidateLocation, employerLocation, workMode, employmentTypes, seniority, categories, updated,
+                technologyInferred, listing, opportunity, null);
+    }
     public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
                           List<String> employmentTypes, String seniority, List<String> categories, String updated,
                           Boolean technologyInferred, ListingDetails listing) {
@@ -37,6 +44,33 @@ public record SourceMetadata(String candidateLocation, String employerLocation, 
     public record Skill(String name, String level) {}
 
     public record Pay(BigDecimal minimum, BigDecimal maximum, String currency, String period, String contract) {}
+
+    public enum CompensationKind { SALARY, HOURLY, BONUS, EQUITY, OTHER, UNKNOWN }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Compensation(CompensationKind kind, String sourceType, String sourceInterval, Pay pay) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record EmployerPosting(String boardKey, String identityNamespace, String commitment, String team,
+                                  String workplaceType, Boolean remoteReported, Boolean publiclyListed,
+                                  List<String> departments, List<String> offices,
+                                  List<Compensation> compensation, String compensationSummary) {
+        public EmployerPosting {
+            departments = departments == null ? null : List.copyOf(departments);
+            offices = offices == null ? null : List.copyOf(offices);
+            compensation = compensation == null ? null : List.copyOf(compensation);
+        }
+
+        public EmployerPosting unlisted() {
+            return new EmployerPosting(boardKey, identityNamespace, commitment, team, workplaceType, remoteReported,
+                    false, departments, offices, compensation, compensationSummary);
+        }
+    }
+
+    public SourceMetadata withEmployerPosting(EmployerPosting posting) {
+        return new SourceMetadata(candidateLocation, employerLocation, workMode, employmentTypes, seniority, categories,
+                updated, technologyInferred, listing, opportunity, posting);
+    }
 
     public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
                           List<String> employmentTypes, String seniority, List<String> categories, String updated) {

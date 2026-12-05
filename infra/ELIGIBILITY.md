@@ -87,6 +87,13 @@ dane o dostępie mogą dać `PROJECT_ACCESS_UNKNOWN`. W imporcie ręcznym
 można podać okres wynagrodzenia, szacowane godziny całego projektu oraz
 oddzielne terminy realizacji i zgłoszenia.
 
+Podgląd ofert pracodawcy udostępnia `employerPosting` z wymiarem pracy,
+deklaracjami dotyczącymi miejsca pracy i składnikami wynagrodzenia.
+Do porównań trafiają pensja podstawowa i stawki godzinowe. Premie,
+udziały i składniki nieznanego typu pozostają informacją źródłową.
+Sprzeczne deklaracje pracy zdalnej zwracają `MODE_CONFLICT`,
+a jawne wycofanie oferty zwraca `LISTING_UNAVAILABLE`.
+
 `remuneration.rules` zawiera obiekty z `minimum` lub `target`,
 opcjonalnym `vat`, `emergencyBelowMinimum`, `unknown`, `monthlyHours`,
 `monthlyDays` i `proratePartTime`. Każde minimum lub cel używa

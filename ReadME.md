@@ -154,6 +154,11 @@ Freelancehunt przez REST API v2. Integracja jest domyślnie wyłączona.
 Wymaga tokenu konta, potwierdzenia warunków dostępu przez właściciela
 i jawnych identyfikatorów umiejętności w trybie legacy.
 
+Oferty pracodawców można pobierać z wybranych tablic Greenhouse, Lever
+i Ashby. Każda tablica wymaga jawnego włączenia i potwierdzenia dostępu
+oraz retencji. PostgreSQL przechowuje okno kolejnego pobrania i pozycję
+rotacji. [Konfiguracja tablic pracodawców](infra/PROVIDERS.md#tablice-pracodawców)
+
 Przypięta konfiguracja legacy wciąż steruje cyklem. Planer grupuje
 kryteria prowadzące do tego samego zapytania. Adaptery zachowują poprawne
 oferty do trwałej obserwacji, także przy nieznanej kwalifikowalności
@@ -320,12 +325,15 @@ pozostają poza tym etapem.
   [Kontrakt, budżety i stan polskich źródeł](infra/PROVIDERS.md#solidjobs)
 - [x] **04E** Freelancehunt i ręczny import projektów z oceną wynagrodzeń.
   [Konfiguracja i próby odbiorowe](infra/PROVIDERS.md#freelancehunt)
-- [ ] **04F** Konfigurowalne źródła ofert pracodawców przez oficjalne
-  interfejsy ATS Greenhouse, Lever i Ashby.
+- [x] **04F** Greenhouse, Lever i Ashby z konfigurowalnymi tablicami,
+  trwałym odpytywaniem i zachowaniem historii ofert.
 - [ ] **05A** Deterministyczna normalizacja nazw ról i technologii po polsku i angielsku.
-  Zaplanowano wieloprofilowe dopasowanie i wyjaśnialną ocenę kwalifikacji
-  oraz priorytetu. Kwalifikacja projektów freelance i umiejętności
-  przenoszalne będą oceniane niezależnie od udokumentowanych kwalifikacji.
+  Jawna aktywacja planowania wieloprofilowego. Niezależna ocena zatrudnienia
+  i projektów freelance. Uwzględnienie umiejętności przenoszalnych oraz
+  udokumentowanych kwalifikacji. Ocena warunków wykluczających przed
+  kosztowniejszym dopasowaniem, wyjaśnienie priorytetu i zapis pochodzenia
+  oceny. Warunki wykluczające obowiązują również przy wysokiej punktacji
+  i rekomendacjach awaryjnych.
   Przykłady par to Developer i Programista, Software Engineer i Inżynier
   oprogramowania, Data Analyst i Analityk danych oraz QA Tester i Tester
   oprogramowania. Zachować rozróżnienia takie jak Java i JavaScript oraz

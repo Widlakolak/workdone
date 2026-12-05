@@ -137,9 +137,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V15.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V16.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -382,6 +382,28 @@ Zniknięcie projektu z listy pozostawia ostatni znany stan. Jawne zamknięcie
 oraz ograniczenia lub niewiadome dotyczące dostępu blokują nowe
 powiadomienia z cyklu. Zapis zachowuje wcześniejsze próby powiadomień,
 decyzje właściciela i dotychczasowe rewizje.
+
+## Tablice pracodawców od V16
+
+`employer_board_poll_window` przechowuje termin ponownego pobrania,
+czas ostatniej próby, czas zakończonego pobrania i pozycję rotacji.
+Rezerwację rozstrzyga atomowo PostgreSQL. Klucz tablicy w bazie wynika
+z typu ATS, regionu Lever i nazwy tablicy. `employer_origin_poll_window`
+przechowuje termin blokady originu na podstawie `Retry-After`.
+
+Greenhouse i Lever zapisują identyfikator ogłoszenia w przestrzeni
+tablicy, niezależnej od nazwy źródła prezentowanej użytkownikowi. Ashby
+używa kanonicznego `jobUrl`. Konflikt z przestrzenią innego źródła jest
+raportowany. Obserwacja ATS tego samego URL może dopisać odrębną rewizję
+pod UUID ręcznej oferty, z zachowaniem jej aktywnej treści i kolejki.
+Przy brakującym opisie kolejna obserwacja tej samej tożsamości zachowuje
+wcześniejszą treść.
+
+Metadane i składniki wynagrodzenia trafiają do `source_metadata`
+w istniejących rewizjach. Jawne `isListed=false` z Ashby może dopisać
+rewizję dostępności tylko do znanej oferty z tej samej tablicy
+i wyłączyć nowe powiadomienia. Zapis zachowuje wcześniejszy opis,
+wynagrodzenie, decyzję i próby wysyłki.
 
 ## Profil kandydata od V11
 

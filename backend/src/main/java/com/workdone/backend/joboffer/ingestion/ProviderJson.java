@@ -79,7 +79,7 @@ public final class ProviderJson {
                     if (body.length > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
                     try {
                         JsonNode root = reader.readTree(body);
-                        if (root == null || !root.isObject()) throw new RequestFailure(INVALID_RESPONSE);
+                        if (root == null || !root.isContainerNode()) throw new RequestFailure(INVALID_RESPONSE);
                         return decode.apply(root, response.getHeaders());
                     } catch (IOException e) {
                         throw new RequestFailure(INVALID_RESPONSE);

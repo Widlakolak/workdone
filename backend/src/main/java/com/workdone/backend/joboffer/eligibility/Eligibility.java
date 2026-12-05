@@ -1,6 +1,8 @@
 package com.workdone.backend.joboffer.eligibility;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.workdone.backend.common.model.Opportunity;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.configuration.Preferences.UnknownPolicy;
 
 import java.util.List;
@@ -9,11 +11,11 @@ public final class Eligibility {
     private Eligibility() {}
 
     public enum Outcome { ELIGIBLE, REVIEW_REQUIRED, EMERGENCY_ONLY, EXCLUDED }
-    public enum Dimension { PROFILE, PROJECT_ACCESS, WORK_MODE, GEOGRAPHY, OFFICE, RELOCATION, TIME_ZONE, CONTRACT, SENIORITY, SALARY }
+    public enum Dimension { PROFILE, PROJECT_ACCESS, LISTING_AVAILABILITY, WORK_MODE, GEOGRAPHY, OFFICE, RELOCATION, TIME_ZONE, CONTRACT, SENIORITY, SALARY }
     public enum EvidenceStatus { CONFIRMED, MISSING, CONTRADICTORY, INCOMPARABLE, OWNER_EXCEPTION }
 
     public enum Reason {
-        TITLE_EXCLUDED, PROJECT_UNAVAILABLE, PROJECT_ACCESS_RESTRICTED, PROJECT_ACCESS_UNKNOWN, MODE_ALLOWED, MODE_EXCLUDED, MODE_EMERGENCY, MODE_UNKNOWN, MODE_CONFLICT,
+        TITLE_EXCLUDED, PROJECT_UNAVAILABLE, PROJECT_ACCESS_RESTRICTED, PROJECT_ACCESS_UNKNOWN, LISTING_UNAVAILABLE, MODE_ALLOWED, MODE_EXCLUDED, MODE_EMERGENCY, MODE_UNKNOWN, MODE_CONFLICT,
         SCOPE_ALLOWED, SCOPE_EXCLUDED, SCOPE_UNKNOWN, SCOPE_CONFLICT, HOME_COUNTRY_UNKNOWN,
         COUNTRY_EXCLUDED, COUNTRY_EMERGENCY, OFFICE_LOCATION_UNKNOWN, OFFICE_CITY_EXCLUDED, OFFICE_CITY_EMERGENCY,
         OFFICE_DAYS_ALLOWED, OFFICE_DAYS_EXCEEDED, OFFICE_DAYS_CROSS_LIMIT, OFFICE_DAYS_UNKNOWN,
@@ -52,5 +54,6 @@ public final class Eligibility {
                          boolean instantAllowed, List<Finding> findings, Geography.Facts work,
                          RequirementEvidence requirements, RemunerationParser.Parsed salary,
                          List<SalaryEligibility.Comparison> comparisons, Opportunity.Type opportunityType,
-                         Opportunity opportunity) {}
+                         Opportunity opportunity,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) SourceMetadata.EmployerPosting employerPosting) {}
 }

@@ -108,15 +108,30 @@ public class OfferIngestionOrchestrator {
         var provider = request.provider();
         String name = provider.sourceName();
         Row summary = metrics.providers.row(name, null);
-        List<JobOfferRecord> offers;
+        JobProvider.Discovery discovery;
         try {
-            offers = java.util.Objects.requireNonNull(provider.fetchPlanned(request, metrics.providers));
+            discovery = provider instanceof JobProvider.AvailabilityReporting source
+                    ? java.util.Objects.requireNonNull(source.discover(request, metrics.providers))
+                    : new JobProvider.Discovery(provider.fetchPlanned(request, metrics.providers), List.of());
         } catch (RuntimeException e) {
             summary.error(ProviderErrorType.OTHER);
             providerErrors.increment(name, ProviderErrorType.OTHER);
             log.warn("Provider {} failed outside HTTP ({})", name, e.getClass().getSimpleName());
             return;
         }
+        for (var listing : discovery.unavailable()) {
+            if (Thread.currentThread().isInterrupted()) return;
+            Row row = metrics.providers.row(name, listing.source());
+            try {
+                if (store.markProviderUnavailable(listing.sourceUrl(), listing.namespace())) {
+                    metrics.changed++;
+                    row.increment(CHANGED);
+                }
+            } catch (RuntimeException e) {
+                recordFailure(metrics, row, e);
+            }
+        }
+        var offers = discovery.offers();
         metrics.returnedOffers += offers.size();
         for (JobOfferRecord offer : offers) {
             if (Thread.currentThread().isInterrupted()) return;

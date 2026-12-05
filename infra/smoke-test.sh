@@ -14,7 +14,7 @@ unset DB_NAME DB_USERNAME DB_PASSWORD WORKDONE_OWNER_TOKEN WORKDONE_PROFILE_HOST
     WORKDONE_SOLID_JOBS_DIVISIONS WORKDONE_SOLID_JOBS_SEARCH_TERMS WORKDONE_SOLID_JOBS_EXPERIENCES \
     WORKDONE_FREELANCEHUNT_ENABLED WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED FREELANCEHUNT_API_TOKEN \
     WORKDONE_FREELANCEHUNT_SKILL_IDS WORKDONE_FREELANCEHUNT_MAX_PAGES WORKDONE_FREELANCEHUNT_MAX_RESULTS \
-    WORKDONE_FREELANCEHUNT_POLL_INTERVAL_MINUTES
+    WORKDONE_FREELANCEHUNT_POLL_INTERVAL_MINUTES WORKDONE_EMPLOYER_CAREERS_ENABLED WORKDONE_EMPLOYER_CAREERS_BOARDS
 export COMPOSE_REMOVE_ORPHANS=false
 
 fail() {
@@ -164,7 +164,8 @@ for variant in (base, proxy, isolated):
     assert not any(key.startswith("WORKDONE_OFFER_AI_") and key.endswith("_API_KEY") for key in env)
     assert all(env[name] == "false" for name in (
         "DISCORD_INSTANT_ENABLED", "DISCORD_DIGEST_ENABLED", "WORKDONE_JOOBLE_ENABLED",
-        "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED", "WORKDONE_SOLID_JOBS_ENABLED", "WORKDONE_FREELANCEHUNT_ENABLED", "WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED"))
+        "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED", "WORKDONE_SOLID_JOBS_ENABLED", "WORKDONE_FREELANCEHUNT_ENABLED", "WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED", "WORKDONE_EMPLOYER_CAREERS_ENABLED"))
+    assert env["WORKDONE_EMPLOYER_CAREERS_BOARDS"] == "[]"
     assert env["WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED"] == "true"
     assert env["WORKDONE_RSS_REMOTE_OK_ENABLED"] == "false"
     assert env["WORKDONE_RSS_REQUEST_TIMEOUT"] == "8s" and env["WORKDONE_RSS_MAX_RESPONSE_BYTES"] == "2097152"
@@ -277,8 +278,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 15
-expect_migrations 15 workdone_clean
+verify_flyway 16
+expect_migrations 16 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -357,20 +358,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='15'" > "$scratch/v15-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='16'" > "$scratch/v16-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V15 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V16 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 15
-expect_migrations 15 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='15'" > "$scratch/v15-restart.json"
-cmp -s "$scratch/v15-history.json" "$scratch/v15-restart.json" || fail 'V15 was reapplied on restart'
+verify_flyway 16
+expect_migrations 16 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='16'" > "$scratch/v16-restart.json"
+cmp -s "$scratch/v16-history.json" "$scratch/v16-restart.json" || fail 'V16 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V15 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V16 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"
@@ -420,6 +421,7 @@ run_java_probe() {
         -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"
 }
 run_java_probe com.workdone.backend.configuration.PostgresConfigurationProbe
+run_java_probe com.workdone.backend.joboffer.ingestion.employer.PostgresEmployerProbe
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe wait-for-profile
 
 preview_ref=$(sql "$regression_database" -c "
@@ -562,6 +564,43 @@ PYTEST
 freelance_snapshot > "$scratch/freelance-after-preview.json"
 cmp -s "$scratch/freelance-before-preview.json" "$scratch/freelance-after-preview.json" || fail 'Freelancehunt preview mutated stored state'
 printf 'Freelancehunt PostgreSQL and read-only advertised budget verified.\n'
+
+employer_ref=$(sql "$regression_database" -c "
+    SELECT offer_id || '/revisions/' || current_revision_id FROM offer_lifecycle
+    WHERE actionable_url='https://jobs.ashbyhq.com/synthetic-ats/backend'")
+employer_id=${employer_ref%%/*}
+[ -n "$employer_id" ] || fail 'Employer fixture has no stored revision'
+employer_snapshot() {
+    preview_snapshot
+    sql "$regression_database" -c "
+        SELECT jsonb_build_array(to_jsonb(l), to_jsonb(r))
+        FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id WHERE l.offer_id='$employer_id'"
+}
+employer_snapshot > "$scratch/employer-before-preview.json"
+request 401 "$health/api/admin/eligibility/$employer_ref"
+request 200 --header="$owner" "$health/api/admin/eligibility/$employer_ref?configurationRevision=$config_revision"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'Employer eligibility preview can be cached'
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+profiles = json.loads(Path(sys.argv[1]).read_text())["profiles"]
+assert profiles
+for profile in profiles:
+    evidence = profile["eligibility"]
+    assert evidence["opportunityType"] == "EMPLOYMENT"
+    assert evidence["work"]["modes"] == ["REMOTE"] and evidence["work"].get("candidateLocation") is None
+    posting = evidence["employerPosting"]
+    assert posting["commitment"] == "FullTime" and posting["publiclyListed"] is True
+    assert [component["kind"] for component in posting["compensation"]] == ["SALARY", "BONUS"]
+    base, = evidence["salary"]["alternatives"]
+    assert base["minimum"] == 50000 and base["currency"] == "EUR" and base["period"] == "ANNUAL"
+    assert base.get("contract") is None and base.get("basis") is None
+PYTEST
+employer_snapshot > "$scratch/employer-after-preview.json"
+cmp -s "$scratch/employer-before-preview.json" "$scratch/employer-after-preview.json" || fail 'Employer preview mutated stored state'
+printf 'Employer PostgreSQL and read-only compensation preview verified.\n'
 
 profile_url=$health/api/profile
 request 401 "$profile_url/documents"
@@ -707,6 +746,7 @@ assert before == after, "Approved candidate profile changed after restart"
 PYTEST
 expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() FROM provider_poll_window WHERE provider='JOBICY'"
 expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() FROM provider_poll_window WHERE provider='FREELANCEHUNT'"
+run_java_probe com.workdone.backend.joboffer.ingestion.employer.PostgresEmployerProbe restart
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
 
 verify_fixture_logging() {

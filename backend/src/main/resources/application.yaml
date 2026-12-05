@@ -154,6 +154,9 @@ workdone:
       max-pages: "${WORKDONE_FREELANCEHUNT_MAX_PAGES:3}"
       max-results: "${WORKDONE_FREELANCEHUNT_MAX_RESULTS:30}"
       poll-interval-minutes: "${WORKDONE_FREELANCEHUNT_POLL_INTERVAL_MINUTES:120}"
+    employer-careers:
+      enabled: ${WORKDONE_EMPLOYER_CAREERS_ENABLED:false}
+      boards: "${WORKDONE_EMPLOYER_CAREERS_BOARDS:[]}"
 
 logging:
   level:

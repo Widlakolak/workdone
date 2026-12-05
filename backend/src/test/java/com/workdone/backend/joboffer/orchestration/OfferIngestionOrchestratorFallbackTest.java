@@ -1,6 +1,7 @@
 package com.workdone.backend.joboffer.orchestration;
 
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
@@ -50,6 +51,22 @@ class OfferIngestionOrchestratorFallbackTest {
         assertThat(job.lastReport().resumed()).isOne();
         assertThat(job.lastReport().processed()).isOne();
         verify(notifications).instant(argThat(value -> value.sourceUrl().endsWith("/persisted")), anyLong());
+    }
+
+    @Test
+    void employerProcessingKeepsAnalysisLocalWithAnAvailableAiBudget() {
+        var analysis = mock(OfferAnalysisFacade.class);
+        var actual = new OfferProcessor(null, null, null, analysis, null, null);
+        var posting = new SourceMetadata.EmployerPosting("demo", "greenhouse:demo", null, null, null,
+                null, null, null, null, null, null);
+        var employer = offer("employer").withSourceMetadata(SourceMetadata.reported(null, null, null, null, null)
+                .withEmployerPosting(posting));
+        var budget = mock(AiExecutionPolicy.RunBudget.class);
+        assertThat(actual.analyze(employer, budget)).isEqualTo(OfferScoringResult.localOnly());
+        verifyNoInteractions(analysis);
+        var existing = offer("existing");
+        actual.analyze(existing, budget);
+        verify(analysis).analyzeOffer(existing, budget);
     }
 
     @Test
