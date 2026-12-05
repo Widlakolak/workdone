@@ -40,14 +40,15 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     private static final Pattern EXP = Pattern.compile("(?iuU)\\b(\\d{1,2})(\\+)?(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*"
             + "(years?|yrs?|lat|lata|rok|miesiecy|miesiace|months?)\\s+(?:of\\s+)?"
             + "(?:(commercial|professional|transferable|educational|academic|komercyjn\\p{L}*|zawodow\\p{L}*|"
-            + "transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*)\\s+)?(?:experience|doswiadczeni\\p{L}*)\\b");
+            + "transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*)\\s+)?(?:experience|doswiadczeni\\p{L}*)\\b"
+            + "(?:\\s+(komercyjn\\p{L}*|zawodow\\p{L}*|transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*))?");
     private static final Pattern DEGREE = term("degree|bachelor(?:'s)?|master(?:'s)?|wyksztalcenie wyzsze|dyplom|licencjat|magister");
     private static final Pattern EQUIVALENT = term("or equivalent (?:professional )?experience|lub rownowazne doswiadczenie");
     private static final Pattern PREFERRED = term("preferred|nice.to.have|desirable|mile widziane|preferowane|atut");
     private static final Pattern REQUIRED = term("required|must have|minimum|at least|wymagane|co najmniej|minimalnie");
     private static final Pattern NO_DEGREE = term("no degree required|degree (?:is )?not required|bez wymaganego dyplomu|wyksztalcenie wyzsze niewymagane");
 
-    static RequirementEvidence extract(JobOfferRecord offer, String description, Experience policy) {
+    public static RequirementEvidence extract(JobOfferRecord offer, String description, Experience policy) {
         var declared = levels(offer.sourceMetadata() == null ? null : offer.sourceMetadata().seniority(), true);
         var title = levels(offer.title(), false);
         boolean conflict = declared.size() > 1 || title.size() > 1 || !declared.isEmpty() && !title.isEmpty() && !declared.equals(title);
@@ -65,7 +66,7 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
                     int first = Integer.parseInt(matcher.group(1)) * unit;
                     Integer second = matcher.group(3) == null ? null : Integer.parseInt(matcher.group(3)) * unit;
                     if (second != null && (matcher.group(2) != null || second < first)) continue;
-                    String type = matcher.group(5);
+                    String type = matcher.group(5) == null ? matcher.group(6) : matcher.group(5);
                     ExperienceKind kind = type == null ? ExperienceKind.UNSPECIFIED
                             : type.startsWith("transfer") ? ExperienceKind.TRANSFERABLE
                             : type.startsWith("educ") || type.startsWith("edu") || type.startsWith("acad") || type.startsWith("akad")

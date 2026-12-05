@@ -7,6 +7,7 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.Opportunity;
 import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
+import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +31,35 @@ import java.util.UUID;
 public class JdbcOfferStore implements OfferStore {
     private static final long IDENTITY_LOCK = 0x574F524B444F4E45L;
     private static final int NOTIFICATION_LIMIT = 20;
+    private static final String ROUTING_ALLOWED = """
+            AND (
+                l.current_assessment_batch_id IS NULL
+                AND NOT EXISTS (
+                    SELECT 1 FROM active_configuration a JOIN configuration_revision c ON c.revision=a.revision
+                    WHERE a.singleton AND c.settings->>'matchingMode'='STRUCTURED_V1'
+                )
+                AND CASE ?::text
+                  WHEN 'LEGACY_FALLBACK' THEN l.recommendation_band IN ('INSTANT', 'DIGEST')
+                  WHEN 'DIGEST' THEN l.recommendation_band='DIGEST'
+                  WHEN 'INSTANT' THEN l.recommendation_band='INSTANT'
+                  WHEN 'PENDING' THEN l.recommendation_band IN ('INSTANT', 'DIGEST', 'TRACKING')
+                  ELSE FALSE END
+                OR EXISTS (
+                    SELECT 1 FROM offer_assessment_batch b
+                    JOIN active_configuration a ON a.singleton AND a.revision=b.configuration_revision
+                        AND a.activation_version=b.configuration_activation_version
+                    JOIN active_candidate_profile p ON p.singleton AND p.version=b.candidate_profile_version
+                        AND p.activation_version=b.candidate_activation_version
+                    WHERE b.id=l.current_assessment_batch_id AND b.offer_revision_id=l.current_revision_id
+                        AND b.status='RECOMMENDATION' AND b.evaluation_source='AUTOMATED'
+                        AND CASE ?::text
+                          WHEN 'INSTANT' THEN b.route_instant AND l.recommendation_band='INSTANT'
+                          WHEN 'PENDING' THEN b.route_pending AND l.recommendation_band='INSTANT'
+                          WHEN 'DIGEST' THEN b.route_digest AND l.recommendation_band IN ('INSTANT', 'DIGEST')
+                          ELSE FALSE END
+                )
+            )
+            """;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -316,9 +346,27 @@ public class JdbcOfferStore implements OfferStore {
 
     @Override
     public Completion finish(Claim claim, ProcessingResult result) {
+        return finish(claim, result, !result.filtered());
+    }
+
+    @Override
+    @Transactional
+    public Completion finishStructured(Claim claim, AssessmentBatch assessment) {
+        var primary = assessment.primary();
+        boolean filtered = assessment.status() != AssessmentBatch.Status.RECOMMENDATION;
+        var result = filtered ? ProcessingResult.rejected() : new ProcessingResult(primary.matchingScore(),
+                primary.priorityScore(), primary.band(), false);
+        var completion = finish(claim, result, !filtered && primary.restrictions().any());
+        if (!completion.stored()) return completion;
+        long id = AssessmentHistory.append(jdbc, json, claim.offerId(), claim.revisionId(), assessment, true);
+        jdbc.update("UPDATE offer_lifecycle SET current_assessment_batch_id=? WHERE offer_id=?", id, claim.offerId());
+        return completion;
+    }
+
+    private Completion finish(Claim claim, ProcessingResult result, boolean routeAllowed) {
         return jdbc.query("""
                 UPDATE offer_lifecycle SET processing_state = ?, recommendation_band = ?, matching_score = ?,
-                    priority_score = ?, work_due_at = NULL, claim_token = NULL,
+                    priority_score = ?, work_due_at = NULL, claim_token = NULL, current_assessment_batch_id = NULL,
                     notifications_allowed = (notifications_allowed AND ? AND user_decision = 'NONE' AND NOT ghost_job
                         AND attempts = 1 AND legacy_status IS NULL AND notification_state = 'NOT_SENT'
                         AND notification_attempted_at IS NULL)
@@ -326,7 +374,7 @@ public class JdbcOfferStore implements OfferStore {
                 RETURNING notifications_allowed
                 """, (rs, row) -> rs.getBoolean(1) ? Completion.NOTIFICATION_ELIGIBLE : Completion.STORED,
                 result.filtered() ? "FILTERED" : "PROCESSED", result.band() == null ? "UNCLASSIFIED" : result.band().name(),
-                result.match(), result.priority(), !result.filtered(), claim.offerId(), claim.revisionId(), claim.token())
+                result.match(), result.priority(), routeAllowed, claim.offerId(), claim.revisionId(), claim.token())
                 .stream().findFirst().orElse(Completion.STALE);
     }
 
@@ -367,27 +415,38 @@ public class JdbcOfferStore implements OfferStore {
 
     @Override
     public List<NotificationCandidate> notificationCandidates(MatchingBand band) {
+        String route = band == MatchingBand.DIGEST ? NotificationRoute.DIGEST.name() : NotificationRoute.PENDING.name();
         return jdbc.query("""
-                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id
+                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id,
+                    EXISTS (SELECT 1 FROM offer_assessment_batch b JOIN offer_assessment a ON a.batch_id=b.id
+                        AND a.search_profile_id=b.primary_profile_id
+                        WHERE b.id=l.current_assessment_batch_id AND a.evidence->>'eligibility'='EMERGENCY_ONLY') AS emergency
                 FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
                 LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
                 WHERE notifications_allowed AND l.processing_state = 'PROCESSED' AND l.user_decision = 'NONE'
                     AND l.notification_state = 'NOT_SENT' AND l.notification_attempted_at IS NULL
                     AND l.recommendation_band IN ('INSTANT','DIGEST','TRACKING')
-                    AND (?::text IS NULL OR l.recommendation_band = ?)
+                    AND (?::text IS NULL OR l.recommendation_band = ? OR l.current_assessment_batch_id IS NOT NULL AND ?='DIGEST')
+                """ + ROUTING_ALLOWED + """
                 ORDER BY l.priority_score DESC NULLS LAST, l.offer_id LIMIT ?
-                """, (rs, row) -> new NotificationCandidate(rs.getLong("id"), readOffer(rs)),
-                band == null ? null : band.name(), band == null ? null : band.name(), NOTIFICATION_LIMIT);
+                """, (rs, row) -> new NotificationCandidate(rs.getLong("id"), readOffer(rs), rs.getBoolean("emergency")),
+                band == null ? null : band.name(), band == null ? null : band.name(), band == null ? null : band.name(),
+                route, route, NOTIFICATION_LIMIT);
     }
 
     @Override
     public boolean reserveNotification(UUID offerId, long revisionId) {
+        return reserveNotification(offerId, revisionId, NotificationRoute.INSTANT);
+    }
+
+    @Override
+    public boolean reserveNotification(UUID offerId, long revisionId, NotificationRoute route) {
         return jdbc.update("""
-                UPDATE offer_lifecycle SET notification_state = 'UNKNOWN', notification_attempted_at = statement_timestamp()
+                UPDATE offer_lifecycle l SET notification_state = 'UNKNOWN', notification_attempted_at = statement_timestamp()
                 WHERE offer_id = ? AND current_revision_id = ? AND notifications_allowed
                     AND processing_state = 'PROCESSED' AND user_decision = 'NONE'
                     AND notification_state = 'NOT_SENT' AND notification_attempted_at IS NULL
-                """, offerId, revisionId) == 1;
+                """ + ROUTING_ALLOWED, offerId, revisionId, route.name(), route.name()) == 1;
     }
 
     private JobOfferRecord readOffer(ResultSet rs) throws SQLException {

@@ -160,6 +160,14 @@ SQL
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM active_candidate_profile'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM candidate_approved'
     printf 'PR #10 preserved V10 data on its V11 baseline.\n'
+    sql workdone_legacy >/dev/null <<'SQL'
+INSERT INTO offer_assessment (offer_id, search_profile_id, search_profile_revision, configuration_revision,
+    algorithm_version, evaluation_source, match_score, priority_score, band, evidence)
+SELECT o.id, p.id, 1, a.revision, 'synthetic-v11-assessment', 'MANUAL', 51, 62, 'TRACKING', '{"fixture": "v11"}'
+FROM job_offers o CROSS JOIN search_profile p CROSS JOIN active_configuration a
+WHERE o.fingerprint='fixture-writer-pr4' AND p.profile_key='JAVA_BACKEND';
+SQL
+    expect_sql 1 workdone_legacy -c "SELECT count(*) FROM offer_assessment WHERE algorithm_version='synthetic-v11-assessment'"
     snapshot_manual_baseline 11 > "$scratch/baseline-v11.json"
     backup_manual_baseline 11
 
@@ -176,14 +184,24 @@ SQL
     backup_manual_baseline 12
 
     legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
-        > "$scratch/up.log" 2>&1 || fail 'V16 fixture did not become healthy'
-    verify_flyway 16
-    expect_migrations 16 workdone_legacy
-    snapshot_manual_baseline 12 > "$scratch/after-v16.json"
-    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v16.json" || fail 'V16 changed V12 data or history'
+        > "$scratch/up.log" 2>&1 || fail 'V17 fixture did not become healthy'
+    verify_flyway 17
+    expect_migrations 17 workdone_legacy
+    snapshot_manual_baseline 12 > "$scratch/after-v17.json"
+    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v17.json" || fail 'V17 changed V12 data or history'
+    verify_unassessed_legacy
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM manual_offer_import'
-    printf 'V12 to V16 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
+    printf 'V12 to V17 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
 
+}
+
+verify_unassessed_legacy() {
+    expect_sql t workdone_legacy -c "
+        SELECT NOT EXISTS (SELECT 1 FROM offer_assessment_batch)
+            AND NOT EXISTS (SELECT 1 FROM offer_lifecycle WHERE current_assessment_batch_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM offer_assessment
+                WHERE offer_revision_id IS NOT NULL OR batch_id IS NOT NULL OR vocabulary_version IS NOT NULL)
+            AND EXISTS (SELECT 1 FROM offer_assessment WHERE algorithm_version='synthetic-v11-assessment')"
 }
 
 snapshot_manual_baseline() {
@@ -275,14 +293,15 @@ verify_backup_restoration() {
         expect_migrations "$baseline" workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-v$baseline.json" \
-            || fail "V$baseline logical restore did not match the pre-V16 snapshot"
+            || fail "V$baseline logical restore did not match the pre-V17 snapshot"
         start_restored_backend
-        verify_flyway 16
-        expect_migrations 16 workdone_legacy
+        verify_flyway 17
+        expect_migrations 17 workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-upgraded-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-upgraded-v$baseline.json" \
-            || fail "V$baseline restored data changed at V16"
-        printf 'V%s logical backup restored to a fresh cluster and migrated to V16.\n' "$baseline"
+            || fail "V$baseline restored data changed at V17"
+        verify_unassessed_legacy
+        printf 'V%s logical backup restored to a fresh cluster and migrated to V17.\n' "$baseline"
     done
 
     restore_fixture "$scratch/restored-v10" "$scratch/v10.dump" "$v10_image"

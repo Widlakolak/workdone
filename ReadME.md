@@ -173,9 +173,10 @@ zapisu. [Konfiguracja źródeł, limity i odbiór](infra/PROVIDERS.md)
 Ustawienia używane przez bieżącą ingestię są zapisywane jako niezmienne
 rewizje w PostgreSQL. REST i podpisane akcje Discord używają tej samej
 aktywnej rewizji. Każdy cykl przypina ustawienia na czas własnej pracy.
-V10 przygotowuje dziewięć wyłączonych szablonów profili. Ich rewizje
-można wybierać w konfiguracji, a dostawcy i scoring nadal korzystają z
-bieżących ustawień legacy. [Endpointy, dziedziczenie i rollback](infra/PERSISTENCE.md#konfiguracja-od-v10)
+V10 udostępnia dziewięć wyłączonych szablonów. Bieżące ustawienia
+legacy działają domyślnie. Właściciel może zapisać i aktywować rewizję
+z trybem `STRUCTURED_V1`, wybranymi profilami, kryteriami i rynkami.
+[Aktywacja i reguły dopasowania](infra/MATCHING.md)
 
 ## Kwalifikacja ofert i wynagrodzenia
 
@@ -190,16 +191,18 @@ od terminu wykonania. Budżet źródłowy zachowuje nieznany okres i podstawę
 rozliczenia. W [imporcie ręcznym](infra/MANUAL-IMPORT.md) można określić
 zakres prac, godziny, oba terminy i sposób rozliczenia.
 
-Kwalifikacja strukturalna jest podglądem do następnego etapu. Bieżące
-dopasowanie i routing nadal używają ustawień legacy.
-[API podglądu i reguły kwalifikacji](infra/ELIGIBILITY.md)
+W trybie strukturalnym kwalifikowalność poprzedza ocenę dowodów dla
+każdego profilu. Wynik dopasowania, priorytet i pokrycie dowodami mają
+osobne pola. Podgląd i historia są dostępne właścicielowi według
+konkretnej rewizji oferty. [API i historia ocen](infra/MATCHING.md#api-i-historia)
 
 ## ⚙️ Jak działa pipeline ofert
 
 Nowe i zmienione oferty są zapisywane jako rewizje przed dopasowaniem.
 Cykl dopasowuje najwyżej 32 pozycje, również z kolejki po wcześniejszych
-uruchomieniach. Jeden zatwierdzony profil kandydata dostarcza lokalny wektor
-na cały cykl. Przy braku zatwierdzenia oferty są zbierane i zapisywane, a
+uruchomieniach. Legacy używa lokalnego wektora, a tryb strukturalny
+zatwierdzonych faktów przypiętych do cyklu. Przy braku zatwierdzenia
+oferty są zbierane i zapisywane, a
 kolejka czeka bez zużywania prób. Po zatwierdzeniu kolejny cykl wznawia pracę.
 Odrzucone rewizje zachowują stan `FILTERED`. Po dopasowaniu zapisywane są
 wyniki i pasmo bieżącej rewizji, z zachowaniem decyzji użytkownika.
@@ -327,17 +330,9 @@ pozostają poza tym etapem.
   [Konfiguracja i próby odbiorowe](infra/PROVIDERS.md#freelancehunt)
 - [x] **04F** Greenhouse, Lever i Ashby z konfigurowalnymi tablicami,
   trwałym odpytywaniem i zachowaniem historii ofert.
-- [ ] **05A** Deterministyczna normalizacja nazw ról i technologii po polsku i angielsku.
-  Jawna aktywacja planowania wieloprofilowego. Niezależna ocena zatrudnienia
-  i projektów freelance. Uwzględnienie umiejętności przenoszalnych oraz
-  udokumentowanych kwalifikacji. Ocena warunków wykluczających przed
-  kosztowniejszym dopasowaniem, wyjaśnienie priorytetu i zapis pochodzenia
-  oceny. Warunki wykluczające obowiązują również przy wysokiej punktacji
-  i rekomendacjach awaryjnych.
-  Przykłady par to Developer i Programista, Software Engineer i Inżynier
-  oprogramowania, Data Analyst i Analityk danych oraz QA Tester i Tester
-  oprogramowania. Zachować rozróżnienia takie jak Java i JavaScript oraz
-  programista i kierownik zespołu inżynierskiego.
+- [x] **05A** Jawnie aktywowane dopasowanie wieloprofilowe, słownik PL–EN,
+  punktacja oparta na zatwierdzonych dowodach i niezmienna historia ocen.
+  [Reguły, API i korpus](infra/MATCHING.md)
 - [ ] **05B** Ocena wielojęzycznych modeli embeddingowych. Porównać lekkie modele
   lokalne, w tym warianty zgodne z ONNX, z bieżącym haszowaniem cech. Zmierzyć
   jakość, pamięć, CPU i opóźnienie na dwujęzycznym korpusie syntetycznym
@@ -352,7 +347,8 @@ pozostają poza tym etapem.
   wymagają oddzielnej weryfikacji prywatności, kosztów i dostępności. Surowe
   CV i prywatne fakty kandydata pozostają lokalne.
 - [ ] **05C** Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
-  i ograniczone dane wejściowe.
+  i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
+- [ ] **05D** Kalibracja punktacji, ocena na realnych ofertach i dostrojenie progów.
 - [ ] **06A** Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.

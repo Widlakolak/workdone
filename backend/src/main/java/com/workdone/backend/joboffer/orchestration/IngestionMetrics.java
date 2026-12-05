@@ -2,9 +2,13 @@ package com.workdone.backend.joboffer.orchestration;
 
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics.ProviderSummary;
+import com.workdone.backend.configuration.SettingsSnapshot.MatchingMode;
+import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.matching.AssessmentBatch;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.TreeMap;
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.RECEIVED_OFFERS;
 
@@ -28,6 +32,49 @@ public class IngestionMetrics {
     int instantFound;
     Integer candidateProfileVersion;
     boolean waitingForCandidateApproval;
+    MatchingMode matchingMode = MatchingMode.LEGACY;
+    Integer configurationRevision;
+    int configuredProfiles;
+    boolean waitingForStructuredConfiguration;
+    int evaluatedProfiles;
+    int evaluatedOffers;
+    int profileExclusions;
+    int allExcluded;
+    int noApplicableProfile;
+    int reviewRequired;
+    int emergency;
+    int missingEvidence;
+    int notificationRestrictions;
+    int assessmentWriteFailures;
+    int staleEvaluations;
+    int legacyFallbacks;
+    final Map<String, Integer> matchingDistribution = new TreeMap<>();
+    final Map<String, Integer> priorityDistribution = new TreeMap<>();
+    final Map<String, Integer> bands = new TreeMap<>();
+
+    void evaluated(AssessmentBatch batch) {
+        evaluatedOffers++;
+        if (batch.status() == AssessmentBatch.Status.NO_APPLICABLE_PROFILE) noApplicableProfile++;
+        if (batch.status() == AssessmentBatch.Status.EXCLUDED) allExcluded++;
+        for (var assessment : batch.assessments()) {
+            evaluatedProfiles++;
+            if (assessment.eligibility() == Eligibility.Outcome.EXCLUDED) profileExclusions++;
+            if (assessment.eligibility() == Eligibility.Outcome.REVIEW_REQUIRED) reviewRequired++;
+            if (assessment.eligibility() == Eligibility.Outcome.EMERGENCY_ONLY) emergency++;
+            if (assessment.qualification() != null && (assessment.qualification().mandatoryUncertainty()
+                    || assessment.qualification().coverage() < 70)) missingEvidence++;
+            if (!assessment.restrictions().instant()) notificationRestrictions++;
+            if (assessment.band() != null) {
+                bands.merge(assessment.band().name(), 1, Integer::sum);
+                matchingDistribution.merge(range(assessment.matchingScore()), 1, Integer::sum);
+                priorityDistribution.merge(range(assessment.priorityScore()), 1, Integer::sum);
+            }
+        }
+    }
+
+    private static String range(double score) {
+        return score < 25 ? "0–24" : score < 50 ? "25–49" : score < 75 ? "50–74" : "75–100";
+    }
 
     Report report(boolean completed) {
         var providerReports = providers.snapshot();
@@ -36,15 +83,26 @@ public class IngestionMetrics {
         return new Report(Instant.now(), completed, received, returnedOffers, duplicates, mustHaveFiltered,
                 processed, writeFailures, aiAttempts, aiSuccesses, aiFailures, aiSkips, localOnly,
                 instantFound, providerReports, created, changed, resumed, identityConflicts, invalidObservations,
-                candidateProfileVersion, waitingForCandidateApproval);
+                candidateProfileVersion, waitingForCandidateApproval, matchingMode, configurationRevision,
+                new StructuredReport(configuredProfiles, waitingForStructuredConfiguration, evaluatedProfiles, evaluatedOffers,
+                        profileExclusions, allExcluded, noApplicableProfile, reviewRequired, emergency, missingEvidence,
+                        notificationRestrictions, assessmentWriteFailures, staleEvaluations, legacyFallbacks,
+                        Map.copyOf(matchingDistribution), Map.copyOf(priorityDistribution), Map.copyOf(bands)));
     }
+
+    public record StructuredReport(int configuredProfiles, boolean waitingForConfiguration, int evaluatedProfiles, int evaluatedOffers,
+                                   int profileExclusions, int allExcluded, int noApplicableProfile, int reviewRequired,
+                                   int emergency, int missingEvidence, int notificationRestrictions, int assessmentWriteFailures,
+                                   int staleEvaluations, int legacyFallbacks, Map<String, Integer> matchingDistribution,
+                                   Map<String, Integer> priorityDistribution, Map<String, Integer> bands) {}
 
     public record Report(Instant finishedAt, boolean completed, long receivedOffers, int returnedOffers,
                          int duplicates, int mustHaveFiltered, int processed, int writeFailures,
                          int aiAttempts, int aiSuccesses, int aiFailures, int aiSkips, int localOnly,
                          int instantFound, Map<String, ProviderSummary> providers, int created, int changed,
                          int resumed, int identityConflicts, int invalidObservations,
-                         Integer candidateProfileVersion, boolean waitingForCandidateApproval) {
+                         Integer candidateProfileVersion, boolean waitingForCandidateApproval, MatchingMode matchingMode,
+                         Integer configurationRevision, StructuredReport assessments) {
         String totals() {
             return ("Odebrane=%d, zwrócone=%d, nowe=%d, zmienione=%d, duplikaty=%d, wznowione=%d, konflikty=%d, niepoprawne=%d, Must-Have=%d, przetworzone=%d, błędy zapisu=%d, "
                     + "AI=%d prób/%d ocen/%d niepowodzeń/%d pominięć, lokalnie=%d, INSTANT=%d")

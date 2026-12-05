@@ -112,7 +112,7 @@ public final class CandidateReview {
             case Project project -> List.of("project", normalized(project.name()), known(project.description()),
                     project.responsibilities(), project.technologies(), known(project.repositoryReference()));
             case Education school -> List.of("education", normalized(school.institution()), known(school.field()), known(school.start()),
-                    known(school.end()), school.completion());
+                    known(school.end()), school.completion(), known(school.degree()));
             case Course course -> List.of("course", normalized(course.name()), known(course.issuer()), known(course.completionDate()), known(course.credential()));
             case Language language -> List.of("language", language.name(), language.proficiency());
         };

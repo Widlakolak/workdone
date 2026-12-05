@@ -2,6 +2,7 @@ package com.workdone.backend.profile.domain;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.net.URI;
 import java.text.Normalizer;
@@ -27,6 +28,7 @@ public sealed interface CandidateFact {
     enum Context { COMMERCIAL, PERSONAL_PROJECT, EDUCATION, COURSE, SELF_REPORTED, UNKNOWN }
     enum Collaboration { EMPLOYMENT, CONTRACT, INTERNSHIP, VOLUNTEER, UNKNOWN }
     enum Completion { COMPLETED, INCOMPLETE, ONGOING, UNKNOWN }
+    enum Degree { BACHELOR, MASTER, DOCTORATE, OTHER }
     enum SkillCategory { LANGUAGE, FRAMEWORK, DATABASE, TOOL, METHOD, OTHER, UNKNOWN }
     enum Proficiency { A1, A2, B1, B2, C1, C2, NATIVE, UNKNOWN }
 
@@ -46,9 +48,9 @@ public sealed interface CandidateFact {
             }
         }
 
-        LocalDate firstDay() { return firstDay(value, precision); }
+        public LocalDate firstDay() { return firstDay(value, precision); }
 
-        LocalDate lastDay() {
+        public LocalDate lastDay() {
             return switch (precision) {
                 case YEAR -> firstDay().withDayOfYear(firstDay().lengthOfYear());
                 case MONTH -> firstDay().withDayOfMonth(firstDay().lengthOfMonth());
@@ -101,8 +103,11 @@ public sealed interface CandidateFact {
         }
     }
 
-    record Education(String institution, String field, DateValue start, DateValue end,
-                     Completion completion) implements CandidateFact {
+    record Education(String institution, String field, DateValue start, DateValue end, Completion completion,
+                     @JsonInclude(JsonInclude.Include.NON_NULL) Degree degree) implements CandidateFact {
+        public Education(String institution, String field, DateValue start, DateValue end, Completion completion) {
+            this(institution, field, start, end, completion, null);
+        }
         public Education {
             institution = text(institution, 100);
             field = optional(field, 100);

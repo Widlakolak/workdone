@@ -4,6 +4,8 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.common.util.ProviderErrorType;
 import com.workdone.backend.common.util.ProviderRunMetrics.Row;
+import com.workdone.backend.configuration.ConfigurationStore;
+import com.workdone.backend.configuration.SettingsSnapshot.MatchingMode;
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
@@ -12,6 +14,7 @@ import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.ingestion.SearchPlanner;
+import com.workdone.backend.joboffer.matching.StructuredMatching;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore.Claim;
@@ -21,6 +24,7 @@ import com.workdone.backend.profile.service.CandidateProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -47,9 +51,15 @@ public class OfferIngestionOrchestrator {
     private final DynamicConfigService config;
     private final AiExecutionPolicy aiPolicy;
     private final ProviderErrorMetrics providerErrors;
+    private StructuredMatching structured;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile IngestionMetrics.Report lastReport;
+
+    @Autowired
+    void initializeStructuredMatching(StructuredMatching matching) {
+        structured = matching;
+    }
 
     public IngestionMetrics.Report lastReport() {
         return lastReport;
@@ -60,26 +70,82 @@ public class OfferIngestionOrchestrator {
         if (!running.compareAndSet(false, true)) return;
         var metrics = new IngestionMetrics();
         boolean completed = false;
-        var budget = aiPolicy.startRun();
-        try (var settings = config.pinLegacySettings()) {
-            var candidate = candidateProfile.approvedRepresentation().orElse(null);
-            metrics.candidateProfileVersion = candidate == null ? null : candidate.version();
-            metrics.waitingForCandidateApproval = candidate == null;
-            var observations = collect(metrics);
-            if (candidate != null && !Thread.currentThread().isInterrupted())
-                process(observations, metrics, budget, candidate.vector());
+        try {
+            var active = structured == null ? null : config.active();
+            if (active != null) {
+                metrics.configurationRevision = active.revision().revision();
+                metrics.matchingMode = active.revision().configuration().settings().effectiveMatchingMode();
+            }
+            if (metrics.matchingMode == MatchingMode.STRUCTURED_V1) runStructured(active, metrics);
+            else runLegacy(active, metrics);
             completed = !Thread.currentThread().isInterrupted();
         } catch (RuntimeException e) {
             log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
         } finally {
             try {
-                metrics.aiAttempts = budget.attempts();
                 lastReport = metrics.report(completed);
                 log.info("Ingestion completed={} {}", completed, lastReport.totals());
                 lastReport.providers().forEach((provider, results) ->
                         log.info("Provider {} {} sources={}", provider, results.total(), results.sources()));
             } finally {
                 running.set(false);
+            }
+        }
+    }
+
+    private void runLegacy(ConfigurationStore.Active active, IngestionMetrics metrics) {
+        var budget = aiPolicy.startRun();
+        try (var settings = active == null ? config.pinLegacySettings()
+                : config.pinLegacySettings(active.revision().configuration().settings().legacy())) {
+            var candidate = candidateProfile.approvedRepresentation().orElse(null);
+            metrics.candidateProfileVersion = candidate == null ? null : candidate.version();
+            metrics.waitingForCandidateApproval = candidate == null;
+            var observations = collect(searchParameters.getContexts(), metrics);
+            if (candidate != null && !Thread.currentThread().isInterrupted())
+                process(observations, metrics, budget, candidate.vector());
+        } finally {
+            metrics.aiAttempts = budget.attempts();
+        }
+    }
+
+    private void runStructured(ConfigurationStore.Active active, IngestionMetrics metrics) {
+        metrics.waitingForStructuredConfiguration = true;
+        var plan = structured.pin(active);
+        metrics.configuredProfiles = plan.enabledProfiles();
+        metrics.waitingForStructuredConfiguration = !plan.usable();
+        metrics.candidateProfileVersion = plan.candidateVersion();
+        metrics.waitingForCandidateApproval = plan.candidateVersion() == null;
+        if (!plan.usable() || Thread.currentThread().isInterrupted()) return;
+        var observations = collect(plan.searches(), metrics);
+        if (plan.context() == null || Thread.currentThread().isInterrupted()) return;
+        for (var claim : store.claimPending()) {
+            if (Thread.currentThread().isInterrupted()) return;
+            var row = observations.get(claim.revisionId());
+            if (row == null || claim.attempt() > 1) {
+                if (row == null) row = recoveredFrom(claim.offer(), metrics);
+                metrics.resumed++;
+                row.increment(RESUMED);
+            }
+            var offer = claim.offer();
+            try {
+                var batch = structured.evaluate(offer, plan.context());
+                metrics.evaluated(batch);
+                var completion = store.finishStructured(claim, batch);
+                if (!completion.stored()) {
+                    metrics.staleEvaluations++;
+                    continue;
+                }
+                metrics.processed++;
+                row.increment(PROCESSED);
+                var primary = batch.primary();
+                if (primary != null && primary.band() == MatchingBand.INSTANT) {
+                    metrics.instantFound++;
+                    if (completion == Completion.NOTIFICATION_ELIGIBLE)
+                        send(offer.withMatchingScore(primary.matchingScore()).withPriorityScore(primary.priorityScore()), claim.revisionId());
+                }
+            } catch (RuntimeException e) {
+                metrics.assessmentWriteFailures++;
+                fail(claim, metrics, row, e);
             }
         }
     }
@@ -93,8 +159,7 @@ public class OfferIngestionOrchestrator {
         }
     }
 
-    private Map<Long, Row> collect(IngestionMetrics metrics) {
-        List<SearchContext> contexts = searchParameters.getContexts();
+    private Map<Long, Row> collect(List<SearchContext> contexts, IngestionMetrics metrics) {
         var observations = new HashMap<Long, Row>();
         for (var request : SearchPlanner.plan(providers, contexts, metrics.providers)) {
             fetch(request, observations, metrics);
@@ -224,7 +289,8 @@ public class OfferIngestionOrchestrator {
                     send(graded, work.claim().revisionId());
                 }
             }
-            if (notificationEligible && (best == null || graded.priorityScore() > best.offer().priorityScore())) {
+            if (notificationEligible && (band == MatchingBand.INSTANT || band == MatchingBand.DIGEST)
+                    && (best == null || graded.priorityScore() > best.offer().priorityScore())) {
                 best = new Prepared(work.claim(), graded, work.row());
             }
             try {
@@ -240,7 +306,12 @@ public class OfferIngestionOrchestrator {
             }
         }
         if (best != null && !initialInstant && config.isBestOfferFallbackEnabled()) {
-            send(best.offer(), best.claim().revisionId());
+            metrics.legacyFallbacks++;
+            try {
+                notifications.legacyFallback(best.offer(), best.claim().revisionId());
+            } catch (RuntimeException e) {
+                log.warn("Offer fallback notification failed ({})", e.getClass().getSimpleName());
+            }
         }
     }
 
