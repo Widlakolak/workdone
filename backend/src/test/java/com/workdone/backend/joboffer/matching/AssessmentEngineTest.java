@@ -228,6 +228,19 @@ class AssessmentEngineTest {
     }
 
     @Test
+    void retainsUnsupportedMandatoryRequirementEvenWhenOtherEvidenceIsStrong() {
+        var offer = job("Senior Java Backend Developer", """
+                Requirements:
+                Java and Spring Boot and active security clearance.
+                3 years of commercial experience with Java.
+                """);
+        var assessment = engine.evaluate(offer, context(List.of(backend(true, List.of())), candidate())).primary();
+        assertThat(assessment.qualification().mandatoryUncertainty()).isTrue();
+        assertThat(assessment.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(assessment.restrictions().instant()).isFalse();
+    }
+
+    @Test
     void isolatesProfileExclusionAndSelectsStablePrimary() {
         var integration = profile(SearchProfile.Key.INTEGRATION_AUTOMATION, true, Priority.HIGH, List.of(),
                 List.of("integration"), null);

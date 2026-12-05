@@ -112,7 +112,10 @@ public final class AssessmentEngine {
         var knownSkills = evidence.skills().stream().flatMap(req -> req.alternatives().stream()).distinct().toList();
         var criteria = settings.criteria();
         boolean constrained = matches(criteria.required(), title, knownSkills) || matches(criteria.preferred(), title, knownSkills);
-        if (key == SearchProfile.Key.OTHER_INCOME) return constrained;
+        if (key == SearchProfile.Key.OTHER_INCOME) {
+            return criteria.required() != null && !criteria.required().isEmpty()
+                    ? criteria.required().stream().allMatch(label -> matches(List.of(label), title, knownSkills)) : constrained;
+        }
         return evidence.roles().stream().anyMatch(roles(settings)::contains) || constrained || matches(criteria.keywords(), title, knownSkills);
     }
 

@@ -33,8 +33,8 @@ rolami ma mniejszą wagę niż równoważny alias.
 
 Ekstrakcja korzysta z nagłówków i jawnych sformułowań. Rozróżnia wymagane
 i preferowane umiejętności, alternatywy, staż, poziom, język, dyplom,
-równoważne doświadczenie i obowiązki. Sprzeczne lub niejednoznaczne
-wymagania są oznaczane do przeglądu. Pozycje w ocenie odnoszą się do
+równoważne doświadczenie i obowiązki. Sprzeczne, niejednoznaczne lub
+nierozpoznane wymagania obowiązkowe są oznaczane do przeglądu. Pozycje w ocenie odnoszą się do
 rewizji oferty i indeksów wpisów w zatwierdzonej wersji kandydata.
 
 Ocena używa wyłącznie zaakceptowanych faktów. Staż zawodowy i komercyjny

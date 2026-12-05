@@ -31,6 +31,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final Pattern NEGATION = pattern("not required|no .* required|do not require|not necessary|niewymagan\\p{L}*|nie wymagamy|nie jest wymagan\\p{L}*|bez wymaganego");
     private static final Pattern DEGREE = pattern("degree|bachelor|master|dyplom|wyksztalcenie wyzsze|licencjat|magister");
     private static final Pattern ALTERNATIVE = pattern("or|lub|albo");
+    private static final Pattern CONJUNCTION = pattern("and|or|i|lub|albo");
     private static final Pattern COMMERCIAL = pattern("commercial|komercyjn\\p{L}*");
     private static final Pattern LANGUAGE = Pattern.compile("\\b(english|angielski\\p{L}*|polish|polski\\p{L}*|german|niemiecki\\p{L}*)\\b");
     private static final Pattern CEFR = pattern("[abc][12]|native|fluent|biegly|biegla");
@@ -105,8 +106,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                             ? (next.commercial() && next.strength() == REQUIRED ? next : before) : next);
                 }
                 var extracted = RequirementEvidence.extract(offer, (strength == REQUIRED ? "required " : "preferred ") + part, null);
-                if (strength == REQUIRED && groups.isEmpty() && extracted.experience().isEmpty() && extracted.degrees().isEmpty()
-                        && part.matches(".*\\b(?:experience|doswiadczeni\\p{L}*)\\b.*")) addBounded(ambiguous, List.of(ref));
+                if (strength == REQUIRED && unresolved(part, groups, extracted)) addBounded(ambiguous, List.of(ref));
                 if (experience.size() < 8) for (var req : extracted.experience()) {
                     if (experience.size() >= 8) break;
                     if (groups.size() > 1) {
@@ -170,6 +170,15 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         String normalized = fold(text);
         return TRANSFER.entrySet().stream().filter(entry -> entry.getValue().matcher(normalized).find())
                 .map(Map.Entry::getKey).sorted().toList();
+    }
+
+    private static boolean unresolved(String part, List<List<String>> groups, RequirementEvidence evidence) {
+        if (part.codePoints().noneMatch(Character::isLetterOrDigit)
+                || !evidence.experience().isEmpty() || !evidence.degrees().isEmpty()
+                || LANGUAGE.matcher(part).find() || !transferTags(part).isEmpty()) return false;
+        if (groups.isEmpty()) return MatchingVocabulary.roles(part).isEmpty();
+        return CONJUNCTION.splitAsStream(part).map(String::strip).filter(value -> value.length() > 2)
+                .anyMatch(value -> MatchingVocabulary.skills(value).isEmpty() && MatchingVocabulary.roles(value).isEmpty());
     }
 
     private static List<List<String>> groups(String part) {
