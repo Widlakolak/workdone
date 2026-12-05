@@ -2,7 +2,9 @@ package com.workdone.backend.joboffer.ingestion;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +18,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
 
 import static com.workdone.backend.common.util.ProviderErrorType.*;
 
@@ -24,6 +27,8 @@ public final class ProviderJson {
     private static final ObjectMapper JSON = new ObjectMapper(JsonFactory.builder()
             .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(32).maxTokenCount(100_000)
                     .maxStringLength(MAX_BYTES).build()).build());
+
+    private static final ObjectReader RESPONSE = JSON.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private ProviderJson() {}
 
@@ -49,6 +54,16 @@ public final class ProviderJson {
 
     public static <T> Page<T> jobs(RestClient.RequestHeadersSpec<?> request, Class<T> type, String totalField,
                                   int maxBytes) throws Exception {
+        return read(request, maxBytes, RESPONSE, (root, headers) -> decodeJobs(root, type, totalField));
+    }
+
+    public static <T> T read(RestClient.RequestHeadersSpec<?> request, int maxBytes,
+                             BiFunction<JsonNode, HttpHeaders, T> decode) throws Exception {
+        return read(request, maxBytes, RESPONSE.with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS), decode);
+    }
+
+    private static <T> T read(RestClient.RequestHeadersSpec<?> request, int maxBytes, ObjectReader reader,
+                              BiFunction<JsonNode, HttpHeaders, T> decode) throws Exception {
         if (maxBytes < 1 || maxBytes > MAX_BYTES) throw new IllegalArgumentException("Invalid provider response limit");
         var task = new FutureTask<>(() -> request.accept(MediaType.APPLICATION_JSON)
                 .exchange((outbound, response) -> {
@@ -62,7 +77,13 @@ public final class ProviderJson {
                     if (response.getHeaders().getContentLength() > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
                     byte[] body = response.getBody().readNBytes(maxBytes + 1);
                     if (body.length > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
-                    return decode(body, type, totalField);
+                    try {
+                        JsonNode root = reader.readTree(body);
+                        if (root == null || !root.isObject()) throw new RequestFailure(INVALID_RESPONSE);
+                        return decode.apply(root, response.getHeaders());
+                    } catch (IOException e) {
+                        throw new RequestFailure(INVALID_RESPONSE);
+                    }
                 }));
         Thread.ofVirtual().start(task);
         try {
@@ -76,27 +97,21 @@ public final class ProviderJson {
         }
     }
 
-    private static <T> Page<T> decode(byte[] body, Class<T> type, String totalField) {
-        try {
-            var root = JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                    .readTree(body);
-            if (root == null || !root.path("jobs").isArray() || root.path("success").isBoolean() && !root.get("success").booleanValue())
-                throw new RequestFailure(INVALID_RESPONSE);
-            var items = new ArrayList<T>();
-            for (JsonNode job : root.path("jobs")) {
-                try {
-                    var id = job.path("id");
-                    items.add(job.isObject() && (id.isMissingNode() || id.isNull() || id.isIntegralNumber() || id.isTextual())
-                            ? JSON.treeToValue(job, type) : null);
-                } catch (IOException | IllegalArgumentException e) {
-                    items.add(null);
-                }
-            }
-            return new Page<>(items, nonnegative(root.path(totalField)),
-                    nonnegative(root.path("pageIndex")), nonnegative(root.path("totalPages")));
-        } catch (IOException e) {
+    private static <T> Page<T> decodeJobs(JsonNode root, Class<T> type, String totalField) {
+        if (!root.path("jobs").isArray() || root.path("success").isBoolean() && !root.get("success").booleanValue())
             throw new RequestFailure(INVALID_RESPONSE);
+        var items = new ArrayList<T>();
+        for (JsonNode job : root.path("jobs")) {
+            try {
+                var id = job.path("id");
+                items.add(job.isObject() && (id.isMissingNode() || id.isNull() || id.isIntegralNumber() || id.isTextual())
+                        ? JSON.treeToValue(job, type) : null);
+            } catch (IOException | IllegalArgumentException e) {
+                items.add(null);
+            }
         }
+        return new Page<>(items, nonnegative(root.path(totalField)),
+                nonnegative(root.path("pageIndex")), nonnegative(root.path("totalPages")));
     }
 
     private static Integer nonnegative(JsonNode value) {

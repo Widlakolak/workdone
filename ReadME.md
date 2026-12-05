@@ -148,10 +148,11 @@ POST /api/admin/test/show-panel
 
 ## Źródła i diagnostyka
 
-Obsługiwane źródła to Jooble, Jobicy, Remotive i kanały RSS We Work
-Remotely oraz opcjonalnego Remote OK. Włącza się je osobnymi flagami
-`WORKDONE_JOOBLE_ENABLED`, `WORKDONE_JOBICY_ENABLED`, `WORKDONE_REMOTIVE_ENABLED`, `WORKDONE_SOLID_JOBS_ENABLED`
-i `WORKDONE_RSS_ENABLED`. Remote OK pozostaje domyślnie wyłączony.
+Obsługiwane źródła obejmują Jooble, Jobicy, Remotive, SOLID.Jobs oraz
+kanały RSS We Work Remotely i Remote OK. Projekty freelance udostępnia
+Freelancehunt przez REST API v2. Integracja jest domyślnie wyłączona.
+Wymaga tokenu konta, potwierdzenia warunków dostępu przez właściciela
+i jawnych identyfikatorów umiejętności w trybie legacy.
 
 Przypięta konfiguracja legacy wciąż steruje cyklem. Planer grupuje
 kryteria prowadzące do tego samego zapytania. Adaptery zachowują poprawne
@@ -177,6 +178,12 @@ Właściciel może podejrzeć kwalifikację zapisanej rewizji oferty dla
 włączonych profili z aktywnej lub wskazanej rewizji konfiguracji.
 Podgląd uwzględnia tryb pracy, zasięg geograficzny, biuro, seniority
 i reguły wynagrodzeń. Zwraca wynik, kody przyczyn i ograniczone dowody.
+Typ oferty jest niezależny od umowy, więc umowa B2B może dotyczyć
+zatrudnienia. Podgląd pokazuje budżet ogłoszenia Freelancehunt z walutą,
+dostępność projektu i ograniczenia Plus. Termin składania ofert jest osobny
+od terminu wykonania. Budżet źródłowy zachowuje nieznany okres i podstawę
+rozliczenia. W [imporcie ręcznym](infra/MANUAL-IMPORT.md) można określić
+zakres prac, godziny, oba terminy i sposób rozliczenia.
 
 Kwalifikacja strukturalna jest podglądem do następnego etapu. Bieżące
 dopasowanie i routing nadal używają ustawień legacy.
@@ -311,9 +318,14 @@ pozostają poza tym etapem.
 
 - [x] **04D** SOLID.Jobs oraz domyślna regresja PostgreSQL 15.4.
   [Kontrakt, budżety i stan polskich źródeł](infra/PROVIDERS.md#solidjobs)
+- [x] **04E** Freelancehunt i ręczny import projektów z oceną wynagrodzeń.
+  [Konfiguracja i próby odbiorowe](infra/PROVIDERS.md#freelancehunt)
+- [ ] **04F** Konfigurowalne źródła ofert pracodawców przez oficjalne
+  interfejsy ATS Greenhouse, Lever i Ashby.
 - [ ] **05A** Deterministyczna normalizacja nazw ról i technologii po polsku i angielsku.
   Zaplanowano wieloprofilowe dopasowanie i wyjaśnialną ocenę kwalifikacji
-  oraz priorytetu.
+  oraz priorytetu. Kwalifikacja projektów freelance i umiejętności
+  przenoszalne będą oceniane niezależnie od udokumentowanych kwalifikacji.
   Przykłady par to Developer i Programista, Software Engineer i Inżynier
   oprogramowania, Data Analyst i Analityk danych oraz QA Tester i Tester
   oprogramowania. Zachować rozróżnienia takie jak Java i JavaScript oraz
@@ -331,8 +343,14 @@ pozostają poza tym etapem.
   pozostają nieporównywalne także przy równych wymiarach. Dostawcy zewnętrzni
   wymagają oddzielnej weryfikacji prywatności, kosztów i dostępności. Surowe
   CV i prywatne fakty kandydata pozostają lokalne.
+- [ ] **05C** Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
+  i ograniczone dane wejściowe.
+- [ ] **06A** Trwały outbox powiadomień.
+- [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
+- [ ] **06D** Raportowanie powiadomień i dostawców.
 - [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,
   weryfikacja pgvector, sprzętu, zużycia zasobów i odłożonej regresji.
   Zachować pierwotny PGDATA do akceptacji. Zmienić domyślną wersję CI
   po pomyślnej migracji produkcji.
+- [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.

@@ -146,6 +146,14 @@ workdone:
       divisions: "${WORKDONE_SOLID_JOBS_DIVISIONS:IT}"
       search-terms: "${WORKDONE_SOLID_JOBS_SEARCH_TERMS:}"
       experiences: "${WORKDONE_SOLID_JOBS_EXPERIENCES:}"
+    freelancehunt:
+      enabled: ${WORKDONE_FREELANCEHUNT_ENABLED:false}
+      access-confirmed: "${WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED:false}"
+      token: "${FREELANCEHUNT_API_TOKEN:}"
+      skill-ids: "${WORKDONE_FREELANCEHUNT_SKILL_IDS:}"
+      max-pages: "${WORKDONE_FREELANCEHUNT_MAX_PAGES:3}"
+      max-results: "${WORKDONE_FREELANCEHUNT_MAX_RESULTS:30}"
+      poll-interval-minutes: "${WORKDONE_FREELANCEHUNT_POLL_INTERVAL_MINUTES:120}"
 
 logging:
   level:

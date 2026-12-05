@@ -15,15 +15,23 @@ public record SearchContext(
         String location,       // Gdzie szukamy (np. Polska)
         boolean remoteOnly,    // Czy tylko oferty zdalne
         Integer maxResults,    // Limit wyników na jedno zapytanie
-        String industry        // Branża (przydatne np. dla API Jobicy)
+        String industry,
+        Target target
 ) {
     public static final String REMOTE_GLOBAL = "REMOTE_GLOBAL";
+
+    public enum Target { LEGACY, EMPLOYMENT, FREELANCE, BOTH }
+
+    public SearchContext(List<String> keywords, String location, boolean remoteOnly, Integer maxResults, String industry) {
+        this(keywords, location, remoteOnly, maxResults, industry, Target.LEGACY);
+    }
 
     public SearchContext {
         keywords = keywords == null ? List.of() : keywords.stream().filter(Objects::nonNull)
                 .map(keyword -> keyword.strip().replaceAll("(?U)\\s+", " ").toLowerCase(Locale.ROOT))
                 .filter(keyword -> !keyword.isEmpty()).distinct().limit(32).toList();
         location = location == null ? null : location.strip();
+        target = target == null ? Target.LEGACY : target;
     }
 
     public int resultLimit(int defaultLimit, int maximum) {

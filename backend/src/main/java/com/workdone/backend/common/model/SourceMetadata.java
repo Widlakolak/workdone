@@ -9,7 +9,15 @@ import java.util.List;
 public record SourceMetadata(String candidateLocation, String employerLocation, String workMode,
                              List<String> employmentTypes, String seniority, List<String> categories, String updated,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean technologyInferred,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) ListingDetails listing) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) ListingDetails listing,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Opportunity opportunity) {
+    public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
+                          List<String> employmentTypes, String seniority, List<String> categories, String updated,
+                          Boolean technologyInferred, ListingDetails listing) {
+        this(candidateLocation, employerLocation, workMode, employmentTypes, seniority, categories, updated,
+                technologyInferred, listing, null);
+    }
+
     public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
                           List<String> employmentTypes, String seniority, List<String> categories, String updated,
                           Boolean technologyInferred) {

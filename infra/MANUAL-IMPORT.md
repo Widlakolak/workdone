@@ -9,7 +9,7 @@ Odpowiedzi zawierające dane importu mają `Cache-Control: no-store`.
 | Dane wejściowe | Wynik |
 | --- | --- |
 | URL i opis zawierający co najmniej 24 litery lub cyfry | Zapis oferty |
-| URL, tytuł i co najmniej jedna informacja o lokalizacji, trybie pracy, umowie, poziomie, wynagrodzeniu lub technologiach | Zapis oferty z pól strukturalnych |
+| URL, tytuł i co najmniej jedna informacja o lokalizacji, trybie pracy, umowie, poziomie, wynagrodzeniu, technologiach lub projekcie | Zapis oferty z pól strukturalnych |
 | Sam URL lub URL z niepełnymi danymi | Trwały szkic do uzupełnienia. Adres służy wyłącznie jako odnośnik, aplikacja go nie pobiera |
 | Opis bez URL, zawierający co najmniej 48 liter lub cyfr | Zapis oferty z UUID i pustym polem URL |
 
@@ -27,6 +27,11 @@ albo `null`. Pola
 | `employerLocation`, `candidateLocation` | Do 160 jednostek UTF-16 każde. Zakres kandydatów podaje się niezależnie od siedziby |
 | `workMode` | `REMOTE`, `HYBRID`, `ONSITE`, `UNKNOWN` |
 | `employmentTypes` | Do 4 pozycji. `EMPLOYMENT`, `BUSINESS_TO_BUSINESS`, `CIVIL_CONTRACT`, `FREELANCE` |
+| `opportunityType` | `EMPLOYMENT`, `FREELANCE_PROJECT`, `SHORT_TERM_CONTRACT`, `CONSULTING`, `OTHER`, `UNKNOWN` |
+| `project.scope` | Zakres prac do 4000 jednostek UTF-16. Może zastąpić opis w warunkach zapisu oferty |
+| `project.estimatedHours` | Dodatnia liczba do 10 000, maksymalnie dwa miejsca po przecinku |
+| `project.estimatedDurationDays` | Liczba całkowita od 1 do 3650 dni |
+| `project.applicationDeadline`, `project.deliveryDeadline` | Osobne daty `YYYY-MM-DD` z zakresu 1900–2100. Termin zgłoszenia i termin wykonania |
 | `seniority` | `INTERN`, `TRAINEE`, `JUNIOR`, `MID`, `SENIOR`, `LEAD`, `PRINCIPAL`, `STAFF`, `MANAGER`, `HEAD`, `DIRECTOR`, `UNKNOWN` |
 | `salaryText` | Tekst wynagrodzenia do 960 jednostek UTF-16 |
 | `salary` | Co najmniej jedna z granic `minimum` lub `maximum`, dodatnia liczba do 100 000 000 z maksymalnie dwoma miejscami po przecinku. Opcjonalne `currency` według ISO 4217, `period` (`HOURLY`, `DAILY`, `WEEKLY`, `MONTHLY`, `ANNUAL`, `FIXED_PROJECT`), `basis` (`GROSS`, `NET`, `INVOICE`), `vat` (`INCLUDED`, `EXCLUDED`), `contract` (jak w `employmentTypes`) |
@@ -47,6 +52,14 @@ oznacza listę jako wywnioskowaną. Pozostałe wartości niewpisane przez
 właściciela pozostają nieznane. Podgląd kwalifikowalności może niezależnie
 odczytać jawne przesłanki z opisu. Pola strukturalne wynagrodzenia mają
 pierwszeństwo przed opisem kwoty.
+
+Typ oferty i rodzaj umowy podaje się niezależnie. Dla projektu bez
+publicznego URL wystarczy odpowiednio długi opis lub zakres prac. URL
+z samym `opportunityType` pozostaje szkicem. Kwotę projektu przekazuje się w
+`salary` z walutą i faktycznym okresem rozliczenia, np. `FIXED_PROJECT`,
+`HOURLY` lub `DAILY`. Szacowane godziny dotyczą całego projektu. Podgląd
+zachowuje podany okres i godziny, bez przeliczania budżetu projektu na
+pensję miesięczną.
 
 ## API właściciela
 
@@ -166,7 +179,8 @@ której bieżący endpoint nie dostarcza.
 Po ukończeniu MVP pozostają wszystkie dotychczasowe próby na QNAP oraz
 ręczne sprawdzenie trybów URL z opisem, uzupełnienia szkicu i importu
 wiadomości bez URL. Zakres obejmuje również duplikaty, zachowanie
-metadanych, podgląd kwalifikowalności, przetworzenie po zatwierdzeniu profilu,
+metadanych, podgląd kwalifikowalności, projekty ze stawką godzinową i ceną
+ryczałtową, przetworzenie po zatwierdzeniu profilu,
 brak powiadomień, trwałość po restarcie i zużycie zasobów. Plan migracji
 PostgreSQL 15.4 do 17 pozostaje w etapie 07 i zakłada weryfikację zachowania
 danych w oddzielnym klastrze docelowym.

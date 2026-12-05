@@ -11,7 +11,10 @@ unset DB_NAME DB_USERNAME DB_PASSWORD WORKDONE_OWNER_TOKEN WORKDONE_PROFILE_HOST
     JOOBLE_API_KEY WORKDONE_JOOBLE_ENABLED WORKDONE_RSS_ENABLED WORKDONE_REMOTIVE_ENABLED WORKDONE_JOBICY_ENABLED \
     WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED WORKDONE_RSS_REMOTE_OK_ENABLED WORKDONE_RSS_REQUEST_TIMEOUT \
     WORKDONE_RSS_MAX_RESPONSE_BYTES WORKDONE_SOLID_JOBS_ENABLED WORKDONE_SOLID_JOBS_CAMPAIGN \
-    WORKDONE_SOLID_JOBS_DIVISIONS WORKDONE_SOLID_JOBS_SEARCH_TERMS WORKDONE_SOLID_JOBS_EXPERIENCES
+    WORKDONE_SOLID_JOBS_DIVISIONS WORKDONE_SOLID_JOBS_SEARCH_TERMS WORKDONE_SOLID_JOBS_EXPERIENCES \
+    WORKDONE_FREELANCEHUNT_ENABLED WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED FREELANCEHUNT_API_TOKEN \
+    WORKDONE_FREELANCEHUNT_SKILL_IDS WORKDONE_FREELANCEHUNT_MAX_PAGES WORKDONE_FREELANCEHUNT_MAX_RESULTS \
+    WORKDONE_FREELANCEHUNT_POLL_INTERVAL_MINUTES
 export COMPOSE_REMOVE_ORPHANS=false
 
 fail() {
@@ -161,12 +164,12 @@ for variant in (base, proxy, isolated):
     assert not any(key.startswith("WORKDONE_OFFER_AI_") and key.endswith("_API_KEY") for key in env)
     assert all(env[name] == "false" for name in (
         "DISCORD_INSTANT_ENABLED", "DISCORD_DIGEST_ENABLED", "WORKDONE_JOOBLE_ENABLED",
-        "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED", "WORKDONE_SOLID_JOBS_ENABLED"))
+        "WORKDONE_RSS_ENABLED", "WORKDONE_REMOTIVE_ENABLED", "WORKDONE_JOBICY_ENABLED", "WORKDONE_SOLID_JOBS_ENABLED", "WORKDONE_FREELANCEHUNT_ENABLED", "WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED"))
     assert env["WORKDONE_RSS_WE_WORK_REMOTELY_ENABLED"] == "true"
     assert env["WORKDONE_RSS_REMOTE_OK_ENABLED"] == "false"
     assert env["WORKDONE_RSS_REQUEST_TIMEOUT"] == "8s" and env["WORKDONE_RSS_MAX_RESPONSE_BYTES"] == "2097152"
     assert all(not env[name] for name in ("DISCORD_TOKEN", "DISCORD_PUBLIC_KEY", "DISCORD_INSTANT_URL",
-                                          "DISCORD_DIGEST_URL", "JOOBLE_API_KEY"))
+                                          "DISCORD_DIGEST_URL", "JOOBLE_API_KEY", "FREELANCEHUNT_API_TOKEN"))
 assert "reverse-proxy" not in base["networks"]
 assert proxy["networks"]["reverse-proxy"]["external"]
 assert proxy["services"][backend]["networks"]["reverse-proxy"]["aliases"] == ["workdone-backend"]
@@ -274,8 +277,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 14
-expect_migrations 14 workdone_clean
+verify_flyway 15
+expect_migrations 15 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -354,20 +357,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='14'" > "$scratch/v14-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='15'" > "$scratch/v15-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V14 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V15 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 14
-expect_migrations 14 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='14'" > "$scratch/v14-restart.json"
-cmp -s "$scratch/v14-history.json" "$scratch/v14-restart.json" || fail 'V14 was reapplied on restart'
+verify_flyway 15
+expect_migrations 15 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='15'" > "$scratch/v15-restart.json"
+cmp -s "$scratch/v15-history.json" "$scratch/v15-restart.json" || fail 'V15 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V14 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V15 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"
@@ -383,7 +386,7 @@ assert before["missing"] == ["DESCRIPTION_OR_STRUCTURED_DETAILS"]
 assert after["draft"]["sourceUrl"] == before["sourceUrl"]
 PYTEST
 
-manual_body='{"sourcePlatform":"Synthetic board","title":"Synthetic tooling project","company":"Studio Demo","description":"Zadania: rozwój narzędzia Java, testy i dokumentacja. Kontakt syntetyczny manual-contact@example.test.","employerLocation":"Prague","candidateLocation":"Worldwide","workMode":"REMOTE","employmentTypes":["FREELANCE"],"seniority":"MID","salary":{"minimum":1500,"maximum":2000,"currency":"PLN","period":"FIXED_PROJECT","basis":"INVOICE","vat":"EXCLUDED"},"publishedDate":"2024-02-29","technologies":["Java","PostgreSQL"]}'
+manual_body='{"sourcePlatform":"Synthetic board","title":"Synthetic tooling project","company":"Studio Demo","description":"Zadania: rozwój narzędzia Java, testy i dokumentacja. Kontakt syntetyczny manual-contact@example.test.","employerLocation":"Prague","candidateLocation":"Worldwide","workMode":"REMOTE","employmentTypes":["FREELANCE"],"opportunityType":"FREELANCE_PROJECT","project":{"scope":"Testy integracyjne i dokumentacja","estimatedHours":24,"estimatedDurationDays":7,"applicationDeadline":"2035-01-01","deliveryDeadline":"2035-01-10"},"seniority":"MID","salary":{"minimum":1500,"maximum":2000,"currency":"PLN","period":"FIXED_PROJECT","basis":"INVOICE","vat":"EXCLUDED"},"publishedDate":"2024-02-29","technologies":["Java","PostgreSQL"]}'
 manual_post 201 "$manual_body" "imports/$manual_draft/complete?expectedDraftVersion=1"
 manual_offer=$(read_json_field offerId)
 manual_revision=$(read_json_field offerRevision)
@@ -479,6 +482,10 @@ for profile in profiles:
     assert evidence["work"]["modes"] == ["REMOTE"] and evidence["work"]["employerLocation"] == "Prague"
     assert evidence["work"]["candidateLocation"] == "Worldwide"
     assert evidence["requirements"]["seniority"] == "MID"
+    assert evidence["opportunityType"] == "FREELANCE_PROJECT"
+    project = evidence["opportunity"]["project"]
+    assert project["estimatedHours"] == 24 and project["estimatedDurationDays"] == 7
+    assert project["applicationDeadline"] == "2035-01-01" and project["deliveryDeadline"] == "2035-01-10"
     assert evidence["salary"]["alternatives"][0]["source"] == "MANUAL_FIELDS"
     assert evidence["salary"]["alternatives"][0]["contract"] == "FREELANCE"
     assert evidence["salary"]["alternatives"][0]["minimum"] == 1500
@@ -520,6 +527,41 @@ PYTEST
 solid_snapshot > "$scratch/solid-after-preview.json"
 cmp -s "$scratch/solid-before-preview.json" "$scratch/solid-after-preview.json" || fail 'SOLID.Jobs preview mutated stored state'
 printf 'SOLID.Jobs PostgreSQL and read-only eligibility verified.\n'
+
+freelance_ref=$(sql "$regression_database" -c "
+    SELECT offer_id || '/revisions/' || current_revision_id FROM offer_lifecycle
+    WHERE actionable_url='https://freelancehunt.com/project/integration/41004.html'")
+freelance_id=${freelance_ref%%/*}
+[ -n "$freelance_id" ] || fail 'Freelancehunt fixture has no stored revision'
+freelance_snapshot() {
+    preview_snapshot
+    sql "$regression_database" -c "
+        SELECT jsonb_build_array(to_jsonb(l), to_jsonb(r))
+        FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id WHERE l.offer_id='$freelance_id'"
+}
+freelance_snapshot > "$scratch/freelance-before-preview.json"
+request 200 --header="$owner" "$health/api/admin/eligibility/$freelance_ref?configurationRevision=$config_revision"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'Freelancehunt eligibility preview can be cached'
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+profiles = json.loads(Path(sys.argv[1]).read_text())["profiles"]
+assert profiles
+for profile in profiles:
+    evidence = profile["eligibility"]
+    assert evidence["opportunityType"] == "FREELANCE_PROJECT"
+    assert evidence["opportunity"]["project"]["applicationDeadline"] == "2035-01-01T10:00:00Z"
+    assert evidence["work"].get("candidateLocation") is None
+    budget, = evidence["salary"]["alternatives"]
+    assert budget["source"] == "ADVERTISED_PROJECT_BUDGET"
+    assert budget["minimum"] == 500 and budget["currency"] == "EUR"
+    assert all(budget.get(field) is None for field in ("basis", "period", "vat"))
+PYTEST
+freelance_snapshot > "$scratch/freelance-after-preview.json"
+cmp -s "$scratch/freelance-before-preview.json" "$scratch/freelance-after-preview.json" || fail 'Freelancehunt preview mutated stored state'
+printf 'Freelancehunt PostgreSQL and read-only advertised budget verified.\n'
 
 profile_url=$health/api/profile
 request 401 "$profile_url/documents"
@@ -664,6 +706,7 @@ before, after = (json.loads(Path(path).read_text()) for path in sys.argv[1:])
 assert before == after, "Approved candidate profile changed after restart"
 PYTEST
 expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() FROM provider_poll_window WHERE provider='JOBICY'"
+expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() FROM provider_poll_window WHERE provider='FREELANCEHUNT'"
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
 
 verify_fixture_logging() {

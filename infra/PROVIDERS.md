@@ -26,6 +26,7 @@ Limit pobrania z kolejki pozostaje równy 32.
 | We Work Remotely | Zachowano kategorię backendową. Można wskazać feed ogólny lub kategorię. Feed ogólny wyłącza pobrania nakładających się kategorii We Work Remotely w tym samym cyklu. | [Publiczne RSS](https://weworkremotely.com/remote-job-rss-feed) |
 | Remote OK | Opcjonalny ogólny feed `https://remoteok.com/remote-jobs.rss`; wyłączony domyślnie. Po 410 URL jest wstrzymywany do restartu procesu. Dawny adres kategorii Java wymagał przeglądu po 410. | [FAQ](https://www.remoteok.com/faq) · [Poradnik RSS](https://remoteok.featurebase.app/help/articles/3140840-is-there-an-api-or-rssjson-feed-of-remote-jobs) |
 | SOLID.Jobs | Publiczny REST `GET /public-api/offers/{division}`, wersja `1.0`, parametr `campaign`. Paginacja od zera, pełne frazy, miasta i poziomy doświadczenia. | [API ofert](https://solid.jobs/api-ofert-pracy) · [Oficjalny kontrakt i klienci](https://github.com/solid-company/solid-jobs-client/blob/521c92e7260311a4dccda2f0cf34dce5bace7691/README.pl.md) |
+| Freelancehunt | REST v2 `GET /projects` z tokenem konta, opcjonalnym filtrem `filter[skill_id]` i stronicowaniem od 1. Integracja włączana przez właściciela. | [Dokumentacja API](https://apidocs.freelancehunt.com/) · [Token konta](https://freelancehunt.com/my/api2) |
 
 Sprawdzono kontrakty publicznych repozytoriów Jobicy i Remotive. Proxy
 środowiska zablokowało bezpośrednie strony dokumentacji dostawców.
@@ -104,9 +105,10 @@ zachowuje wcześniej zwrócone oferty. Powtórzenie strony albo niezgodność
 indeksu kończy paginację. Lokalne filtrowanie odróżnia pełne frazy i
 granice wyrazów, np. Java i JavaScript. W trybie zdalnym pomijane są
 oferty z jawnym wykluczeniem pełnej pracy zdalnej. Przy maksymalnej
-konfiguracji wszystkich bieżących adapterów cykl wykonuje do 24 prób
-HTTP i przekazuje do 620 ofert do obserwacji. Obejmuje to do ośmiu feedów
-RSS, sześć prób Jooble, po jednej Jobicy i Remotive oraz osiem SOLID.Jobs.
+konfiguracji wszystkich adapterów cykl wykonuje do 27 prób HTTP
+i przekazuje do 650 ofert do obserwacji. Obejmuje to do ośmiu feedów RSS,
+sześć prób Jooble, po jednej Jobicy i Remotive, osiem SOLID.Jobs i trzy
+Freelancehunt.
 
 Oferty mają źródło i dostawcę SOLID.Jobs, oryginalny link oraz
 `jobOfferKey` w oddzielnej przestrzeni tożsamości. Zachowywane są m.in.
@@ -124,6 +126,60 @@ rewizja i raportowany jest konflikt. Obserwacja bez opisu zachowuje bieżącą
 ręczną rewizję. Pełniejsza obserwacja dostawcy może dopisać własną rewizję
 pod tym samym UUID, pozostawiając ręczną historię i decyzję. Nowych
 powiadomień używa się zgodnie z dotychczasową kwalifikacją kolejki.
+
+## Freelancehunt
+
+Adapter wysyła `GET /projects` do `https://api.freelancehunt.com/v2` z
+`Authorization: Bearer`, `Accept: application/json` i `Accept-Language: en`.
+Korzysta wyłącznie z listy projektów. Identyfikatory umiejętności można
+ustalić poza aplikacją przy użyciu operacji `GET /skills` opisanej
+w kontrakcie dostawcy. [Dokumentacja API](https://apidocs.freelancehunt.com/)
+
+| Zmienna | Domyślna wartość i zastosowanie |
+| --- | --- |
+| `WORKDONE_FREELANCEHUNT_ENABLED` | `false`. Włączenie adaptera |
+| `WORKDONE_FREELANCEHUNT_ACCESS_CONFIRMED` | `false`. Potwierdzenie uprawnień, automatycznego użycia, kosztu i retencji przez właściciela |
+| `FREELANCEHUNT_API_TOKEN` | Pusta. Token konta, przekazywany jako sekret |
+| `WORKDONE_FREELANCEHUNT_SKILL_IDS` | Pusta. Lista po przecinku, do 20 różnych dodatnich identyfikatorów całkowitych do `2147483647` |
+| `WORKDONE_FREELANCEHUNT_MAX_PAGES` | `3`. Zakres 1–3 |
+| `WORKDONE_FREELANCEHUNT_MAX_RESULTS` | `30`. Zakres 1–30 |
+| `WORKDONE_FREELANCEHUNT_POLL_INTERVAL_MINUTES` | `120`. Minimum 60 minut |
+
+Tryb legacy wymaga jawnego filtra `filter[skill_id]`. Planer strukturalny pozwala
+na pojedyncze pobranie dla aktywnego profilu `FREELANCE_DEVELOPER` lub
+profilu z dopuszczonymi projektami freelance. Kryteria dotyczące wyłącznie
+zatrudnienia pomijają to źródło. Frazy po polsku i angielsku pozostają
+danymi planera do lokalnego dopasowania. Do API trafiają wyłącznie numer
+strony i skonfigurowane identyfikatory umiejętności.
+
+Przed żądaniem aplikacja rezerwuje trwałe okno odpytywania w PostgreSQL.
+Blokada obejmuje harmonogram, ręczny cykl i restart. Żądania są sekwencyjne.
+Limit połączenia to 5 s, żądania 12 s, a treści odpowiedzi 2 MiB. Kolejną
+stronę wyznacza lokalny licznik, jeśli odpowiedź sygnalizuje `links.next`.
+Pusta lub powtórzona strona, osiągnięcie limitu, wyczerpanie limitu API lub
+błąd kończą sesję. Udane wcześniejsze strony trafiają do zapisu. Każda
+strona jest pobierana raz w danej sesji. Prawidłowy `Retry-After`
+i nagłówki wskazujące wyczerpanie limitu mogą wydłużyć okno. Limity w
+tabeli są limitami aplikacji.
+
+Zapisywane są stabilny identyfikator, publiczny link dostawcy, tytuł,
+tekst opisu, umiejętności, budżet z walutą, daty publikacji i wygaśnięcia,
+status, liczba zgłoszeń, lokalizacja ogłoszenia oraz deklaracje zdalności
+i Plus. Wygasanie ogłoszenia dotyczy składania ofert. Geografia kandydatów,
+termin realizacji, podstawa i okres rozliczenia pozostają nieznane przy
+braku danych. `is_remote_job=false` pozostawia nieznany tryb pracy.
+Projekty prywatne są pomijane. Projekty Plus oraz o nieustalonym statusie
+lub dostępie trafiają do przeglądu z blokadą nowych powiadomień.
+
+## Odroczone źródła projektów
+
+| Źródło | Plan |
+| --- | --- |
+| Useme | Natywne alerty e-mail w przyszłym etapie. Rozpoznane API dotyczy rozliczeń, a dostęp do listy projektów pozostaje niepotwierdzony |
+| PeoplePerHour | Alerty e-mail zapisanych wyszukiwań w przyszłym etapie |
+| Upwork | GraphQL wymaga autoryzacji oraz osobnego rozwiązania ograniczeń buforowania i zapisu historii |
+| Freelancer.com | REST wymaga strategii retencji i odświeżania danych lub odpowiedniej autoryzacji |
+| Guru i Contra | Ręczny import w MVP |
 
 ## Pozostałe źródła polskie
 
@@ -154,7 +210,10 @@ rejestruje ją także osobno w `EMPTY_RESPONSES`.
 Dostępne kategorie obejmują `INVALID_RESPONSE`, `UNEXPECTED_CONTENT_TYPE`,
 `RESPONSE_TOO_LARGE`, `TIMEOUT`, `HTTP_GONE` i `RATE_LIMITED`.
 Raport zapisu obejmuje nowe i zmienione rewizje, duplikaty oraz konflikty
-tożsamości. Logi używają nazw dostawców i kategorii błędów.
+tożsamości. Freelancehunt dodatkowo raportuje `ACCESS_RESTRICTED`,
+`ACCESS_UNCONFIRMED`, `MISSING_AUTHORIZATION`, `HTTP_UNAUTHORIZED`,
+`HTTP_FORBIDDEN` i `HTTP_NOT_FOUND`. Logi używają nazw dostawców i kategorii
+błędów.
 
 ## Odroczony odbiór produkcyjny
 
@@ -169,8 +228,15 @@ tożsamości. Logi używają nazw dostawców i kategorii błędów.
   Sprawdzić przykłady UoP i B2B, zakres dla kandydatów z Polski i wyniki
   wyszukiwań bez Javy.
 - Uzupełnić [próby ręcznego importu](MANUAL-IMPORT.md#odbiór-produkcyjny).
+- Potwierdzić dostęp konta, dozwolone użycie, koszty i retencję Freelancehunt.
+  Utworzyć token konta i włączyć adapter jawnie podczas odbioru MVP.
+  Sprawdzić rzeczywiste odpowiedzi, paginację, filtr umiejętności, waluty
+  i budżety, kwalifikację geograficzną oraz projekty z ograniczeniami.
+  Zweryfikować trwałe okno, duplikaty, import projektów, kolejkę i powiadomienia.
 - Obserwować metryki, CPU i pamięć na QNAP. Potwierdzić stan kolejki
   przed zatwierdzeniem profilu i jej wznowienie po zatwierdzeniu.
 
 Domyślne testy używają syntetycznych odpowiedzi i lokalnej bazy.
-Testy z rzeczywistymi dostawcami są dostępne jako opcjonalny `liveTest`.
+Istniejąca opcja `liveTest` obejmuje wcześniejsze publiczne źródła.
+Freelancehunt został sprawdzony z odpowiedziami syntetycznymi. Weryfikacja
+rzeczywistego dostępu, ceny i retencji pozostaje częścią odbioru.

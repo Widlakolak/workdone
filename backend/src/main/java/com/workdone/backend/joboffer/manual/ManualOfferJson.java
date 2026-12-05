@@ -24,6 +24,7 @@ public class ManualOfferJson {
                     .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(6).maxNumberLength(24)
                             .maxTokenCount(256).maxStringLength(24_000).build()).build())
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
             .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
