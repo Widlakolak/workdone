@@ -208,7 +208,10 @@ request() {
     expected=$1
     shift
     compose exec -T backend-workdone wget -q -Y off -S -O - "$@" > "$scratch/response" 2> "$scratch/headers" || true
-    grep -Eq "HTTP/[0-9.]+ $expected([[:space:]]|$)" "$scratch/headers" || fail "expected HTTP $expected"
+    if ! grep -Eq "HTTP/[0-9.]+ $expected([[:space:]]|$)" "$scratch/headers"; then
+        actual=$(sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' "$scratch/headers" | tail -1)
+        fail "expected HTTP $expected, received ${actual:-no HTTP response}"
+    fi
 }
 
 verify_flyway() {
@@ -278,8 +281,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 16
-expect_migrations 16 workdone_clean
+verify_flyway 17
+expect_migrations 17 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -358,20 +361,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='16'" > "$scratch/v16-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='17'" > "$scratch/v17-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V16 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V17 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 16
-expect_migrations 16 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='16'" > "$scratch/v16-restart.json"
-cmp -s "$scratch/v16-history.json" "$scratch/v16-restart.json" || fail 'V16 was reapplied on restart'
+verify_flyway 17
+expect_migrations 17 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='17'" > "$scratch/v17-restart.json"
+cmp -s "$scratch/v17-history.json" "$scratch/v17-restart.json" || fail 'V17 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V16 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V17 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"
@@ -748,6 +751,68 @@ expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() F
 expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() FROM provider_poll_window WHERE provider='FREELANCEHUNT'"
 run_java_probe com.workdone.backend.joboffer.ingestion.employer.PostgresEmployerProbe restart
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
+
+run_java_probe com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe
+assessment_ref=$(sql "$regression_database" -c "
+    SELECT offer_id || '/revisions/' || current_revision_id FROM offer_lifecycle
+    WHERE actionable_url='https://jobs.test/stage-05a/current'")
+assessment_offer=${assessment_ref%%/*}
+[ -n "$assessment_offer" ] || fail 'Structured fixture has no exact revision'
+assessments=$health/api/admin/assessments
+active_cfg=$(sql "$regression_database" -c 'SELECT revision FROM active_configuration')
+active_candidate=$(sql "$regression_database" -c 'SELECT version FROM active_candidate_profile')
+assessment_select="configurationRevision=$active_cfg&candidateVersion=$active_candidate"
+assessment_snapshot() {
+    sql "$regression_database" -c "
+        SELECT jsonb_build_array(to_jsonb(l), (SELECT count(*) FROM offer_assessment_batch),
+             (SELECT count(*) FROM offer_assessment), (SELECT to_jsonb(p) FROM active_candidate_profile p),
+             (SELECT to_jsonb(c) FROM active_configuration c))
+        FROM offer_lifecycle l WHERE offer_id='$assessment_offer'"
+}
+request 401 "$assessments/$assessment_offer"
+request 401 --post-data='{}' "$assessments/$assessment_ref/preview?$assessment_select"
+assessment_snapshot > "$scratch/assessment-before.json"
+request 200 --header="$owner" --post-data='{}' "$assessments/$assessment_ref/preview?$assessment_select"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'Assessment preview can be cached'
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+preview = json.loads(Path(sys.argv[1]).read_text())
+assert preview.get("savedId") is None
+assessment = preview["assessment"]
+assert assessment["primaryProfile"] == "JAVA_BACKEND" and assessment["status"] == "RECOMMENDATION"
+assert assessment["algorithm"] == "structured-v1" and assessment["vocabulary"] == "pl-en-v1"
+assert len(assessment["assessments"]) == 2 and not assessment["semanticAvailable"]
+assert "Synthetic Engineering" not in json.dumps(preview)
+PYTEST
+assessment_snapshot > "$scratch/assessment-after.json"
+cmp -s "$scratch/assessment-before.json" "$scratch/assessment-after.json" || fail 'Assessment preview changed persistence'
+request 400 --header="$owner" "$assessments/$assessment_ref?limit=21"
+request 201 --header="$owner" --post-data='{}' "$assessments/$assessment_ref/evaluate?$assessment_select"
+request 200 --header="$owner" "$assessments/$assessment_ref?limit=1"
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+assessment, = json.loads(Path(sys.argv[1]).read_text())
+assert assessment["source"] == "MANUAL" and len(assessment["profiles"]) == 2
+PYTEST
+regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate --no-deps backend-workdone \
+    > "$scratch/up.log" 2>&1 || fail 'backend did not restart with structured assessments'
+run_java_probe com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe restart
+request 200 --header="$owner" "$assessments/$assessment_offer"
+python3 - "$scratch/response" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+current = json.loads(Path(sys.argv[1]).read_text())
+assert current["state"] == "CURRENT" and current["assessment"]["source"] == "AUTOMATED"
+PYTEST
+printf 'Owner-only assessment preview, manual history and current state after restart verified.\n'
 
 verify_fixture_logging() {
     compose logs --no-color >> "$scratch/app.log" 2>&1 || fail 'cannot inspect fixture logging'

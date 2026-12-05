@@ -1,0 +1,169 @@
+package com.workdone.backend.joboffer.matching;
+
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+public final class MatchingVocabulary {
+    public static final String VERSION = "pl-en-v1";
+
+    public enum Role {
+        SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
+        INTEGRATION_SPECIALIST, AUTOMATION_SPECIALIST, QA_TESTER, QA_AUTOMATION, DATA_ANALYST,
+        TECHNICAL_SUPPORT, IMPLEMENTATION_SPECIALIST, AI_EVALUATION
+    }
+
+    private record Alias<T>(T key, String text, Pattern pattern) {}
+    record Hit<T>(T value, int start, int end) {}
+
+    private static final Pattern MARKS = Pattern.compile("\\p{M}+");
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}\\p{Pd}]+");
+    private static final Pattern OTHER_ROLE = Pattern.compile(
+            "\\b(?:engineering manager|software development manager|kierownik (?:zespolu|inzynierii)|"
+                    + "property developer|real estate developer|deweloper nieruchomosci|industrial automation|automatyki przemyslowej|"
+                    + "data scientist|data engineer|inzynier danych|business analyst|analityk biznesowy|customer service|obsluga klienta)\\b");
+    private static final Pattern JAVA_VERSION = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])(?:java|jdk) (?:se )?([1-9][0-9]?)(?:\\+)?(?![\\p{L}\\p{N}_])");
+
+    private static final List<Alias<Role>> ROLES = roleAliases();
+    private static final List<Alias<String>> TECHNOLOGIES = technologies();
+    private static final List<Set<Role>> ROLE_RELATIONS = List.of(
+            Set.of(Role.BACKEND_DEVELOPER, Role.INTEGRATION_SPECIALIST),
+            Set.of(Role.INTEGRATION_SPECIALIST, Role.AUTOMATION_SPECIALIST, Role.IMPLEMENTATION_SPECIALIST),
+            Set.of(Role.FULL_STACK_DEVELOPER, Role.BACKEND_DEVELOPER, Role.FRONTEND_DEVELOPER),
+            Set.of(Role.QA_TESTER, Role.QA_AUTOMATION),
+            Set.of(Role.TECHNICAL_SUPPORT, Role.IMPLEMENTATION_SPECIALIST));
+    private static final Set<Role> DEVELOPMENT = Set.of(Role.BACKEND_DEVELOPER, Role.FRONTEND_DEVELOPER,
+            Role.FULL_STACK_DEVELOPER, Role.INTEGRATION_SPECIALIST);
+    private static final List<Set<String>> TECHNOLOGY_RELATIONS = List.of(
+            Set.of("SPRING_FRAMEWORK", "SPRING_BOOT"), Set.of("JPA", "SPRING_DATA_JPA", "HIBERNATE"),
+            Set.of("SQL", "POSTGRESQL", "MYSQL", "H2"), Set.of("REST_API", "SOAP"),
+            Set.of("DOCKER", "DOCKER_COMPOSE"), Set.of("JAVASCRIPT", "TYPESCRIPT"),
+            Set.of("SELENIUM", "PLAYWRIGHT"), Set.of("KAFKA", "RABBITMQ"));
+
+    private MatchingVocabulary() {}
+
+    public static List<Role> roles(String title) {
+        String normalized = fold(title);
+        if (OTHER_ROLE.matcher(normalized).find()) return List.of();
+        var values = new ArrayList<>(hits(normalized, ROLES).stream().map(Hit::value).distinct().toList());
+        if (values.stream().anyMatch(role -> role != Role.SOFTWARE_DEVELOPER)) values.remove(Role.SOFTWARE_DEVELOPER);
+        return List.copyOf(values);
+    }
+
+    public static List<String> skills(String text) {
+        return skillHits(fold(text)).stream().map(Hit::value).distinct().toList();
+    }
+
+    static List<Hit<String>> skillHits(String normalized) {
+        var ranges = new ArrayList<>(hits(normalized, TECHNOLOGIES));
+        var versions = JAVA_VERSION.matcher(normalized);
+        while (versions.find()) {
+            int start = versions.start();
+            int end = versions.end();
+            ranges.removeIf(hit -> hit.value().equals("JAVA") && hit.start() >= start && hit.end() <= end);
+            ranges.add(new Hit<>("JAVA_" + versions.group(1), start, end));
+        }
+        ranges.sort(Comparator.comparingInt(Hit::start));
+        return List.copyOf(ranges);
+    }
+
+    static boolean exactSkill(String requested, String observed) {
+        return requested.equals(observed) || requested.equals("JAVA") && observed.startsWith("JAVA_");
+    }
+
+    static boolean relatedSkill(String requested, String observed) {
+        return TECHNOLOGY_RELATIONS.stream().anyMatch(group -> group.contains(requested) && group.contains(observed));
+    }
+
+    static boolean relatedRole(Role requested, Role observed) {
+        return ROLE_RELATIONS.stream().anyMatch(group -> group.contains(requested) && group.contains(observed))
+                || requested == Role.SOFTWARE_DEVELOPER && DEVELOPMENT.contains(observed)
+                || observed == Role.SOFTWARE_DEVELOPER && DEVELOPMENT.contains(requested);
+    }
+
+    public static String fold(String value) {
+        if (value == null) return "";
+        String bounded = value.substring(0, Math.min(24_000, value.length()));
+        String normalized = Normalizer.normalize(bounded, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace('ł', 'l');
+        return SPACES.matcher(MARKS.matcher(Normalizer.normalize(normalized, Normalizer.Form.NFD)).replaceAll("")).replaceAll(" ").strip();
+    }
+
+    static boolean contains(String haystack, String phrase) {
+        return !phrase.isBlank() && words(phrase).matcher(haystack).find();
+    }
+
+    private static Pattern words(String phrase) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(phrase) + "(?![\\p{L}\\p{N}_])");
+    }
+
+    private static <T> List<Hit<T>> hits(String normalized, List<Alias<T>> aliases) {
+        var found = new ArrayList<Hit<T>>();
+        for (var alias : aliases) {
+            var matcher = alias.pattern().matcher(normalized);
+            while (matcher.find()) {
+                int start = matcher.start();
+                int end = matcher.end();
+                if (found.stream().noneMatch(prior -> start < prior.end() && end > prior.start()))
+                    found.add(new Hit<>(alias.key(), start, end));
+                if (found.size() >= 96) break;
+            }
+            if (found.size() >= 96) break;
+        }
+        found.sort(Comparator.comparingInt(Hit::start));
+        return found;
+    }
+
+    private static <T> List<Alias<T>> aliases(Map<T, String> groups) {
+        return groups.entrySet().stream().flatMap(entry -> java.util.Arrays.stream(entry.getValue().split("\\|"))
+                        .map(MatchingVocabulary::fold).distinct().map(label -> new Alias<>(entry.getKey(), label, words(label))))
+                .sorted(Comparator.<Alias<T>>comparingInt(a -> a.text().length()).reversed().thenComparing(Alias::text))
+                .toList();
+    }
+
+    private static List<Alias<Role>> roleAliases() {
+        return aliases(Map.ofEntries(
+                Map.entry(Role.SOFTWARE_DEVELOPER, "developer|software developer|software engineer|programmer|programista|programistka|inżynier oprogramowania|specjalista ds. rozwoju oprogramowania"),
+                Map.entry(Role.BACKEND_DEVELOPER, "backend developer|back-end developer|backend engineer|backend programmer|programista backend|programista back-end|inżynier backend|backend software engineer"),
+                Map.entry(Role.FULL_STACK_DEVELOPER, "full stack developer|full-stack developer|fullstack developer|full stack engineer|programista full stack"),
+                Map.entry(Role.FRONTEND_DEVELOPER, "frontend developer|front-end developer|frontend engineer|programista frontend"),
+                Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|specjalista ds. integracji|programista integracji|inżynier integracji"),
+                Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów"),
+                Map.entry(Role.QA_TESTER, "QA tester|software tester|quality assurance tester|manual tester|tester oprogramowania|tester manualny|tester aplikacji"),
+                Map.entry(Role.QA_AUTOMATION, "QA automation engineer|test automation engineer|automation tester|SDET|software development engineer in test|tester automatyzujący|inżynier automatyzacji testów"),
+                Map.entry(Role.DATA_ANALYST, "data analyst|reporting analyst|BI analyst|business intelligence analyst|analityk danych|analityk raportowania|analityk BI"),
+                Map.entry(Role.TECHNICAL_SUPPORT, "technical support|technical support specialist|application support specialist|application support engineer|IT support specialist|wsparcie techniczne|specjalista wsparcia technicznego|specjalista wsparcia aplikacji"),
+                Map.entry(Role.IMPLEMENTATION_SPECIALIST, "implementation specialist|implementation consultant|implementation engineer|software implementation specialist|specjalista ds. wdrożeń|konsultant wdrożeniowy|specjalista wdrożeniowy"),
+                Map.entry(Role.AI_EVALUATION, "AI trainer|AI evaluator|AI training specialist|AI response evaluator|trener AI|specjalista ds. oceny AI")
+        ));
+    }
+
+    private static List<Alias<String>> technologies() {
+        var groups = new LinkedHashMap<String, String>();
+        for (var name : List.of("JAVA", "KOTLIN", "HIBERNATE", "JPA", "JDBC", "SOAP", "SQL", "MYSQL", "H2", "REDIS",
+                "KAFKA", "RABBITMQ", "MAVEN", "GRADLE", "JUNIT", "MOCKITO", "SELENIUM", "PLAYWRIGHT", "TESTCONTAINERS",
+                "GIT", "JENKINS", "DOCKER", "LINUX", "REACT", "HTML", "CSS", "XML", "JSON", "PYTHON", "EXCEL", "TABLEAU",
+                "SALESFORCE", "KUBERNETES", "GRAPHQL")) groups.put(name, name);
+        groups.put("POSTGRESQL", "postgresql|postgres sql|postgres|psql");
+        groups.put("SPRING_BOOT", "spring boot|springboot");
+        groups.put("SPRING_FRAMEWORK", "spring framework|spring");
+        groups.put("SPRING_SECURITY", "spring security");
+        groups.put("SPRING_DATA_JPA", "spring data jpa");
+        groups.put("REST_API", "rest|rest api|api rest|restful");
+        groups.put("OPENAPI", "openapi|open api|swagger");
+        groups.put("GITHUB_ACTIONS", "github actions");
+        groups.put("CI_CD", "ci/cd|ci cd|continuous integration");
+        groups.put("DOCKER_COMPOSE", "docker compose");
+        groups.put("JAVASCRIPT", "javascript|java script|js");
+        groups.put("TYPESCRIPT", "typescript|type script|ts");
+        groups.put("POWER_BI", "power bi|powerbi");
+        groups.put("POWER_AUTOMATE", "power automate");
+        return aliases(groups);
+    }
+}

@@ -40,8 +40,12 @@ public class DynamicConfigService {
     }
 
     public SettingsScope pinLegacySettings() {
+        return pinLegacySettings(snapshot());
+    }
+
+    public SettingsScope pinLegacySettings(LegacySettings selected) {
         var previous = ingestionSettings.get();
-        ingestionSettings.set(snapshot());
+        ingestionSettings.set(selected);
         return () -> {
             if (previous == null) ingestionSettings.remove();
             else ingestionSettings.set(previous);

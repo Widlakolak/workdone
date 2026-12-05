@@ -3,6 +3,11 @@ package com.workdone.backend.joboffer.orchestration;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
+import com.workdone.backend.configuration.ConfigurationStore;
+import com.workdone.backend.configuration.LegacySettings;
+import com.workdone.backend.configuration.Preferences;
+import com.workdone.backend.configuration.SettingsSnapshot;
+import com.workdone.backend.joboffer.matching.StructuredMatching;
 import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
@@ -37,7 +42,7 @@ class OfferIngestionOrchestratorFallbackTest {
         var job = orchestrator(List.of(provider));
         job.runIngestion();
         job.runIngestion();
-        verify(notifications, times(1)).instant(argThat(value -> value.sourceUrl().endsWith("/new")), anyLong());
+        verify(notifications, times(1)).legacyFallback(argThat(value -> value.sourceUrl().endsWith("/new")), anyLong());
         assertThat(job.lastReport().duplicates()).isEqualTo(1);
         assertThat(job.lastReport().processed()).isZero();
     }
@@ -50,7 +55,19 @@ class OfferIngestionOrchestratorFallbackTest {
         job.runIngestion();
         assertThat(job.lastReport().resumed()).isOne();
         assertThat(job.lastReport().processed()).isOne();
-        verify(notifications).instant(argThat(value -> value.sourceUrl().endsWith("/persisted")), anyLong());
+        verify(notifications).legacyFallback(argThat(value -> value.sourceUrl().endsWith("/persisted")), anyLong());
+    }
+
+    @Test
+    void fallbackSkipsTrackingAndArchivedEvenWhenEnabled() {
+        when(provider.fetchOffers(any(), any())).thenReturn(List.of(offer("tracking"), offer("archived")));
+        when(config.isBestOfferFallbackEnabled()).thenReturn(true);
+        var job = orchestrator(List.of(provider));
+        when(processor.band(any())).thenAnswer(call -> call.<JobOfferRecord>getArgument(0).sourceUrl().endsWith("/tracking")
+                ? MatchingBand.TRACKING : MatchingBand.ARCHIVED);
+        job.runIngestion();
+        assertThat(job.lastReport().processed()).isEqualTo(2);
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -137,6 +154,29 @@ class OfferIngestionOrchestratorFallbackTest {
         assertThat(job.lastReport().candidateProfileVersion()).isEqualTo(1);
         assertThat(job.lastReport().processed()).isEqualTo(2);
         verify(provider, times(2)).fetchOffers(any(), any());
+    }
+
+    @Test
+    void structuredCycleCollectsWithUsableSearchesButDoesNotClaimWithoutApprovedFacts() {
+        var job = orchestrator(List.of(provider));
+        var matching = mock(StructuredMatching.class);
+        job.initializeStructuredMatching(matching);
+        var mode = new SettingsSnapshot(1, new LegacySettings(ScoreThresholds.DEFAULTS, List.of(), List.of(),
+                false, false, "mid"), Preferences.EMPTY, null, SettingsSnapshot.MatchingMode.STRUCTURED_V1);
+        var profiles = java.util.Arrays.stream(com.workdone.backend.configuration.SearchProfile.Key.values())
+                .collect(java.util.stream.Collectors.toMap(key -> key, key -> 1));
+        var active = new ConfigurationStore.Active(2, new ConfigurationStore.Revision(3, java.time.Instant.EPOCH,
+                new ConfigurationStore.Draft(mode, profiles)));
+        when(config.active()).thenReturn(active);
+        var plan = new SearchContext(List.of("integracja"), "PL", true, 10, null, SearchContext.Target.EMPLOYMENT);
+        when(matching.pin(active)).thenReturn(new StructuredMatching.Cycle(3, 1, null, null, List.of(plan)));
+        when(provider.fetchOffers(any(), any())).thenReturn(List.of(offer("retained-structured")));
+        job.runIngestion();
+        assertThat(job.lastReport().created()).isEqualTo(1);
+        assertThat(job.lastReport().waitingForCandidateApproval()).isTrue();
+        verify(provider).fetchOffers(eq(plan), any());
+        verify(store, never()).claimPending();
+        verifyNoInteractions(candidate, processor, notifications);
     }
 
     private OfferIngestionOrchestrator orchestrator(List<JobProvider> providers) {

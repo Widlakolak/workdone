@@ -1,0 +1,769 @@
+{
+  "version": "structured-corpus-v1",
+  "fixtures": [
+    {
+      "id": "backend-en",
+      "language": "en",
+      "title": "Java Backend Developer",
+      "body": "Requirements:\nJava and Spring Boot.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA",
+        "SPRING_BOOT"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "ELIGIBLE",
+      "qualification": "SKILL_COMMERCIAL",
+      "matchingRange": [
+        77.5,
+        77.5
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "backend-pl",
+      "language": "pl",
+      "title": "Programista backend",
+      "body": "Wymagania:\nJava i Spring Boot.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA",
+        "SPRING_BOOT"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "ELIGIBLE",
+      "qualification": "SKILL_COMMERCIAL",
+      "matchingRange": [
+        77.5,
+        77.5
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "full-stack-en",
+      "language": "en",
+      "title": "Full Stack Developer",
+      "body": "Requirements:\nTypeScript and React.",
+      "roles": [
+        "FULL_STACK_DEVELOPER"
+      ],
+      "skills": [
+        "TYPESCRIPT",
+        "REACT"
+      ],
+      "profiles": [
+        "FULL_STACK"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "full-stack-pl",
+      "language": "pl",
+      "title": "Programista full stack",
+      "body": "Wymagania:\nTypeScript i React.",
+      "roles": [
+        "FULL_STACK_DEVELOPER"
+      ],
+      "skills": [
+        "TYPESCRIPT",
+        "REACT"
+      ],
+      "profiles": [
+        "FULL_STACK"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "integration-en",
+      "language": "en",
+      "title": "API Integration Developer",
+      "body": "Requirements:\nREST API and XML.",
+      "roles": [
+        "INTEGRATION_SPECIALIST"
+      ],
+      "skills": [
+        "REST_API",
+        "XML"
+      ],
+      "profiles": [
+        "INTEGRATION_AUTOMATION"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "integration-pl",
+      "language": "pl",
+      "title": "Specjalista ds. integracji",
+      "body": "Wymagania:\nREST API i XML.",
+      "roles": [
+        "INTEGRATION_SPECIALIST"
+      ],
+      "skills": [
+        "REST_API",
+        "XML"
+      ],
+      "profiles": [
+        "INTEGRATION_AUTOMATION"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "automation-en",
+      "language": "en",
+      "title": "Business Automation Engineer",
+      "body": "Requirements:\nPower Automate and Excel.",
+      "roles": [
+        "AUTOMATION_SPECIALIST"
+      ],
+      "skills": [
+        "POWER_AUTOMATE",
+        "EXCEL"
+      ],
+      "profiles": [
+        "INTEGRATION_AUTOMATION"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "automation-pl",
+      "language": "pl",
+      "title": "Specjalista ds. automatyzacji procesów",
+      "body": "Wymagania:\nPower Automate i Excel.",
+      "roles": [
+        "AUTOMATION_SPECIALIST"
+      ],
+      "skills": [
+        "POWER_AUTOMATE",
+        "EXCEL"
+      ],
+      "profiles": [
+        "INTEGRATION_AUTOMATION"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "manual-testing-en",
+      "language": "en",
+      "title": "Manual Tester",
+      "body": "Requirements:\nSQL and Jira.",
+      "roles": [
+        "QA_TESTER"
+      ],
+      "skills": [
+        "SQL"
+      ],
+      "profiles": [
+        "QA_TESTING"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "manual-testing-pl",
+      "language": "pl",
+      "title": "Tester manualny",
+      "body": "Wymagania:\nSQL i Jira.",
+      "roles": [
+        "QA_TESTER"
+      ],
+      "skills": [
+        "SQL"
+      ],
+      "profiles": [
+        "QA_TESTING"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "test-automation-en",
+      "language": "en",
+      "title": "Test Automation Engineer",
+      "body": "Requirements:\nPlaywright and Jenkins.",
+      "roles": [
+        "QA_AUTOMATION"
+      ],
+      "skills": [
+        "PLAYWRIGHT",
+        "JENKINS"
+      ],
+      "profiles": [
+        "QA_TESTING"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "test-automation-pl",
+      "language": "pl",
+      "title": "Inżynier automatyzacji testów",
+      "body": "Wymagania:\nPlaywright i Jenkins.",
+      "roles": [
+        "QA_AUTOMATION"
+      ],
+      "skills": [
+        "PLAYWRIGHT",
+        "JENKINS"
+      ],
+      "profiles": [
+        "QA_TESTING"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "data-analysis-en",
+      "language": "en",
+      "title": "Data Analyst",
+      "body": "Requirements:\nPower BI and SQL.",
+      "roles": [
+        "DATA_ANALYST"
+      ],
+      "skills": [
+        "POWER_BI",
+        "SQL"
+      ],
+      "profiles": [
+        "DATA_ANALYST"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "data-analysis-pl",
+      "language": "pl",
+      "title": "Analityk danych",
+      "body": "Wymagania:\nPower BI i SQL.",
+      "roles": [
+        "DATA_ANALYST"
+      ],
+      "skills": [
+        "POWER_BI",
+        "SQL"
+      ],
+      "profiles": [
+        "DATA_ANALYST"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "technical-support-en",
+      "language": "en",
+      "title": "Application Support Specialist",
+      "body": "Requirements:\nLinux and PostgreSQL.",
+      "roles": [
+        "TECHNICAL_SUPPORT"
+      ],
+      "skills": [
+        "LINUX",
+        "POSTGRESQL"
+      ],
+      "profiles": [
+        "TECHNICAL_SUPPORT"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "technical-support-pl",
+      "language": "pl",
+      "title": "Specjalista wsparcia aplikacji",
+      "body": "Wymagania:\nLinux i PostgreSQL.",
+      "roles": [
+        "TECHNICAL_SUPPORT"
+      ],
+      "skills": [
+        "LINUX",
+        "POSTGRESQL"
+      ],
+      "profiles": [
+        "TECHNICAL_SUPPORT"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "implementation-en",
+      "language": "en",
+      "title": "Implementation Specialist",
+      "body": "Requirements:\nSalesforce and XML.",
+      "roles": [
+        "IMPLEMENTATION_SPECIALIST"
+      ],
+      "skills": [
+        "SALESFORCE",
+        "XML"
+      ],
+      "profiles": [
+        "INTEGRATION_AUTOMATION",
+        "TECHNICAL_SUPPORT"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "implementation-pl",
+      "language": "pl",
+      "title": "Specjalista ds. wdrożeń",
+      "body": "Wymagania:\nSalesforce i XML.",
+      "roles": [
+        "IMPLEMENTATION_SPECIALIST"
+      ],
+      "skills": [
+        "SALESFORCE",
+        "XML"
+      ],
+      "profiles": [
+        "INTEGRATION_AUTOMATION",
+        "TECHNICAL_SUPPORT"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "ai-evaluation-en",
+      "language": "en",
+      "title": "AI Response Evaluator",
+      "body": "Requirements:\nPython and Excel.",
+      "roles": [
+        "AI_EVALUATION"
+      ],
+      "skills": [
+        "PYTHON",
+        "EXCEL"
+      ],
+      "profiles": [
+        "AI_TRAINING_EVALUATION"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "ai-evaluation-pl",
+      "language": "pl",
+      "title": "Specjalista ds. oceny AI",
+      "body": "Wymagania:\nPython i Excel.",
+      "roles": [
+        "AI_EVALUATION"
+      ],
+      "skills": [
+        "PYTHON",
+        "EXCEL"
+      ],
+      "profiles": [
+        "AI_TRAINING_EVALUATION"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "fixed-freelance-en",
+      "language": "en",
+      "title": "Backend Developer",
+      "body": "Requirements:\nJava.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "FREELANCE_DEVELOPER"
+      ],
+      "eligibility": "ELIGIBLE",
+      "qualification": "SKILL_COMMERCIAL",
+      "matchingRange": [
+        77.5,
+        77.5
+      ],
+      "allowsInstant": false,
+      "kind": "freelance",
+      "salary": "2500 PLN fixed project freelance invoice excluding VAT",
+      "period": "FIXED_PROJECT"
+    },
+    {
+      "id": "fixed-freelance-pl",
+      "language": "pl",
+      "title": "Programista backend",
+      "body": "Wymagania:\nJava.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "FREELANCE_DEVELOPER"
+      ],
+      "eligibility": "ELIGIBLE",
+      "qualification": "SKILL_COMMERCIAL",
+      "matchingRange": [
+        77.5,
+        77.5
+      ],
+      "allowsInstant": false,
+      "kind": "freelance",
+      "salary": "2500 PLN fixed project freelance invoice excluding VAT",
+      "period": "FIXED_PROJECT"
+    },
+    {
+      "id": "hourly-freelance-en",
+      "language": "en",
+      "title": "Integration Specialist",
+      "body": "Requirements:\nREST API.",
+      "roles": [
+        "INTEGRATION_SPECIALIST"
+      ],
+      "skills": [
+        "REST_API"
+      ],
+      "profiles": [
+        "FREELANCE_DEVELOPER"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false,
+      "kind": "freelance",
+      "salary": "120 PLN per hour freelance invoice excluding VAT",
+      "period": "HOURLY"
+    },
+    {
+      "id": "hourly-freelance-pl",
+      "language": "pl",
+      "title": "Programista integracji",
+      "body": "Wymagania:\nREST API.",
+      "roles": [
+        "INTEGRATION_SPECIALIST"
+      ],
+      "skills": [
+        "REST_API"
+      ],
+      "profiles": [
+        "FREELANCE_DEVELOPER"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_UNKNOWN",
+      "matchingRange": [
+        35,
+        75
+      ],
+      "allowsInstant": false,
+      "kind": "freelance",
+      "salary": "120 PLN per hour freelance invoice excluding VAT",
+      "period": "HOURLY"
+    },
+    {
+      "id": "javascript-only",
+      "language": "en",
+      "title": "JavaScript Developer",
+      "body": "Requirements:\nJavaScript.",
+      "roles": [
+        "SOFTWARE_DEVELOPER"
+      ],
+      "skills": [
+        "JAVASCRIPT"
+      ],
+      "profiles": [],
+      "eligibility": "NO_APPLICABLE_PROFILE",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false
+    },
+    {
+      "id": "property-developer",
+      "language": "en",
+      "title": "Property Developer",
+      "body": "Requirements:\nReal estate sales.",
+      "roles": [],
+      "skills": [],
+      "profiles": [],
+      "eligibility": "NO_APPLICABLE_PROFILE",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false
+    },
+    {
+      "id": "industrial-automation",
+      "language": "en",
+      "title": "Industrial Automation Engineer",
+      "body": "Requirements:\nPLC troubleshooting.",
+      "roles": [],
+      "skills": [],
+      "profiles": [],
+      "eligibility": "NO_APPLICABLE_PROFILE",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false
+    },
+    {
+      "id": "engineering-manager",
+      "language": "en",
+      "title": "Engineering Manager",
+      "body": "Responsibilities:\nTeam planning.",
+      "roles": [],
+      "skills": [],
+      "profiles": [],
+      "eligibility": "NO_APPLICABLE_PROFILE",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false
+    },
+    {
+      "id": "data-scientist",
+      "language": "en",
+      "title": "Data Scientist",
+      "body": "Requirements:\nPython.",
+      "roles": [],
+      "skills": [
+        "PYTHON"
+      ],
+      "profiles": [],
+      "eligibility": "NO_APPLICABLE_PROFILE",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false
+    },
+    {
+      "id": "us-only",
+      "language": "en",
+      "title": "Java Backend Developer",
+      "body": "Requirements:\nJava.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "EXCLUDED",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false,
+      "scope": "US",
+      "reason": "SCOPE_EXCLUDED"
+    },
+    {
+      "id": "hybrid-attendance",
+      "language": "en",
+      "title": "Java Backend Developer",
+      "body": "Office location: Warsaw\n3 days in the office per week.\nRequirements:\nJava.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "EXCLUDED",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false,
+      "kind": "hybrid",
+      "reason": "OFFICE_DAYS_EXCEEDED"
+    },
+    {
+      "id": "mandatory-degree",
+      "language": "en",
+      "title": "Java Backend Developer",
+      "body": "Requirements:\nJava.\nBachelor's degree.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "DEGREE_UNKNOWN",
+      "matchingRange": [
+        35,
+        85
+      ],
+      "allowsInstant": false
+    },
+    {
+      "id": "restricted-project",
+      "language": "en",
+      "title": "Backend Developer",
+      "body": "Requirements:\nJava.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "FREELANCE_DEVELOPER"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "SKILL_COMMERCIAL",
+      "matchingRange": [
+        35,
+        85
+      ],
+      "allowsInstant": false,
+      "kind": "restricted",
+      "reason": "PROJECT_ACCESS_RESTRICTED"
+    },
+    {
+      "id": "salary-versus-geography",
+      "language": "en",
+      "title": "Java Backend Developer",
+      "body": "Requirements:\nJava.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "EXCLUDED",
+      "qualification": "NOT_EVALUATED",
+      "matchingRange": null,
+      "allowsInstant": false,
+      "scope": "US",
+      "salary": "40000 PLN monthly gross B2B",
+      "reason": "SCOPE_EXCLUDED"
+    },
+    {
+      "id": "mandatory-language",
+      "language": "en",
+      "title": "Senior Java Backend Developer",
+      "body": "Requirements:\nJava and Spring Boot.\nEnglish C1.",
+      "roles": [
+        "BACKEND_DEVELOPER"
+      ],
+      "skills": [
+        "JAVA",
+        "SPRING_BOOT"
+      ],
+      "profiles": [
+        "JAVA_BACKEND"
+      ],
+      "eligibility": "REVIEW_REQUIRED",
+      "qualification": "LANGUAGE_LEVEL_UNKNOWN",
+      "matchingRange": [
+        35,
+        85
+      ],
+      "allowsInstant": false
+    }
+  ]
+}

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
+import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.DIGEST;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
@@ -30,15 +31,15 @@ class OfferNotificationsTest {
         var rejected = candidate("became-rejected", 24);
         var offers = List.of(eligible, rejected);
         when(store.notificationCandidates(MatchingBand.DIGEST)).thenReturn(offers);
-        when(store.reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId())).thenReturn(true);
+        when(store.reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId(), DIGEST)).thenReturn(true);
         http.expect(requestTo(WEBHOOK)).andExpect(content().string(containsString("/eligible")))
                 .andExpect(content().string(not(containsString("/became-rejected")))).andRespond(withSuccess());
 
         notifications(true, true).digest();
 
         http.verify();
-        verify(store).reserveNotification(UUID.fromString(rejected.offer().id()), rejected.revisionId());
-        verify(store).reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId());
+        verify(store).reserveNotification(UUID.fromString(rejected.offer().id()), rejected.revisionId(), DIGEST);
+        verify(store).reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId(), DIGEST);
     }
 
     @Test
@@ -48,7 +49,7 @@ class OfferNotificationsTest {
         var notifications = notifications(false, false);
         notifications.instant(eligible.offer(), eligible.revisionId());
         notifications.digest();
-        verify(store, never()).reserveNotification(any(), anyLong());
+        verify(store, never()).reserveNotification(any(), anyLong(), any());
         http.verify();
     }
 

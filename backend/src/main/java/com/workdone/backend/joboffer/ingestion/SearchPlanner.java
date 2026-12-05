@@ -40,7 +40,7 @@ public final class SearchPlanner {
                 }).distinct().limit(MAX_CRITERIA).toList();
     }
 
-    private static SearchContext.Target target(SearchProfile.Key key, SearchProfile.Settings profile) {
+    public static SearchContext.Target target(SearchProfile.Key key, SearchProfile.Settings profile) {
         var operations = profile.preferences().operations();
         Boolean employment = operations == null ? null : operations.employment();
         Boolean freelance = operations == null ? null : operations.freelance();

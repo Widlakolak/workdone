@@ -176,13 +176,13 @@ SQL
     backup_manual_baseline 12
 
     legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
-        > "$scratch/up.log" 2>&1 || fail 'V16 fixture did not become healthy'
-    verify_flyway 16
-    expect_migrations 16 workdone_legacy
-    snapshot_manual_baseline 12 > "$scratch/after-v16.json"
-    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v16.json" || fail 'V16 changed V12 data or history'
+        > "$scratch/up.log" 2>&1 || fail 'V17 fixture did not become healthy'
+    verify_flyway 17
+    expect_migrations 17 workdone_legacy
+    snapshot_manual_baseline 12 > "$scratch/after-v17.json"
+    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v17.json" || fail 'V17 changed V12 data or history'
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM manual_offer_import'
-    printf 'V12 to V16 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
+    printf 'V12 to V17 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
 
 }
 
@@ -275,14 +275,14 @@ verify_backup_restoration() {
         expect_migrations "$baseline" workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-v$baseline.json" \
-            || fail "V$baseline logical restore did not match the pre-V16 snapshot"
+            || fail "V$baseline logical restore did not match the pre-V17 snapshot"
         start_restored_backend
-        verify_flyway 16
-        expect_migrations 16 workdone_legacy
+        verify_flyway 17
+        expect_migrations 17 workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-upgraded-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-upgraded-v$baseline.json" \
-            || fail "V$baseline restored data changed at V16"
-        printf 'V%s logical backup restored to a fresh cluster and migrated to V16.\n' "$baseline"
+            || fail "V$baseline restored data changed at V17"
+        printf 'V%s logical backup restored to a fresh cluster and migrated to V17.\n' "$baseline"
     done
 
     restore_fixture "$scratch/restored-v10" "$scratch/v10.dump" "$v10_image"
