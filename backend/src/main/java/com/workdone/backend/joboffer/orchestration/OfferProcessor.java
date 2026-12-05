@@ -43,6 +43,8 @@ public class OfferProcessor {
     }
 
     public OfferScoringResult analyze(JobOfferRecord offer, RunBudget budget) {
+        var metadata = offer.sourceMetadata();
+        if (metadata != null && metadata.employerPosting() != null) return OfferScoringResult.localOnly();
         return aiAnalysis.analyzeOffer(offer, budget);
     }
 }

@@ -78,6 +78,8 @@ public final class RemunerationParser {
             var listed = listingRemuneration(metadata.listing().remuneration(), work);
             if (listed != null) return listed;
         }
+        if (metadata != null && metadata.employerPosting() != null && metadata.employerPosting().compensation() != null
+                && !metadata.employerPosting().compensation().isEmpty()) return new Parsed(Status.MISSING, List.of());
         var opportunity = offer.opportunity();
         if (opportunity != null && opportunity.project() != null
                 && opportunity.origin() == Opportunity.Origin.MARKETPLACE_CLASSIFIED) {

@@ -31,6 +31,19 @@ public interface JobProvider {
         return fetchOffers(request.query(), metrics);
     }
 
+    interface AvailabilityReporting extends JobProvider {
+        Discovery discover(SearchPlanner.Request request, ProviderRunMetrics metrics);
+    }
+
+    record Discovery(List<JobOfferRecord> offers, List<UnavailableListing> unavailable) {
+        public Discovery {
+            offers = List.copyOf(offers);
+            unavailable = List.copyOf(unavailable);
+        }
+    }
+
+    record UnavailableListing(String sourceUrl, String namespace, String source) {}
+
     default String sourceOf(JobOfferRecord offer) {
         return null;
     }

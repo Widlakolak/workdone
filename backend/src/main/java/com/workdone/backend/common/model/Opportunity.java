@@ -15,7 +15,7 @@ public record Opportunity(Type type, Origin origin, Project project) {
             return this == FREELANCE_PROJECT || this == CONSULTING;
         }
     }
-    public enum Origin { OWNER_DECLARED, MARKETPLACE_CLASSIFIED }
+    public enum Origin { OWNER_DECLARED, MARKETPLACE_CLASSIFIED, EMPLOYER_BOARD_CLASSIFIED }
     public enum Availability { OPEN, UNAVAILABLE, UNKNOWN }
 
     public Type typeOrUnknown() {

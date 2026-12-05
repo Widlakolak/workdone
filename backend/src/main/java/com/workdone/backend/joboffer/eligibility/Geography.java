@@ -77,6 +77,7 @@ public final class Geography {
         var meta = offer.sourceMetadata();
         String candidate = meta == null ? null : meta.candidateLocation();
         String employer = meta == null ? null : meta.employerLocation();
+        var posting = meta == null ? null : meta.employerPosting();
         var declared = modes(meta == null ? null : meta.workMode());
         var textModes = EnumSet.noneOf(WorkMode.class);
         var text = OfferText.bounded(offer.title(), 200) + "\n" + OfferText.bounded(offer.location(), 200) + "\n" + description;
@@ -98,6 +99,10 @@ public final class Geography {
                 || (!declared.isEmpty() && !textModes.isEmpty() && !declared.containsAll(textModes) && !alternatives)
                 || (declared.size() > 1 && !textModes.isEmpty() && java.util.Collections.disjoint(declared, textModes))
                 || (declared.isEmpty() && textModes.size() > 1 && !alternatives));
+        if (posting != null && posting.remoteReported() != null) {
+            conflict |= posting.remoteReported() ? declared.contains(ONSITE) || declared.contains(HYBRID)
+                    : declared.contains(REMOTE);
+        }
         var effectiveModes = initial ? EnumSet.of(ONSITE) : declared.isEmpty() ? textModes : declared;
         if (!initial && alternatives) effectiveModes.addAll(textModes);
         if (noRemote) effectiveModes.remove(REMOTE);
@@ -110,6 +115,7 @@ public final class Geography {
         String office = null;
         var officeMatcher = OFFICE_LOCATION.matcher(description);
         if (officeMatcher.find()) office = OfferText.bounded(officeMatcher.group(1), 100);
+        else if (posting != null && posting.offices() != null && posting.offices().size() == 1) office = posting.offices().getFirst();
         else if (!effectiveModes.contains(REMOTE) && !effectiveModes.contains(UNKNOWN) && candidate == null
                 && offer.location() != null && !offer.location().equalsIgnoreCase(employer)
                 && modes(offer.location()).isEmpty()) office = OfferText.bounded(offer.location(), 100);

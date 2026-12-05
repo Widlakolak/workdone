@@ -45,6 +45,10 @@ public final class EligibilityEvaluator {
         var operations = preferences.operations();
         var opportunity = offer.opportunity();
         var opportunityType = offer.opportunityType();
+        var posting = offer.sourceMetadata() == null ? null : offer.sourceMetadata().employerPosting();
+        if (posting != null && Boolean.FALSE.equals(posting.publiclyListed())) {
+            findings.add(confirmed(Dimension.LISTING_AVAILABILITY, EXCLUDED, LISTING_UNAVAILABLE, null));
+        }
         if (opportunity != null && opportunity.restrictsNotification()) {
             var project = opportunity.project();
             if (project.availability() == Opportunity.Availability.UNAVAILABLE) {
@@ -86,6 +90,7 @@ public final class EligibilityEvaluator {
         List<Route> routes = operations == null ? null : operations.notificationRoutes();
         return new Result(outcome, review, emergency, outcome != EXCLUDED,
                 outcome == ELIGIBLE && (routes == null || routes.contains(Route.INSTANT)),
-                List.copyOf(findings), work.facts(), requirements, remuneration, salary.comparisons(), opportunityType, opportunity);
+                List.copyOf(findings), work.facts(), requirements, remuneration, salary.comparisons(), opportunityType, opportunity,
+                posting);
     }
 }

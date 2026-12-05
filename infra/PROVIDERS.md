@@ -105,10 +105,14 @@ zachowuje wcześniej zwrócone oferty. Powtórzenie strony albo niezgodność
 indeksu kończy paginację. Lokalne filtrowanie odróżnia pełne frazy i
 granice wyrazów, np. Java i JavaScript. W trybie zdalnym pomijane są
 oferty z jawnym wykluczeniem pełnej pracy zdalnej. Przy maksymalnej
-konfiguracji wszystkich adapterów cykl wykonuje do 27 prób HTTP
-i przekazuje do 650 ofert do obserwacji. Obejmuje to do ośmiu feedów RSS,
-sześć prób Jooble, po jednej Jobicy i Remotive, osiem SOLID.Jobs i trzy
-Freelancehunt.
+konfiguracji wszystkich adapterów cykl wykonuje do 39 prób HTTP
+i przekazuje do 800 ofert do obserwacji. Budżet składa się z ośmiu prób
+RSS, sześciu Jooble, po jednej Jobicy i Remotive, ośmiu SOLID.Jobs,
+trzech Freelancehunt i dwunastu dla tablic pracodawców. Sam transport ATS
+może zająć do 144 s. Suma limitów HTTP wszystkich źródeł to 436 s przy
+domyślnych 8 s dla RSS albo 852 s przy maksymalnych 60 s dla RSS, plus
+przerwy między ponowieniami Jooble. Osobno wykonywane są mapowanie,
+zapis i przetwarzanie kolejki.
 
 Oferty mają źródło i dostawcę SOLID.Jobs, oryginalny link oraz
 `jobOfferKey` w oddzielnej przestrzeni tożsamości. Zachowywane są m.in.
@@ -171,6 +175,65 @@ braku danych. `is_remote_job=false` pozostawia nieznany tryb pracy.
 Projekty prywatne są pomijane. Projekty Plus oraz o nieustalonym statusie
 lub dostępie trafiają do przeglądu z blokadą nowych powiadomień.
 
+## Tablice pracodawców
+
+`WORKDONE_EMPLOYER_CAREERS_ENABLED` domyślnie ma wartość `false`.
+`WORKDONE_EMPLOYER_CAREERS_BOARDS` przyjmuje tablicę JSON, domyślnie
+`[]`. Każdy wpis wymaga własnego `enabled: true` i
+`accessConfirmed: true`. Właściciel potwierdza zasady automatycznego
+dostępu oraz retencji dla konkretnej tablicy. Publiczne operacje listowania
+korzystają z GET bez poświadczeń.
+
+```dotenv
+WORKDONE_EMPLOYER_CAREERS_ENABLED=false
+WORKDONE_EMPLOYER_CAREERS_BOARDS='[{"key":"demo-eu","ats":"LEVER","employer":"Pracodawca demonstracyjny","slug":"synthetic-board","region":"EU","enabled":false,"accessConfirmed":false,"pollIntervalMinutes":120,"maxResults":30}]'
+```
+
+Rejestr obsługuje maksymalnie 24 wpisy. `key` to unikalny klucz złożony
+z małych liter ASCII, cyfr, łączników i podkreśleń, do 48 znaków.
+`slug` przyjmuje litery ASCII, cyfry, łączniki i podkreślenia, do 64
+znaków. Oba identyfikatory zaczynają się literą lub cyfrą. `employer`
+ma limit 120 znaków. Oba wpisy z powtórzonym kluczem lub wskazujące tę
+samą tablicę są pomijane. `region` dotyczy Lever i domyślnie ma wartość
+`GLOBAL`. `pollIntervalMinutes` przyjmuje co najmniej 120 minut i
+domyślnie wynosi 120. `maxResults` przyjmuje 1–50, domyślnie 50.
+
+| ATS | Origin i żądanie | Mapowanie |
+| --- | --- | --- |
+| Greenhouse | `https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true` | `id`, `absolute_url`, opis HTML, lokalizacja, działy i biura. `updated_at` oznacza aktualizację. [Job Board API](https://docs.greenhouse.io/job-board.html) |
+| Lever | `https://api.lever.co` lub `https://api.eu.lever.co`, ścieżka `/v0/postings/{slug}?mode=json&skip=0&limit=50` | `id`, `hostedUrl`, opis z dodatkowymi sekcjami, zespół, wymiar i tryb pracy. Następna strona używa `skip=50`. [Postings API](https://github.com/lever/postings-api) |
+| Ashby | `https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true` | `jobUrl`, publikacja, lokalizacja, dział, zespół, tryb, wymiar i składniki wynagrodzenia. Nowa oferta wymaga jawnego `isListed=true`. [Job Postings API](https://developers.ashbyhq.com/docs/public-job-posting-api) |
+
+Każdy cykl wybiera do 6 tablic, zaczynając od tablic bez prób, potem od
+najstarszej próby. Remis rozstrzyga klucz tablicy. Rezerwacja w bazie
+poprzedza każde rozpoczęcie odpytywania tablicy. `429` wstrzymuje
+konkretny origin, w tym osobno Lever GLOBAL i EU. Prawidłowy `Retry-After`
+obowiązuje także po restarcie i przy ręcznym cyklu. Przy braku użytecznego
+nagłówka po `429` przyjmowane jest 120 minut.
+
+Żądania są sekwencyjne. Cykl ma najwyżej 12 prób HTTP i 150 pozycji
+obejmujących oferty i sygnały jawnego wycofania. Limity to 4 MiB na
+odpowiedź, 5 s na połączenie i 12 s na żądanie. Greenhouse i Ashby mają
+po jednej próbie na tablicę, Lever do dwóch. Po błędzie drugiej strony
+Lever zachowuje ogłoszenia z pierwszej.
+
+Pozycja w liście jest zapisywana w bazie, żeby dalsze ogłoszenia
+trafiały do kolejnych porcji. Zmiany listy po stronie pracodawcy mogą
+przesunąć kolejność. Lever obejmuje najwyżej pierwsze 100 wpisów.
+Kryteria polskie i angielskie porządkują wybrany fragment lokalnie
+i nie zmieniają adresu zapytania. Kryteria dotyczące wyłącznie freelance
+pomijają tablice. Odpowiedź ponad limitem jest odrzucana, a brak oferty
+w odpowiedzi nie zmienia jej dostępności.
+
+Oferty korzystają ze wspólnej kolejki WorkDone i lokalnej analizy.
+
+Pełny etat jest informacją o wymiarze pracy. Jawnie podane składniki
+wynagrodzenia są zachowywane oddzielnie. Podgląd porównuje kwoty pensji
+i stawek godzinowych z rozpoznanym okresem i walutą, gdy są dostępne
+pozostałe dane wymagane przez regułę. Premia i udziały pozostają osobnymi
+danymi źródłowymi. Tryb zdalny i siedziba nie określają geografii
+kandydatów, a sprzeczne informacje o trybie trafiają do przeglądu.
+
 ## Odroczone źródła projektów
 
 | Źródło | Plan |
@@ -215,6 +278,11 @@ tożsamości. Freelancehunt dodatkowo raportuje `ACCESS_RESTRICTED`,
 `HTTP_FORBIDDEN` i `HTTP_NOT_FOUND`. Logi używają nazw dostawców i kategorii
 błędów.
 
+Raport `EMPLOYER_CAREERS` pokazuje tablice skonfigurowane, włączone,
+wyłączone, błędne i oczekujące na potwierdzenie. Zlicza tablice gotowe,
+wybrane, wstrzymane i pominięte przez budżet. Rozróżnia pełne
+i częściowe odpowiedzi zbiorcze oraz ogłoszenia wyłączone lub pominięte.
+
 ## Odroczony odbiór produkcyjny
 
 - Ponownie przetworzyć osiem dokumentów parserem v2. Przejrzeć i osobno
@@ -235,6 +303,11 @@ błędów.
   Zweryfikować trwałe okno, duplikaty, import projektów, kolejkę i powiadomienia.
 - Obserwować metryki, CPU i pamięć na QNAP. Potwierdzić stan kolejki
   przed zatwierdzeniem profilu i jej wznowienie po zatwierdzeniu.
+- Potwierdzić zasady pobierania i retencji wybranych tablic pracodawców.
+  Sprawdzić rzeczywiste odpowiedzi Greenhouse, Lever i Ashby,
+  wynagrodzenia, metadane, rotację, cykle częściowe i duplikaty
+  z agregatorami. Na QNAP sprawdzić budżet żądań, zużycie zasobów,
+  podgląd kwalifikowalności, wspólną kolejkę i powiadomienia.
 
 Domyślne testy używają syntetycznych odpowiedzi i lokalnej bazy.
 Istniejąca opcja `liveTest` obejmuje wcześniejsze publiczne źródła.

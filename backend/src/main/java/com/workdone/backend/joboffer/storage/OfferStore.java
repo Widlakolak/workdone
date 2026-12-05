@@ -12,6 +12,8 @@ public interface OfferStore {
 
     Observation observe(JobOfferRecord offer);
 
+    default boolean markProviderUnavailable(String sourceUrl, String namespace) { return false; }
+
     Optional<JobOfferRecord> findRevision(UUID offerId, long revisionId);
 
     List<Claim> claimPending();

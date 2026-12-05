@@ -83,25 +83,8 @@ public class ProviderCallExecutor {
     }
 
     public boolean deferPollUntilRetryAfter(String source, Row row, String value) {
-        if (value == null || value.length() > 128) return false;
         Instant now = clock.instant();
-        long seconds;
-        String trimmed = value.strip();
-        try {
-            if (trimmed.matches("[0-9]+")) {
-                var delay = new java.math.BigInteger(trimmed);
-                long limit = Duration.ofDays(365_000).toSeconds();
-                seconds = delay.compareTo(java.math.BigInteger.valueOf(limit)) > 0 ? Long.MAX_VALUE : delay.longValueExact();
-            } else {
-                var until = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-                var delay = Duration.between(now, until);
-                if (delay.isNegative()) return false;
-                seconds = delay.toSeconds() + (delay.getNano() == 0 ? 0 : 1);
-                if (until.isAfter(now.plus(Duration.ofDays(365_000)))) seconds = Long.MAX_VALUE;
-            }
-        } catch (DateTimeParseException e) {
-            return false;
-        }
+        long seconds = retryAfterSeconds(value, now);
         if (seconds <= 0) return false;
         Instant until = seconds == Long.MAX_VALUE ? Instant.MAX : now.plusSeconds(seconds);
         localPolls.merge(source, until, (first, second) -> first.isAfter(second) ? first : second);
@@ -113,6 +96,28 @@ public class ProviderCallExecutor {
             }
         }
         return true;
+    }
+
+    public static long retryAfterSeconds(String value, Instant now) {
+        if (value == null || value.length() > 128) return 0;
+        long seconds;
+        String trimmed = value.strip();
+        try {
+            if (trimmed.matches("[0-9]+")) {
+                var delay = new java.math.BigInteger(trimmed);
+                long limit = Duration.ofDays(365_000).toSeconds();
+                seconds = delay.compareTo(java.math.BigInteger.valueOf(limit)) > 0 ? Long.MAX_VALUE : delay.longValueExact();
+            } else {
+                var until = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                var delay = Duration.between(now, until);
+                if (delay.isNegative()) return 0;
+                seconds = delay.toSeconds() + (delay.getNano() == 0 ? 0 : 1);
+                if (until.isAfter(now.plus(Duration.ofDays(365_000)))) seconds = Long.MAX_VALUE;
+            }
+        } catch (DateTimeParseException e) {
+            return 0;
+        }
+        return seconds;
     }
 
     private void checkBlocked(String source, Row row) {
@@ -130,7 +135,15 @@ public class ProviderCallExecutor {
     public <T> T execute(String source, Row row, boolean retryTransportFailure, Callable<T> action) throws Exception {
         CircuitState state = circuits.computeIfAbsent(source, ignored -> new CircuitState());
         checkBlocked(source, row);
+        return execute(source, row, retryTransportFailure, action, state);
+    }
 
+    public <T> T executeReserved(String source, Row row, Callable<T> action) throws Exception {
+        return execute(source, row, false, action, null);
+    }
+
+    private <T> T execute(String source, Row row, boolean retryTransportFailure, Callable<T> action,
+                          CircuitState state) throws Exception {
         int maxAttempts = retryTransportFailure ? 2 : 1;
         for (int attempt = 1; ; attempt++) {
             if (Thread.currentThread().isInterrupted()) {
@@ -141,7 +154,7 @@ public class ProviderCallExecutor {
             try {
                 T result = action.call();
                 row.increment(SUCCESSFUL_REQUESTS);
-                state.onSuccess();
+                if (state != null) state.onSuccess();
                 return result;
             } catch (Exception ex) {
                 var type = classify(ex);
@@ -149,7 +162,7 @@ public class ProviderCallExecutor {
                 recordError(source, row, type);
                 if (type == INTERRUPTED) Thread.currentThread().interrupt();
                 if (attempt >= maxAttempts || (type != TIMEOUT && type != NETWORK)) {
-                    if (type != INTERRUPTED) state.onFailure(type, clock.instant(), retryAfter(ex));
+                    if (state != null && type != INTERRUPTED) state.onFailure(type, clock.instant(), retryAfter(ex));
                     throw ex;
                 }
                 try {

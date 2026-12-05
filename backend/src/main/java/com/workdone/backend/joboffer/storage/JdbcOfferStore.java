@@ -37,10 +37,37 @@ public class JdbcOfferStore implements OfferStore {
     @Override
     @Transactional
     public Observation observe(JobOfferRecord offer) {
-        var identity = OfferIdentity.of(offer.sourceUrl(), offer.sourcePlatform(), offer.externalId());
+        var metadata = offer.sourceMetadata();
+        var employer = metadata == null ? null : metadata.employerPosting();
+        String namespace = employer == null ? offer.sourcePlatform() : employer.identityNamespace();
+        var identity = OfferIdentity.of(offer.sourceUrl(), namespace, offer.externalId());
         if (identity == null) return Observation.ignored(ObservationState.INVALID);
         lockIdentity();
         return observe(offer, identity, null);
+    }
+
+    @Override
+    @Transactional
+    public boolean markProviderUnavailable(String sourceUrl, String namespace) {
+        var identity = OfferIdentity.of(sourceUrl, namespace, null);
+        if (identity == null || identity.namespace() == null) return false;
+        lockIdentity();
+        var owners = jdbc.query("""
+                SELECT DISTINCT offer_id FROM offer_url_alias WHERE canonical_url=? LIMIT 2
+                """, (rs, row) -> rs.getObject(1, UUID.class), identity.canonicalUrl());
+        if (owners.size() != 1) return false;
+        var owner = owners.getFirst();
+        var current = current(owner);
+        if (current == null || current.provenance() != JobOfferRecord.Provenance.PROVIDER
+                || !identity.namespace().equals(current.namespace())) return false;
+        var prior = findRevision(owner, current.revision()).orElseThrow();
+        var metadata = prior.sourceMetadata();
+        if (metadata == null || metadata.employerPosting() == null
+                || Boolean.FALSE.equals(metadata.employerPosting().publiclyListed())) return false;
+        var unavailable = prior.withSourceUrl(current.actionableUrl())
+                .withSourceMetadata(metadata.withEmployerPosting(metadata.employerPosting().unlisted()));
+        var activeIdentity = OfferIdentity.of(current.actionableUrl(), namespace, null);
+        return activeIdentity != null && observe(unavailable, activeIdentity, null).state() == ObservationState.UPDATED;
     }
 
     // Blokada obejmuje także zapis szkicu lub potwierdzenia w tej samej transakcji.
@@ -58,7 +85,10 @@ public class JdbcOfferStore implements OfferStore {
         boolean isManual = manual != null;
         var opportunity = offer.opportunity();
         boolean marketplace = !isManual && opportunity != null && opportunity.origin() == Opportunity.Origin.MARKETPLACE_CLASSIFIED;
-        boolean restricted = marketplace && opportunity.restrictsNotification();
+        boolean employer = !isManual && offer.sourceMetadata() != null && offer.sourceMetadata().employerPosting() != null;
+        boolean direct = marketplace || employer;
+        boolean restricted = marketplace && opportunity.restrictsNotification()
+                || employer && Boolean.FALSE.equals(offer.sourceMetadata().employerPosting().publiclyListed());
         UUID exact = identity == null ? null : jdbc.query("SELECT offer_id FROM offer_url_alias WHERE source_url = ?",
                 (rs, row) -> rs.getObject(1, UUID.class), offer.sourceUrl()).stream().findFirst().orElse(null);
         UUID providerMatch = identity == null || identity.externalId() == null ? null : jdbc.query("""
@@ -66,7 +96,7 @@ public class JdbcOfferStore implements OfferStore {
                 """, (rs, row) -> rs.getObject(1, UUID.class), identity.namespace(), identity.externalId())
                 .stream().findFirst().orElse(null);
         UUID urlMatch = exact;
-        if (identity != null && (exact == null || isManual || marketplace)) {
+        if (identity != null && (exact == null || isManual || direct)) {
             var owners = jdbc.query("""
                     SELECT DISTINCT offer_id FROM offer_url_alias WHERE canonical_url = ? LIMIT 2
                     """, (rs, row) -> rs.getObject(1, UUID.class), identity.canonicalUrl());
@@ -98,14 +128,14 @@ public class JdbcOfferStore implements OfferStore {
         }
 
         boolean currentManual = current != null && current.provenance() == JobOfferRecord.Provenance.MANUAL;
-        boolean keepManual = marketplace && currentManual;
-        if (marketplace && current != null && providerMatch != null && !currentManual) {
+        boolean keepManual = direct && currentManual;
+        if (direct && current != null && (providerMatch != null || employer) && !currentManual) {
             if (offer.rawDescription() == null || offer.rawDescription().isBlank()) {
                 offer = offer.withRawDescription(current.description());
             }
             if (offer.techStack() == null) offer = offer.withTechStack(current.technologies());
         }
-        if (!isManual && currentManual && offer.sourceMetadata() != null && offer.sourceMetadata().listing() != null
+        if (!isManual && !employer && currentManual && offer.sourceMetadata() != null && offer.sourceMetadata().listing() != null
                 && (offer.rawDescription() == null || offer.rawDescription().isBlank())) {
             return new Observation(ObservationState.UNCHANGED, offerId, current.revision());
         }
@@ -216,17 +246,24 @@ public class JdbcOfferStore implements OfferStore {
 
     private Current current(UUID offerId) {
         return jdbc.query("""
-                SELECT l.current_revision_id, r.content_hash, r.source_platform, p.provider_namespace, p.external_id,
+                SELECT l.current_revision_id, r.content_hash, r.source_platform,
+                    COALESCE(p.provider_namespace, r.source_metadata->'employerPosting'->>'identityNamespace',
+                        CASE WHEN r.provenance='MANUAL' THEN (
+                            SELECT prior.source_metadata->'employerPosting'->>'identityNamespace'
+                            FROM offer_content_revision prior WHERE prior.offer_id=l.offer_id
+                              AND prior.source_metadata->'employerPosting'->>'identityNamespace' IS NOT NULL
+                            ORDER BY prior.id DESC LIMIT 1
+                        ) END), p.external_id,
                     l.processing_state <> 'UNKNOWN' OR coalesce(l.legacy_status IN ('APPLIED', 'REJECTED'), FALSE),
                     workdone_revision_hash_v1(r.title, r.company, r.location, r.description, r.tech_stack,
                         r.salary, r.raw_salary, r.published_at, r.source_date, r.source_platform),
-                    l.claim_token IS NOT NULL, r.provenance, r.source_url, r.description, r.tech_stack
+                    l.claim_token IS NOT NULL, r.provenance, r.source_url, r.description, r.tech_stack, l.actionable_url
                 FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
                 LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id WHERE l.offer_id = ? FOR UPDATE OF l
                 """, (rs, row) -> new Current(rs.getLong(1), rs.getString(2), rs.getString(3),
                 rs.getString(4), rs.getString(5), rs.getBoolean(6), rs.getString(7), rs.getBoolean(8),
                 JobOfferRecord.Provenance.valueOf(rs.getString(9)), rs.getString(10), rs.getString(11),
-                decode(rs.getString(12), new TypeReference<List<String>>() {})), offerId).stream().findFirst().orElse(null);
+                decode(rs.getString(12), new TypeReference<List<String>>() {}), rs.getString(13)), offerId).stream().findFirst().orElse(null);
     }
 
     private ProviderRevision latestProviderRevision(UUID offerId, String platform) {
@@ -395,7 +432,7 @@ public class JdbcOfferStore implements OfferStore {
 
     private record Current(long revision, String hash, String source, String namespace, String externalId, boolean reprocessable,
                            String baseHash, boolean claimed, JobOfferRecord.Provenance provenance, String url,
-                           String description, List<String> technologies) {
+                           String description, List<String> technologies, String actionableUrl) {
         boolean conflictsWith(OfferIdentity incoming) {
             if (provenance == JobOfferRecord.Provenance.MANUAL && namespace == null) return false;
             String owner = namespace == null ? OfferIdentity.namespace(source) : namespace;

@@ -21,6 +21,7 @@ import com.workdone.backend.joboffer.analysis.*;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
+import com.workdone.backend.joboffer.ingestion.employer.PostgresEmployerProbe;
 import com.workdone.backend.joboffer.ingestion.freelancehunt.FreelancehuntProperties;
 import com.workdone.backend.joboffer.ingestion.freelancehunt.FreelancehuntProvider;
 import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProperties;
@@ -74,6 +75,7 @@ import static com.workdone.backend.joboffer.storage.OfferStore.ObservationState.
 public final class PostgresOfferProbe {
     private static final String SOLID_URL = "https://solid.jobs/offer/synthetic-stage-04d?ref=source#details";
     private static final String FREELANCE_URL = "https://freelancehunt.com/project/integration/41004.html";
+    private static final String ATS_URL = "https://jobs.ashbyhq.com/synthetic-ats/backend";
     private static final String BATCH_URL = "https://jobs.test/batch/";
     private static final int DEFERRED = 5;
 
@@ -122,6 +124,7 @@ public final class PostgresOfferProbe {
                 probe.waitForProfile();
                 probe.solidJobsWhileWaiting();
                 probe.freelanceWhileWaiting();
+                probe.employerWhileWaiting();
                 return;
             }
             if (args.length == 1 && args[0].equals("resume-notification-batch")) {
@@ -130,6 +133,7 @@ public final class PostgresOfferProbe {
             }
             probe.activeIngestion();
             probe.freelanceRevisions();
+            probe.employerRevisions();
             probe.identitiesAndRevisions();
             probe.claimsAndDecisions();
             probe.providerMetadataAndPolling();
@@ -340,6 +344,141 @@ public final class PostgresOfferProbe {
         return offer.withSourceMetadata(new SourceMetadata(source.candidateLocation(), source.employerLocation(), source.workMode(),
                 source.employmentTypes(), source.seniority(), source.categories(), source.updated(), source.technologyInferred(),
                 source.listing(), new Opportunity(source.opportunity().type(), source.opportunity().origin(), revised)));
+    }
+
+    private void employerWhileWaiting() throws Exception {
+        String config = """
+                [{"key":"fixture-ashby","ats":"ASHBY","employer":"Synthetic employer","slug":"synthetic-ats",
+                  "enabled":true,"accessConfirmed":true,"maxResults":5}]
+                """;
+        byte[] response = ("""
+                {"jobs":[{"title":"Synthetic backend engineer","descriptionPlain":"Develop and document a test integration.",
+                    "jobUrl":"%s","isListed":true,"workplaceType":"Remote","isRemote":true,"location":"Europe",
+                    "employmentType":"FullTime","publishedAt":"2026-11-20T10:00:00Z",
+                    "compensation":{"summaryComponents":[{"compensationType":"Salary","minValue":50000,"maxValue":70000,
+                        "interval":"1 YEAR","currencyCode":"EUR"},{"compensationType":"Bonus","minValue":5000}]}}]}
+                """.formatted(ATS_URL)).getBytes(StandardCharsets.UTF_8);
+        var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        var hits = new AtomicInteger();
+        server.createContext("/posting-api/job-board/synthetic-ats", exchange -> {
+            try (exchange) {
+                var body = hits.incrementAndGet() == 1 ? response : "{\"jobs\":[]}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        try {
+            var origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+            var employer = PostgresEmployerProbe.fixture(RestClient.builder(), config, jdbc, providerCalls, Clock.systemUTC(), origin);
+            var discord = new RecordingDiscord();
+            var cycle = orchestratorWithProviders(List.of(employer), discord);
+            cycle.runIngestion();
+            check(hits.get() == 1 && cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
+                    && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Employer ingestion failed before profile approval");
+            check("PENDING".equals(state(ATS_URL, "processing_state")) && "0".equals(state(ATS_URL, "attempts")),
+                    "Employer observation consumed an unapproved offer's queue attempt");
+            check(store.decide(ATS_URL, OfferStore.Decision.REJECTED), "Employer decision failed");
+            cycle.runIngestion();
+            check(hits.get() == 1, "Manual ingestion bypassed employer polling restrictions");
+            var before = state(ATS_URL, "current_revision_id");
+            jdbc.update("""
+                    UPDATE employer_board_poll_window SET next_at=statement_timestamp() - INTERVAL '1 second'
+                    WHERE board_identity='ashby:synthetic-ats'
+                    """);
+            cycle.runIngestion();
+            check(hits.get() == 2 && before.equals(state(ATS_URL, "current_revision_id")),
+                    "An empty ATS snapshot changed the existing listing");
+            System.out.println("Employer ATS collected before approval and respected cooldown on manual rerun.");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private void employerRevisions() {
+        check("PROCESSED".equals(state(ATS_URL, "processing_state")) && "REJECTED".equals(state(ATS_URL, "user_decision"))
+                && "NOT_SENT".equals(state(ATS_URL, "notification_state")), "Employer queue did not resume safely after approval");
+        var id = jdbc.queryForObject("SELECT offer_id FROM offer_lifecycle WHERE actionable_url=?", UUID.class, ATS_URL);
+        long firstRevision = Long.parseLong(state(ATS_URL, "current_revision_id"));
+        var first = store.findRevision(id, firstRevision).orElseThrow();
+        var duplicate = store.observe(first.withSourceUrl("HTTPS://JOBS.ASHBYHQ.COM/synthetic-ats/backend"));
+        check(duplicate.state() == UNCHANGED && duplicate.offerId().equals(id), "Ashby URL-only revision lost canonical identity");
+        check(store.observe(first.withSourceMetadata(null).withSourcePlatform("JOOBLE").withExternalId("other")).state() == CONFLICT,
+                "A cross-source observation displaced the direct listing");
+        var differentBoard = employerIdentity(first, "ASHBY", "ashby:other", null, ATS_URL);
+        check(store.observe(differentBoard).state() == CONFLICT && !store.markProviderUnavailable(ATS_URL, "ashby:other"),
+                "An unrelated employer board could mutate the listing");
+
+        var changedDescription = first.withRawDescription("Revised requirements for the synthetic employer integration.");
+        var revised = store.observe(changedDescription);
+        check(revised.state() == UPDATED && revised.offerId().equals(id)
+                && store.findRevision(id, firstRevision).orElseThrow().rawDescription().equals(first.rawDescription()),
+                "Changed ATS description did not append an independent revision");
+        var updatedPay = employerPay(changedDescription, new BigDecimal("52000"));
+        var salaryRevision = store.observe(updatedPay);
+        check(salaryRevision.state() == UPDATED && salaryRevision.offerId().equals(id)
+                && store.findRevision(id, revised.revisionId()).orElseThrow().sourceMetadata().listing()
+                    .remuneration().getFirst().minimum().intValueExact() == 50000
+                && store.findRevision(id, salaryRevision.revisionId()).orElseThrow().sourceMetadata().listing()
+                    .remuneration().getFirst().minimum().intValueExact() == 52000,
+                "Changed compensation did not append an independent revision");
+        jdbc.update("UPDATE offer_lifecycle SET notification_state='UNKNOWN', notification_attempted_at=statement_timestamp() WHERE offer_id=?", id);
+        String attempted = state(ATS_URL, "notification_attempted_at");
+        check(store.markProviderUnavailable(ATS_URL, "ashby:synthetic-ats")
+                && !store.markProviderUnavailable(ATS_URL, "ashby:synthetic-ats")
+                && !store.markProviderUnavailable("https://jobs.ashbyhq.com/synthetic-ats/unknown", "ashby:synthetic-ats"),
+                "Explicit unlisting was not scoped to the existing matching listing");
+        check("false".equals(state(ATS_URL, "notifications_allowed")) && "REJECTED".equals(state(ATS_URL, "user_decision"))
+                && attempted.equals(state(ATS_URL, "notification_attempted_at")), "Explicit unlisting overwrote notification or decision history");
+        long unavailable = Long.parseLong(state(ATS_URL, "current_revision_id"));
+        check(Boolean.FALSE.equals(store.findRevision(id, unavailable).orElseThrow().sourceMetadata().employerPosting().publiclyListed()),
+                "Explicit unlisting was not recorded with its revision");
+
+        var greenhouseA = employerIdentity(first, "GREENHOUSE", "greenhouse:against-a", "123", "https://jobs.example/a/123");
+        var greenhouseB = employerIdentity(first, "GREENHOUSE", "greenhouse:against-b", "123", "https://jobs.example/b/123");
+        var leverA = employerIdentity(first, "LEVER", "lever_eu:against-a", "123", "https://jobs.example/eu/123");
+        var a = store.observe(greenhouseA);
+        var b = store.observe(greenhouseB);
+        var c = store.observe(leverA);
+        check(a.state() == CREATED && b.state() == CREATED && c.state() == CREATED
+                && List.of(a.offerId(), b.offerId(), c.offerId()).stream().distinct().count() == 3,
+                "Stable ATS IDs collided across boards or providers");
+        check(store.observe(greenhouseA.withSourceUrl("https://jobs.example/a/moved")).offerId().equals(a.offerId()),
+                "Stable ATS identity did not survive a listing URL change");
+
+        var url = "https://jobs.ashbyhq.com/synthetic-ats/manual";
+        var manual = imports.create(manualFixture(url, "Dłuższy ręcznie zapisany opis syntetycznej oferty pracodawcy."));
+        var observed = store.observe(first.withSourceUrl(url).withRawDescription(null));
+        check(observed.state() == UPDATED && observed.offerId().equals(manual.offerId())
+                && Long.toString(manual.offerRevision()).equals(state(url, "current_revision_id"))
+                && !store.markProviderUnavailable(url, "ashby:synthetic-ats"),
+                "A direct ATS observation displaced the manual copy or its work");
+        System.out.println("Employer ATS identities, revisions, explicit unlisting and manual provenance verified.");
+    }
+
+    private static JobOfferRecord employerIdentity(JobOfferRecord offer, String platform, String namespace, String externalId, String url) {
+        var source = offer.sourceMetadata();
+        var prior = source.employerPosting();
+        return offer.withSourcePlatform(platform).withExternalId(externalId).withSourceUrl(url)
+                .withSourceMetadata(source.withEmployerPosting(new SourceMetadata.EmployerPosting(prior.boardKey(), namespace,
+                        prior.commitment(), prior.team(), prior.workplaceType(), prior.remoteReported(), prior.publiclyListed(),
+                        prior.departments(), prior.offices(), prior.compensation(), prior.compensationSummary())));
+    }
+
+    private static JobOfferRecord employerPay(JobOfferRecord offer, BigDecimal minimum) {
+        var source = offer.sourceMetadata();
+        var listing = source.listing();
+        var prior = source.employerPosting();
+        var pay = new SourceMetadata.Pay(minimum, BigDecimal.valueOf(70000L), "EUR", "year", null);
+        var salary = new SourceMetadata.Compensation(SourceMetadata.CompensationKind.SALARY, "Salary", "1 YEAR", pay);
+        var posting = new SourceMetadata.EmployerPosting(prior.boardKey(), prior.identityNamespace(), prior.commitment(),
+                prior.team(), prior.workplaceType(), prior.remoteReported(), prior.publiclyListed(), prior.departments(),
+                prior.offices(), List.of(salary, prior.compensation().getLast()), prior.compensationSummary());
+        return offer.withSourceMetadata(new SourceMetadata(source.candidateLocation(), source.employerLocation(), source.workMode(),
+                source.employmentTypes(), source.seniority(), source.categories(), source.updated(), source.technologyInferred(),
+                new SourceMetadata.ListingDetails(listing.division(), listing.locations(), listing.workload(), listing.skills(),
+                        List.of(pay), listing.validUntil()), source.opportunity(), posting));
     }
 
     private void activeIngestion() {
