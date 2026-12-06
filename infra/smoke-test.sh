@@ -752,6 +752,12 @@ expect_sql t "$regression_database" -c "SELECT next_at > statement_timestamp() F
 run_java_probe com.workdone.backend.joboffer.ingestion.employer.PostgresEmployerProbe restart
 run_java_probe com.workdone.backend.joboffer.storage.PostgresOfferProbe resume-notification-batch
 
+if [ "$mode" = full ]; then
+    legacy_cfg=$(sql "$regression_database" -c "
+        SELECT c.revision FROM active_configuration a JOIN configuration_revision c USING (revision)
+        WHERE NOT jsonb_exists(c.settings, 'matchingMode')")
+    [ -n "$legacy_cfg" ] || fail 'missing legacy configuration for historical images'
+fi
 run_java_probe com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe
 assessment_ref=$(sql "$regression_database" -c "
     SELECT offer_id || '/revisions/' || current_revision_id FROM offer_lifecycle
@@ -823,6 +829,12 @@ verify_fixture_logging() {
 
 verify_fixture_logging
 if [ "$mode" = full ]; then
+    # Starsze obrazy wymagają aktywnej rewizji zapisanej przed dodaniem pola matchingMode.
+    activation_version=$(sql "$regression_database" -c 'SELECT activation_version FROM active_configuration')
+    request 200 --header="$owner" --header='Content-Type: application/json' \
+        --post-data="{\"expectedActivationVersion\":$activation_version}" "$config_url/revisions/$legacy_cfg/activate"
+    expect_sql "$legacy_cfg" "$regression_database" -c 'SELECT revision FROM active_configuration'
+    printf 'Pre-05A configuration reactivated through the owner API for historical image checks.\n'
     verify_previous_images
     verify_fixture_logging
     verify_backup_restoration

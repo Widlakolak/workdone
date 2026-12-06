@@ -15,6 +15,11 @@ fragmentu konfiguracji profilu obejmuje słowo `Java`, kraj `PL`, tryb
 3. Aktywować rewizję przez `POST /api/admin/config/revisions/{revision}/activate`
    z aktualnym `expectedActivationVersion`.
 
+Przed uruchomieniem obrazu sprzed etapu 05A należy przywrócić aktywną
+rewizję zapisaną w formacie bez pola `matchingMode`. Starszy backend
+odrzuca to pole przy odczycie konfiguracji. Zgodność schematu i procedurę
+przywracania kopii opisuje [dokumentacja wdrożenia](DEPLOYMENT.md).
+
 Każdy cykl przypina konfigurację, wybrane skuteczne preferencje, wersję
 zatwierdzonych faktów i czas oceny. Aktualizacje obowiązują od następnego
 cyklu. Przy pustym planie cykl czeka na konfigurację. Przy poprawnym planie
