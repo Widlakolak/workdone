@@ -6,6 +6,8 @@ import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
+import com.workdone.backend.joboffer.matching.semantic.Embedding;
+import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.eligibility.RequirementEvidence;
 import com.workdone.backend.profile.domain.CandidateFact;
@@ -238,6 +240,22 @@ class AssessmentEngineTest {
         assertThat(assessment.qualification().mandatoryUncertainty()).isTrue();
         assertThat(assessment.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
         assertThat(assessment.restrictions().instant()).isFalse();
+    }
+
+    @Test
+    void highSemanticSimilarityCannotResolveMandatoryUncertainty() {
+        var offer = job("Senior Java Backend Developer", "Requirements:\nJava and Spring Boot and active security clearance.");
+        var deterministic = engine.evaluate(offer, context(List.of(backend(true, List.of())), candidate()));
+        var enriched = engine.enrich(offer, deterministic, (record, batch) ->
+                new SemanticDiagnostic(
+                        SemanticDiagnostic.Status.AVAILABLE,
+                        null, Embedding.Purpose.QUERY,
+                        batch.candidateVersion(), 1, NOW, .99, null, null, 2, false));
+        assertThat(enriched.semanticAvailable()).isTrue();
+        assertThat(enriched.primary()).isEqualTo(deterministic.primary());
+        assertThat(enriched.primary().qualification().mandatoryUncertainty()).isTrue();
+        assertThat(enriched.primary().eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(enriched.primary().restrictions().instant()).isFalse();
     }
 
     @Test

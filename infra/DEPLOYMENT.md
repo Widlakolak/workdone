@@ -240,12 +240,12 @@ stacka przed jego ponownym udostępnieniem.
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
 
-## Odbiór dostawców i V17
+## Odbiór dostawców i migracji do V18
 
 Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
 wersję profilu oraz stan kolejki. Bieżące przełączenie schematu prowadzi
-z produkcyjnego V11 do V17. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
+z produkcyjnego V11 do V18. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
 i przypina je do rewizji ofert. Odbiór obejmuje parser CV w wersji
@@ -259,3 +259,16 @@ W etapie 07 należy odtworzyć dane w oddzielnym klastrze 17, zweryfikować
 pgvector, zgodność QNAP i zużycie zasobów. Zachować PGDATA 15.4 do akceptacji.
 Po pomyślnej migracji produkcji można przełączyć domyślny zakres CI.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
+
+
+## Opcjonalny worker semantyczny
+
+Podstawowy Compose uruchamia backend i PostgreSQL. V18 przygotowuje
+osobną tabelę cache. Worker korzysta z nakładki `docker-compose.semantic.yml`
+i profilu `semantic`. Wymaga ręcznie przygotowanych artefaktów w katalogu
+dostępnym do odczytu dla UID 10001. Bieżące ustawienia backendu i bazy
+zachowują dotychczasowe limity.
+
+Do czasu odbioru sprzętowego `WORKDONE_SEMANTIC_ENABLED` ma wartość `false`.
+Procedura dokumentuje uruchomienie na środowisku testowym oraz kryteria
+aktywacji przez właściciela. [Przygotowanie i odbiór](EMBEDDINGS.md)

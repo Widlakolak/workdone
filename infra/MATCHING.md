@@ -116,11 +116,17 @@ i ponowienia.
 Dwujęzyczne przypadki testowe są w
 [`corpus-v1.json`](../backend/src/test/resources/matching/corpus-v1.json).
 Korpus mierzy zgodność reguł regresji. Ocena strukturalna jest lokalna.
-Etap 05B porówna haszowanie local-v1 z lekką reprezentacją wielojęzyczną,
-w tym wariantem skwantyzowanym, w osobnej przestrzeni cache. Pomiary
-obejmą jakość, opóźnienie, pamięć, CPU i dysk na QNAP TS-451 z Celeronem
-J1800, bez założenia AVX. Limity to 640 MiB backendu, 320 MiB sterty JVM
-i 384 MiB PostgreSQL.
+Etap 05B dodaje opcjonalną diagnostykę wielojęzyczną. Słownik PL–EN nadal
+rozpoznaje znane aliasy. E5 pozwala porównywać także parafrazy spoza słownika.
+Rozszerzenie dopisuje wynik po ocenie deterministycznej. Porównanie korzysta
+wyłącznie z zatwierdzonej wersji kandydata i treści ocenianej rewizji oferty.
+Limit wynosi osiem nowych inferencji i 90 sekund na cykl. Przy niedostępnym
+workerze zapisywana jest zwykła ocena z powodem niedostępności diagnostyki.
+
+Podgląd z parametrem `semantic=true` korzysta z tych samych limitów i jest
+tylko do odczytu. Właściciel może sprawdzić gotowość i zajętość cache przez
+`GET /api/admin/assessments/semantic`. Wyniki automatycznych ocen są w
+`summary.semantic`. [Protokół i odbiór](EMBEDDINGS.md)
 
 Odbiór po MVP obejmuje ponowne przetworzenie ośmiu dokumentów parserem v2,
 akceptację faktów, aktywację docelowych profili oraz sprawdzenie polskich

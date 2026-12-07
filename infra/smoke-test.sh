@@ -281,8 +281,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 17
-expect_migrations 17 workdone_clean
+verify_flyway 18
+expect_migrations 18 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -361,20 +361,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='17'" > "$scratch/v17-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='18'" > "$scratch/v18-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V17 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V18 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 17
-expect_migrations 17 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='17'" > "$scratch/v17-restart.json"
-cmp -s "$scratch/v17-history.json" "$scratch/v17-restart.json" || fail 'V17 was reapplied on restart'
+verify_flyway 18
+expect_migrations 18 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='18'" > "$scratch/v18-restart.json"
+cmp -s "$scratch/v18-history.json" "$scratch/v18-restart.json" || fail 'V18 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V17 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V18 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"
@@ -772,9 +772,14 @@ assessment_snapshot() {
     sql "$regression_database" -c "
         SELECT jsonb_build_array(to_jsonb(l), (SELECT count(*) FROM offer_assessment_batch),
              (SELECT count(*) FROM offer_assessment), (SELECT to_jsonb(p) FROM active_candidate_profile p),
-             (SELECT to_jsonb(c) FROM active_configuration c))
+             (SELECT to_jsonb(c) FROM active_configuration c),
+             (SELECT count(*) FROM semantic_embedding_cache))
         FROM offer_lifecycle l WHERE offer_id='$assessment_offer'"
 }
+request 401 "$assessments/semantic"
+request 200 --header="$owner" "$assessments/semantic"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'Semantic readiness can be cached'
+grep -Eq '"state"[[:space:]]*:[[:space:]]*"DISABLED"' "$scratch/response" || fail 'Semantic worker is enabled by default'
 request 401 "$assessments/$assessment_offer"
 request 401 --post-data='{}' "$assessments/$assessment_ref/preview?$assessment_select"
 assessment_snapshot > "$scratch/assessment-before.json"
@@ -793,6 +798,9 @@ assert assessment["algorithm"] == "structured-v1" and assessment["vocabulary"] =
 assert len(assessment["assessments"]) == 2 and not assessment["semanticAvailable"]
 assert "Synthetic Engineering" not in json.dumps(preview)
 PYTEST
+request 200 --header="$owner" --post-data='{}' "$assessments/$assessment_ref/preview?$assessment_select&semantic=true"
+grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'Semantic preview can be cached'
+grep -Eq '"status"[[:space:]]*:[[:space:]]*"DISABLED"' "$scratch/response" || fail 'Semantic preview bypassed the default'
 assessment_snapshot > "$scratch/assessment-after.json"
 cmp -s "$scratch/assessment-before.json" "$scratch/assessment-after.json" || fail 'Assessment preview changed persistence'
 request 400 --header="$owner" "$assessments/$assessment_ref?limit=21"

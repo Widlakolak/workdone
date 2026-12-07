@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements.lock
+!artifacts.py
+!inference.py
+!worker.py

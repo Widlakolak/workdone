@@ -137,9 +137,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V17.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V18.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -639,3 +639,23 @@ Podczas oczekiwania na pierwszy profil cykl raportuje
 `waitingForCandidateApproval`. Dostawcy i obserwacja ofert działają,
 a kolejka zachowuje próby i uprawnienia do powiadomień. Po aktywacji
 następny cykl przypina wersję profilu i podejmuje najwyżej 32 pozycje.
+
+
+## Cache diagnostyki semantycznej od V18
+
+`semantic_embedding_cache` przechowuje wektory `vector(384)`, znaczniki czasu
+i metadane tokenizacji. Klucz główny obejmuje SHA-256 pełnej tożsamości
+reprezentacji, SHA-256 wejścia i cel prefiksu. Dla kandydata skrót wejścia
+uwzględnia numer zatwierdzonej wersji. Trafienie dla zmienionej rewizji oferty
+wymaga identycznego wejścia po wyodrębnieniu wymagań. Wektory są prywatnymi
+danymi pochodnymi, a treść wejścia pozostaje poza tabelą.
+
+Insert i ewentualne usunięcie najstarszego wpisu są jedną transakcją.
+Blokada transakcyjna szereguje zapis i utrzymuje limit 10 000 wpisów.
+Porównanie odbywa się w Javie na zweryfikowanych wektorach, bez indeksu ANN.
+Tabela historycznych embeddingów 1024D i klucze `local-v1` zachowują swój format.
+
+Diagnoza jest opcjonalną częścią istniejącego `offer_assessment_batch.summary`
+w polu `semantic`. Zapis korzysta z dotychczasowej transakcji zakończenia
+przetwarzania i kontroli dzierżawy. Usunięcie danych pochodnych w cache
+nie usuwa oceny ani jej skrótów. Starsze oceny zachowują oryginalny JSON.

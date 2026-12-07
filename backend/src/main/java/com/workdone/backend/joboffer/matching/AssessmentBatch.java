@@ -4,6 +4,8 @@ import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,12 +15,27 @@ import java.util.UUID;
 public record AssessmentBatch(int configurationRevision, Long configurationActivation, int candidateVersion,
                               Long candidateActivation, Instant evaluatedAt, String algorithm, String vocabulary,
                               Status status, OfferRequirements requirements, List<Assessment> assessments,
-                              SearchProfile.Key primaryProfile, List<String> selectionOrder, boolean semanticAvailable) {
+                              SearchProfile.Key primaryProfile, List<String> selectionOrder, boolean semanticAvailable,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) SemanticDiagnostic semantic) {
     public enum Status { RECOMMENDATION, EXCLUDED, NO_APPLICABLE_PROFILE }
 
     public AssessmentBatch {
         assessments = List.copyOf(assessments);
         selectionOrder = List.copyOf(selectionOrder);
+    }
+
+    public AssessmentBatch(int configurationRevision, Long configurationActivation, int candidateVersion,
+                           Long candidateActivation, Instant evaluatedAt, String algorithm, String vocabulary,
+                           Status status, OfferRequirements requirements, List<Assessment> assessments,
+                           SearchProfile.Key primaryProfile, List<String> selectionOrder, boolean semanticAvailable) {
+        this(configurationRevision, configurationActivation, candidateVersion, candidateActivation, evaluatedAt, algorithm,
+                vocabulary, status, requirements, assessments, primaryProfile, selectionOrder, semanticAvailable, null);
+    }
+
+    AssessmentBatch withSemantic(SemanticDiagnostic diagnostic) {
+        return new AssessmentBatch(configurationRevision, configurationActivation, candidateVersion, candidateActivation,
+                evaluatedAt, algorithm, vocabulary, status, requirements, assessments, primaryProfile, selectionOrder,
+                diagnostic.status() == SemanticDiagnostic.Status.AVAILABLE, diagnostic);
     }
 
     public Assessment primary() {

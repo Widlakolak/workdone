@@ -1,0 +1,57 @@
+services:
+  backend-workdone:
+    environment:
+      WORKDONE_SEMANTIC_ENABLED: ${WORKDONE_SEMANTIC_ENABLED:-false}
+      WORKDONE_SEMANTIC_MODEL_ID: ${WORKDONE_SEMANTIC_MODEL_ID:-multilingual-e5-small-int8-v1}
+      WORKDONE_SEMANTIC_REPRESENTATION: ${WORKDONE_SEMANTIC_REPRESENTATION:-e5-mean-l2-128-v1}
+      WORKDONE_SEMANTIC_MAX_INFERENCES_PER_RUN: ${WORKDONE_SEMANTIC_MAX_INFERENCES_PER_RUN:-8}
+      WORKDONE_SEMANTIC_MAX_RUN_SECONDS: ${WORKDONE_SEMANTIC_MAX_RUN_SECONDS:-90}
+    networks: [semantic]
+
+  embedding-worker:
+    profiles: [semantic]
+    image: ${WORKDONE_EMBEDDING_IMAGE:-workdone-embedding-worker:05b}
+    build:
+      context: ../embedding-worker
+    restart: "on-failure:3"
+    user: "10001:10001"
+    environment:
+      WORKDONE_MODEL_DIR: /model
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""
+    volumes:
+      - type: bind
+        source: ${WORKDONE_EMBEDDING_MODEL_DIR:-../embedding-model}
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [semantic]
+    cpus: 0.75
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 32
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health/ready', timeout=1).close()"]
+      interval: 20s
+      timeout: 2s
+      start_period: 80s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+networks:
+  semantic:
+    internal: true

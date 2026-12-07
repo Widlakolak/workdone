@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.matching;
 
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.configuration.ConfigurationException;
+import com.workdone.backend.joboffer.matching.semantic.SemanticService;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.profile.storage.CandidateConflict;
@@ -42,6 +43,11 @@ public class AssessmentController {
     public record Evaluation(UUID offerId, long offerRevision, Long savedId, AssessmentBatch assessment) {}
     public record Error(String code) {}
 
+    @GetMapping("/semantic")
+    public SemanticService.Health semanticHealth() {
+        return matching.semanticHealth();
+    }
+
     @GetMapping("/{offerId}")
     public AssessmentHistory.Current current(@PathVariable UUID offerId) {
         return history.current(offerId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -64,9 +70,11 @@ public class AssessmentController {
 
     @PostMapping("/{offerId}/revisions/{offerRevision}/preview")
     public Evaluation preview(@PathVariable UUID offerId, @PathVariable long offerRevision,
-                              @RequestParam int configurationRevision, @RequestParam int candidateVersion) {
+                              @RequestParam int configurationRevision, @RequestParam int candidateVersion,
+                              @RequestParam(defaultValue = "false") boolean semantic) {
         var offer = offer(offerId, offerRevision);
-        return new Evaluation(offerId, offerRevision, null, evaluate(offer, configurationRevision, candidateVersion));
+        return new Evaluation(offerId, offerRevision, null,
+                evaluate(offer, offerRevision, configurationRevision, candidateVersion, semantic));
     }
 
     @PostMapping("/{offerId}/revisions/{offerRevision}/evaluate")
@@ -74,7 +82,7 @@ public class AssessmentController {
     public Evaluation save(@PathVariable UUID offerId, @PathVariable long offerRevision,
                            @RequestParam int configurationRevision, @RequestParam int candidateVersion) {
         var offer = offer(offerId, offerRevision);
-        var assessment = evaluate(offer, configurationRevision, candidateVersion);
+        var assessment = evaluate(offer, offerRevision, configurationRevision, candidateVersion, false);
         return new Evaluation(offerId, offerRevision, history.saveManual(offerId, offerRevision, assessment), assessment);
     }
 
@@ -90,10 +98,12 @@ public class AssessmentController {
         return offers.findRevision(offerId, revision).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    private AssessmentBatch evaluate(JobOfferRecord offer, int configurationRevision, int candidateVersion) {
+    private AssessmentBatch evaluate(JobOfferRecord offer, long offerRevision, int configurationRevision,
+                                     int candidateVersion, boolean semantic) {
         if (configurationRevision < 1 || candidateVersion < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         try {
-            return matching.preview(offer, configurationRevision, candidateVersion);
+            return semantic ? matching.semanticPreview(offer, offerRevision, configurationRevision, candidateVersion)
+                    : matching.preview(offer, configurationRevision, candidateVersion);
         } catch (ConfigurationException error) {
             throw new ResponseStatusException(error.reason() == ConfigurationException.Reason.NOT_FOUND
                     ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST);

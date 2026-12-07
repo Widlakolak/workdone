@@ -333,19 +333,10 @@ pozostają poza tym etapem.
 - [x] **05A** Jawnie aktywowane dopasowanie wieloprofilowe, słownik PL–EN,
   punktacja oparta na zatwierdzonych dowodach i niezmienna historia ocen.
   [Reguły, API i korpus](infra/MATCHING.md)
-- [ ] **05B** Ocena wielojęzycznych modeli embeddingowych. Porównać lekkie modele
-  lokalne, w tym warianty zgodne z ONNX, z bieżącym haszowaniem cech. Zmierzyć
-  jakość, pamięć, CPU i opóźnienie na dwujęzycznym korpusie syntetycznym
-  z równoważnymi i pokrewnymi rolami, aliasami technologii, przypadkami
-  niezwiązanymi oraz bliskimi wynikami fałszywie dodatnimi. Zweryfikować
-  wykonanie na QNAP TS-451 z dwurdzeniowym Intel Celeron J1800 i limitem
-  kontenera 640 MiB, uwzględniając dostępność bibliotek bez AVX. Zachować
-  niezależne reguły kwalifikowalności, tożsamość modelu, wersję reprezentacji,
-  rozdzielne cache i bezpieczny tryb zastępczy. Podobieństwo cosinusowe
-  pozostaje miarą zbieżności wektorów. Wektory z różnych modeli
-  pozostają nieporównywalne także przy równych wymiarach. Dostawcy zewnętrzni
-  wymagają oddzielnej weryfikacji prywatności, kosztów i dostępności. Surowe
-  CV i prywatne fakty kandydata pozostają lokalne.
+- [x] **05B** Lokalna diagnostyka wielojęzyczna na E5-small INT8,
+  opcjonalny worker, osobny cache i dwujęzyczny korpus syntetyczny.
+  Aktywacja pozostaje związana z pomiarem jakości i odbiorem na QNAP.
+  [Konfiguracja, pomiary i ograniczenia](infra/EMBEDDINGS.md)
 - [ ] **05C** Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
 - [ ] **05D** Kalibracja punktacji, ocena na realnych ofertach i dostrojenie progów.

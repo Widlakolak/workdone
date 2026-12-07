@@ -7,6 +7,8 @@ import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.ingestion.SearchPlanner;
 import com.workdone.backend.profile.storage.CandidateStore;
+import com.workdone.backend.joboffer.matching.semantic.SemanticService;
+import com.workdone.backend.joboffer.storage.OfferStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -19,11 +21,13 @@ public class StructuredMatching {
     private final CandidateStore candidates;
     private final Clock clock;
     private final AssessmentEngine engine = new AssessmentEngine();
+    private final SemanticService semantic;
 
-    public StructuredMatching(ConfigurationStore configurations, CandidateStore candidates, Clock clock) {
+    public StructuredMatching(ConfigurationStore configurations, CandidateStore candidates, Clock clock, SemanticService semantic) {
         this.configurations = configurations;
         this.candidates = candidates;
         this.clock = clock;
+        this.semantic = semantic;
     }
 
     public record Cycle(int configurationRevision, int enabledProfiles, Integer candidateVersion,
@@ -49,11 +53,35 @@ public class StructuredMatching {
         return engine.evaluate(offer, context);
     }
 
+    public SemanticService.Run semanticRun() {
+        return semantic.startRun(false);
+    }
+
+    public AssessmentBatch enrich(OfferStore.Claim claim, AssessmentBatch batch, AssessmentEngine.Context context,
+                                  SemanticService.Run run) {
+        return engine.enrich(claim.offer(), batch, (offer, deterministic) ->
+                semantic.evaluate(offer, claim.revisionId(), deterministic, context.candidate(), run, claim.leaseUntil()));
+    }
+
+    public SemanticService.Health semanticHealth() {
+        return semantic.health();
+    }
+
     public AssessmentBatch preview(JobOfferRecord offer, int configurationRevision, int candidateVersion) {
+        return engine.evaluate(offer, previewContext(configurationRevision, candidateVersion));
+    }
+
+    public AssessmentBatch semanticPreview(JobOfferRecord offer, long offerRevision, int configurationRevision, int candidateVersion) {
+        var context = previewContext(configurationRevision, candidateVersion);
+        return engine.enrich(offer, engine.evaluate(offer, context), (record, deterministic) ->
+                semantic.evaluate(record, offerRevision, deterministic, context.candidate(), semantic.startRun(true), null));
+    }
+
+    private AssessmentEngine.Context previewContext(int configurationRevision, int candidateVersion) {
         var revision = configurations.revision(configurationRevision);
         var candidate = candidates.version(candidateVersion);
-        return engine.evaluate(offer, new AssessmentEngine.Context(revision.revision(), null, candidate, null,
-                clock.instant(), profiles(revision), null));
+        return new AssessmentEngine.Context(revision.revision(), null, candidate, null,
+                clock.instant(), profiles(revision), null);
     }
 
     private List<AssessmentEngine.Profile> profiles(ConfigurationStore.Revision revision) {
