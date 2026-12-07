@@ -108,3 +108,11 @@ tasks.register<Jar>("postgresFixtures") {
     include("com/workdone/backend/profile/storage/PostgresCandidateProbe*.class")
     archiveFileName.set("workdone-postgres-fixtures.jar")
 }
+
+tasks.register<JavaExec>("semanticHashBenchmark") {
+    description = "Calculates local-v1 cosine scores for the synthetic semantic corpus"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.matching.semantic.SemanticHashBenchmark"
+    args(layout.buildDirectory.file("reports/semantic-hash-v1.json").get().asFile)
+}

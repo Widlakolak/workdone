@@ -50,6 +50,16 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     public record Language(String id, String language, Proficiency minimum, RequirementEvidence.Strength strength) {}
 
     public static OfferRequirements extract(JobOfferRecord offer) {
+        return extract(offer, null);
+    }
+
+    public static List<String> semanticPhrases(JobOfferRecord offer) {
+        var phrases = new ArrayList<String>();
+        extract(offer, phrase -> addBounded(phrases, List.of(phrase)));
+        return List.copyOf(phrases);
+    }
+
+    private static OfferRequirements extract(JobOfferRecord offer, java.util.function.Consumer<String> semanticPhrase) {
         var seniority = RequirementEvidence.extract(offer, "", null);
         var skills = new LinkedHashMap<List<String>, Skill>();
         var experience = new ArrayList<Experience>();
@@ -67,6 +77,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         int index = 0;
         for (String line : description.split("\\R|;")) {
             if (++index > MAX_LINES) break;
+            String phrase = semanticPhrase == null ? "" : line;
             String normalized = fold(line.substring(0, Math.min(800, line.length())));
             if (normalized.isEmpty()) continue;
             var role = ROLE.matcher(normalized);
@@ -79,8 +90,13 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 section = section(header.group(1));
                 normalized = header.group(2) == null ? "" : header.group(2);
                 if (normalized.isBlank()) continue;
+                int colon = phrase.indexOf(':');
+                if (colon >= 0) phrase = phrase.substring(colon + 1);
             }
             if (section == Section.IGNORE) continue;
+            if (semanticPhrase != null && (section == Section.RESPONSIBILITIES || section == Section.REQUIRED
+                    || section == Section.PREFERRED || REQUIRE.matcher(normalized).find() || PREFER.matcher(normalized).find()))
+                semanticPhrase.accept(phrase);
             for (String part : normalized.split("(?<=[.!?])\\s+")) {
                 if (section == Section.RESPONSIBILITIES) {
                     addBounded(duties, List.of("line-" + index));

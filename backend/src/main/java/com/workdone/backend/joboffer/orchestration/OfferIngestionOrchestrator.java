@@ -14,6 +14,7 @@ import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.ingestion.SearchPlanner;
+import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import com.workdone.backend.joboffer.matching.StructuredMatching;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.OfferStore;
@@ -118,6 +119,7 @@ public class OfferIngestionOrchestrator {
         if (!plan.usable() || Thread.currentThread().isInterrupted()) return;
         var observations = collect(plan.searches(), metrics);
         if (plan.context() == null || Thread.currentThread().isInterrupted()) return;
+        var prepared = new ArrayList<StructuredWork>();
         for (var claim : store.claimPending()) {
             if (Thread.currentThread().isInterrupted()) return;
             var row = observations.get(claim.revisionId());
@@ -126,9 +128,25 @@ public class OfferIngestionOrchestrator {
                 metrics.resumed++;
                 row.increment(RESUMED);
             }
-            var offer = claim.offer();
             try {
-                var batch = structured.evaluate(offer, plan.context());
+                prepared.add(new StructuredWork(claim, row, structured.evaluate(claim.offer(), plan.context())));
+            } catch (RuntimeException e) {
+                metrics.assessmentWriteFailures++;
+                fail(claim, metrics, row, e);
+            }
+        }
+        var run = structured.semanticRun();
+        var enriched = new HashMap<Long, AssessmentBatch>();
+        prepared.stream().sorted(Comparator.comparingDouble(StructuredWork::priority).reversed()).forEachOrdered(work -> {
+            var claim = work.claim();
+            var batch = structured.enrich(claim, work.batch(), plan.context(), run);
+            enriched.put(claim.revisionId(), batch);
+        });
+        for (var work : prepared) {
+            if (Thread.currentThread().isInterrupted()) return;
+            var claim = work.claim();
+            var batch = enriched.get(claim.revisionId());
+            try {
                 metrics.evaluated(batch);
                 var completion = store.finishStructured(claim, batch);
                 if (!completion.stored()) {
@@ -136,17 +154,24 @@ public class OfferIngestionOrchestrator {
                     continue;
                 }
                 metrics.processed++;
-                row.increment(PROCESSED);
+                work.row().increment(PROCESSED);
                 var primary = batch.primary();
                 if (primary != null && primary.band() == MatchingBand.INSTANT) {
                     metrics.instantFound++;
                     if (completion == Completion.NOTIFICATION_ELIGIBLE)
-                        send(offer.withMatchingScore(primary.matchingScore()).withPriorityScore(primary.priorityScore()), claim.revisionId());
+                        send(claim.offer().withMatchingScore(primary.matchingScore()).withPriorityScore(primary.priorityScore()), claim.revisionId());
                 }
             } catch (RuntimeException e) {
                 metrics.assessmentWriteFailures++;
-                fail(claim, metrics, row, e);
+                fail(claim, metrics, work.row(), e);
             }
+        }
+    }
+
+    private record StructuredWork(Claim claim, Row row, AssessmentBatch batch) {
+        double priority() {
+            var primary = batch.primary();
+            return primary == null || primary.priorityScore() == null ? -1 : primary.priorityScore();
         }
     }
 

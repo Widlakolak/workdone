@@ -1,9 +1,11 @@
 package com.workdone.backend.joboffer.storage;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +31,8 @@ public class AssessmentHistory {
 
     record StoredSummary(AssessmentBatch.Status status, com.workdone.backend.joboffer.matching.OfferRequirements requirements,
                          com.workdone.backend.configuration.SearchProfile.Key primaryProfile, List<String> selectionOrder,
-                         boolean semanticAvailable) {}
+                         boolean semanticAvailable,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) SemanticDiagnostic semantic) {}
     public record Reference(long id, long offerRevision, int configurationRevision, int candidateVersion,
                             String algorithm, String vocabulary, Instant evaluatedAt, String source,
                             JsonNode summary, List<JsonNode> profiles) {}
@@ -41,8 +44,11 @@ public class AssessmentHistory {
     static long append(JdbcTemplate jdbc, ObjectMapper json, UUID offerId, long offerRevision,
                        AssessmentBatch batch, boolean automated) {
         var primary = batch.primary();
+        if (batch.semantic() != null && (batch.semantic().offerRevision() != offerRevision
+                || batch.semantic().candidateVersion() != batch.candidateVersion()))
+            throw new IllegalArgumentException("Invalid semantic assessment provenance");
         var summary = new StoredSummary(batch.status(), batch.requirements(), batch.primaryProfile(), batch.selectionOrder(),
-                batch.semanticAvailable());
+                batch.semanticAvailable(), batch.semantic());
         var restrictions = primary == null ? null : primary.restrictions();
         var evaluated = batch.evaluatedAt().atOffset(ZoneOffset.UTC);
         String source = automated ? "AUTOMATED" : "MANUAL";

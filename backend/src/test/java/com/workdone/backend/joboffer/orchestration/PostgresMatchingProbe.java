@@ -29,6 +29,11 @@ import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import com.workdone.backend.joboffer.matching.StructuredMatching;
+import com.workdone.backend.joboffer.matching.semantic.SemanticService;
+import com.workdone.backend.joboffer.matching.semantic.SemanticCache;
+import com.workdone.backend.joboffer.matching.semantic.SemanticWorkerClient;
+import com.workdone.backend.joboffer.matching.semantic.Embedding;
+import com.workdone.backend.joboffer.matching.semantic.EmbeddingIdentity;
 import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
@@ -93,13 +98,78 @@ public final class PostgresMatchingProbe {
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(source));
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper().registerModule(new JavaTimeModule())
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                    "semantic-fixture", java.util.Map.of("workdone.semantic.enabled", "true")));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
-                    JdbcCandidateStore.class, CandidateJson.class, StructuredMatching.class, AssessmentHistory.class);
+                    JdbcCandidateStore.class, CandidateJson.class, StructuredMatching.class, AssessmentHistory.class,
+                    SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);
             context.refresh();
             var probe = new PostgresMatchingProbe(context);
             if (args.length > 0) probe.restarted();
             else probe.run();
+            semanticCache(context.getBean(SemanticCache.class), context.getBean(JdbcTemplate.class), args.length > 0);
         }
+    }
+
+    private static EmbeddingIdentity identity(char tokenizer) {
+        return new EmbeddingIdentity(EmbeddingIdentity.MODEL, EmbeddingIdentity.REPRESENTATION,
+                "intfloat/multilingual-e5-small", "Xenova/multilingual-e5-small",
+                "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+                "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+                "ONNX_INT8", 384, "attention-mask-mean-l2", 128, "nfc-whitespace-v1",
+                "a".repeat(64), String.valueOf(tokenizer).repeat(64));
+    }
+
+    private static void semanticCache(SemanticCache cache, JdbcTemplate jdbc, boolean restart) throws Exception {
+        var query = Embedding.Purpose.QUERY;
+        var identity = identity('a');
+        var hash = "b".repeat(64);
+        var otherHash = "c".repeat(64);
+        if (restart) {
+            check(cache.get(identity, hash, query).isPresent() && cache.count() == SemanticCache.MAX_ENTRIES,
+                    "Semantic embeddings did not survive PostgreSQL restart");
+            return;
+        }
+        check(cache.get(identity, hash, query).isEmpty(), "Unexpected semantic cache hit");
+        float[] x = new float[384], y = new float[384];
+        x[0] = 1;
+        y[0] = 0.6f;
+        y[1] = 0.8f;
+        var first = new Embedding(identity, query, 8, false, x);
+        var second = new Embedding(identity, query, 128, true, y);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = workers.submit(() -> cache.put(hash, first));
+            var b = workers.submit(() -> cache.put(hash, first));
+            a.get();
+            b.get();
+        }
+        check(cache.count() == 1 && cache.get(identity, hash, query).isPresent()
+                        && cache.get(identity('b'), hash, query).isEmpty()
+                        && cache.get(identity, hash, Embedding.Purpose.PASSAGE).isEmpty(),
+                "Duplicate cache entry or incompatible vector reuse");
+        check(jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(384, 18)", Boolean.class),
+                "Cache transaction retained its lock");
+        cache.put(otherHash, second);
+        double sql = jdbc.queryForObject("""
+                SELECT 1 - (a.embedding <=> b.embedding) FROM semantic_embedding_cache a
+                JOIN semantic_embedding_cache b ON b.representation_id = a.representation_id
+                WHERE a.input_sha256=? AND b.input_sha256=?
+                """, Double.class, hash, otherHash);
+        check(Math.abs(sql - first.cosine(cache.get(identity, otherHash, query).orElseThrow())) < 1e-6,
+                "Java and pgvector cosine disagree");
+        jdbc.update("""
+                INSERT INTO semantic_embedding_cache (representation_id, input_sha256, purpose, embedding,
+                    token_count, truncated, created_at)
+                SELECT repeat('d',64), lpad(to_hex(n),64,'0'), 'QUERY', base.embedding, 1, FALSE,
+                    '2000-01-01'::timestamptz FROM generate_series(1,9998) n
+                CROSS JOIN semantic_embedding_cache base WHERE base.input_sha256=?
+                """, hash);
+        cache.put("e".repeat(64), first);
+        check(cache.count() == SemanticCache.MAX_ENTRIES
+                        && jdbc.queryForObject("SELECT count(*) FROM semantic_embedding_cache WHERE input_sha256=lpad('1',64,'0')",
+                        Integer.class) == 0,
+                "Semantic cache did not evict the oldest entry deterministically");
+        System.out.println("Semantic cache verified concurrent writes, isolation, cosine parity, and retention.");
     }
 
     @EnableTransactionManagement(proxyTargetClass = true)
@@ -170,6 +240,12 @@ public final class PostgresMatchingProbe {
                 "Two independent profiles did not produce one deterministic primary");
         check(discord.sent.equals(List.of(BASE + "current")) && history.history(id("pinned"), stale.offerRevision(), Long.MAX_VALUE, 10).size() == 2,
                 "Multiple profiles or explicit reevaluation sent repeated notifications");
+        var semantic = current.assessment().summary().path("semantic");
+        check(semantic.path("candidateVersion").asInt() == approved.version()
+                        && semantic.path("offerRevision").asLong() == current.offerRevision()
+                        && semantic.path("status").asText().matches("WORKER_UNAVAILABLE|COOLDOWN")
+                        && semantic.path("cosine").isNull(),
+                "Unavailable worker prevented deterministic completion or lost semantic provenance");
         check(!offers.reserveNotification(id("current"), current.offerRevision(), OfferStore.NotificationRoute.DIGEST),
                 "A successful instant attempt could be reserved again through digest");
 

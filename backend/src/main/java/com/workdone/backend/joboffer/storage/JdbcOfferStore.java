@@ -336,12 +336,13 @@ public class JdbcOfferStore implements OfferStore {
                         notifications_allowed = l.notifications_allowed AND l.attempts = 0
                     FROM due WHERE l.offer_id = due.offer_id RETURNING l.*, due.work_due_at AS original_due
                 )
-                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, l.claim_token, l.attempts,
+                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, l.claim_token, l.attempts, l.work_due_at,
                     p.external_id FROM claimed l JOIN offer_content_revision r ON r.id = l.current_revision_id
                     LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
                 ORDER BY l.original_due, l.offer_id
                 """, (rs, row) -> new Claim(rs.getObject("offer_id", UUID.class), rs.getLong("id"),
-                    rs.getObject("claim_token", UUID.class), rs.getInt("attempts"), readOffer(rs)), BATCH_SIZE);
+                    rs.getObject("claim_token", UUID.class), rs.getInt("attempts"), readOffer(rs),
+                    rs.getObject("work_due_at", java.time.OffsetDateTime.class).toInstant()), BATCH_SIZE);
     }
 
     @Override

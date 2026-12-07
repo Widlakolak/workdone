@@ -60,7 +60,11 @@ public interface OfferStore {
         }
     }
 
-    record Claim(UUID offerId, long revisionId, UUID token, int attempt, JobOfferRecord offer) {}
+    record Claim(UUID offerId, long revisionId, UUID token, int attempt, JobOfferRecord offer, java.time.Instant leaseUntil) {
+        public Claim(UUID offerId, long revisionId, UUID token, int attempt, JobOfferRecord offer) {
+            this(offerId, revisionId, token, attempt, offer, null);
+        }
+    }
 
     record NotificationCandidate(long revisionId, JobOfferRecord offer, boolean emergency) {
         public NotificationCandidate(long revisionId, JobOfferRecord offer) { this(revisionId, offer, false); }

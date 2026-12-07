@@ -10,6 +10,7 @@ import com.workdone.backend.joboffer.eligibility.EligibilityEvaluator;
 import com.workdone.backend.joboffer.eligibility.ExchangeRates;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.ingestion.SearchPlanner;
+import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
 import com.workdone.backend.profile.storage.CandidateStore;
 
 import java.time.Duration;
@@ -19,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalDouble;
 import java.util.Set;
 
 import static com.workdone.backend.joboffer.eligibility.Eligibility.Outcome.*;
@@ -53,20 +53,15 @@ public final class AssessmentEngine {
 
     @FunctionalInterface
     public interface SemanticSignal {
-        OptionalDouble diagnostic(JobOfferRecord offer, int approvedVersion);
+        SemanticDiagnostic diagnostic(
+                JobOfferRecord offer, AssessmentBatch deterministic);
     }
-    static final SemanticSignal UNAVAILABLE = (offer, version) -> OptionalDouble.empty();
 
     public record Profile(SearchProfile.Revision revision, SearchProfile.Settings settings) {}
     public record Context(int configurationRevision, Long configurationActivation, CandidateStore.Version candidate,
                           Long candidateActivation, Instant evaluatedAt, List<Profile> profiles, ExchangeRates rates) {
         public Context { profiles = List.copyOf(profiles); }
     }
-
-    private final SemanticSignal semantics;
-
-    public AssessmentEngine() { this(UNAVAILABLE); }
-    AssessmentEngine(SemanticSignal semantics) { this.semantics = semantics; }
 
     public AssessmentBatch evaluate(JobOfferRecord offer, Context context) {
         var requirements = OfferRequirements.extract(offer);
@@ -94,7 +89,11 @@ public final class AssessmentEngine {
         return new AssessmentBatch(context.configurationRevision(), context.configurationActivation(), context.candidate().version(),
                 context.candidateActivation(), context.evaluatedAt(), VERSION, MatchingVocabulary.VERSION,
                 status, requirements, assessments, primary == null ? null : primary.profile(), ORDER,
-                status == Status.RECOMMENDATION && semantics.diagnostic(offer, context.candidate().version()).isPresent());
+                false);
+    }
+
+    public AssessmentBatch enrich(JobOfferRecord offer, AssessmentBatch deterministic, SemanticSignal semantic) {
+        return deterministic.withSemantic(semantic.diagnostic(offer, deterministic));
     }
 
     static boolean applicable(JobOfferRecord offer, OfferRequirements evidence, Profile profile) {

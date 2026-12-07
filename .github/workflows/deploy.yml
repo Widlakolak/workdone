@@ -60,6 +60,15 @@ jobs:
           sh -n infra/publish-image.sh
           sh infra/release-test.sh
           python3 infra/ci-regression-mode-test.py
+      - name: Test the optional worker with synthetic inputs
+        run: |
+          sh -n infra/prepare-embedding-model.sh
+          sh -n infra/benchmark-embeddings.sh
+          docker build --platform linux/amd64 -t workdone-embedding-worker:offline-test embedding-worker
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m \
+            --memory=512m --memory-swap=512m --cpus=0.75 \
+            --mount "type=bind,src=$PWD/embedding-worker/tests,dst=/tests,readonly" \
+            workdone-embedding-worker:offline-test python -m unittest discover -s /tests -v
       - name: Build and archive the runtime image and Java probes
         id: image
         shell: bash

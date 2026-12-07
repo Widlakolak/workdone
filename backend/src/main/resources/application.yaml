@@ -60,6 +60,12 @@ server:
     include-stacktrace: never
 
 workdone:
+  semantic:
+    enabled: ${WORKDONE_SEMANTIC_ENABLED:false}
+    model-id: ${WORKDONE_SEMANTIC_MODEL_ID:multilingual-e5-small-int8-v1}
+    representation: ${WORKDONE_SEMANTIC_REPRESENTATION:e5-mean-l2-128-v1}
+    max-inferences-per-run: ${WORKDONE_SEMANTIC_MAX_INFERENCES_PER_RUN:8}
+    max-run-seconds: ${WORKDONE_SEMANTIC_MAX_RUN_SECONDS:90}
   ai:
     offer-analysis:
       max-attempts: ${WORKDONE_OFFER_AI_MAX_ATTEMPTS:0}

@@ -4,3 +4,9 @@
 .env.*
 !.env.example
 profile-input/
+
+# Lokalne artefakty inferencji
+*.onnx
+*.onnx_data
+__pycache__/
+/embedding-model/
