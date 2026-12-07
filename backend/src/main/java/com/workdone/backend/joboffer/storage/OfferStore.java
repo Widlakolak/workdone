@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.storage;
 
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
+import com.workdone.backend.joboffer.matching.AssessmentBatch;
 
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +21,10 @@ public interface OfferStore {
 
     Completion finish(Claim claim, ProcessingResult result);
 
+    default Completion finishStructured(Claim claim, AssessmentBatch assessment) {
+        throw new UnsupportedOperationException();
+    }
+
     boolean fail(Claim claim);
 
     boolean requeue(UUID offerId, long revisionId);
@@ -32,9 +37,14 @@ public interface OfferStore {
 
     boolean reserveNotification(UUID offerId, long revisionId);
 
+    default boolean reserveNotification(UUID offerId, long revisionId, NotificationRoute route) {
+        return reserveNotification(offerId, revisionId);
+    }
+
     enum ObservationState { CREATED, UPDATED, UNCHANGED, CONFLICT, INVALID }
 
     enum Decision { APPLIED, REJECTED }
+    enum NotificationRoute { INSTANT, PENDING, DIGEST, LEGACY_FALLBACK }
 
     enum Completion {
         STALE, STORED, NOTIFICATION_ELIGIBLE;
@@ -52,7 +62,9 @@ public interface OfferStore {
 
     record Claim(UUID offerId, long revisionId, UUID token, int attempt, JobOfferRecord offer) {}
 
-    record NotificationCandidate(long revisionId, JobOfferRecord offer) {}
+    record NotificationCandidate(long revisionId, JobOfferRecord offer, boolean emergency) {
+        public NotificationCandidate(long revisionId, JobOfferRecord offer) { this(revisionId, offer, false); }
+    }
 
     record ProcessingResult(Double match, Double priority, MatchingBand band, boolean filtered) {
         public static ProcessingResult rejected() {

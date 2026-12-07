@@ -17,7 +17,7 @@ public final class OfferText {
         return input.substring(0, Math.min(input.length(), limit)).replaceAll("[\\p{Cc}&&[^\\n\\t]]", " ").strip();
     }
 
-    static String text(String input) {
+    public static String text(String input) {
         var limited = bounded(input, 24_000);
         return HtmlUtils.htmlUnescape(TAG.matcher(BREAK.matcher(limited).replaceAll("\n")).replaceAll(" "))
                 .replace('\u00a0', ' ').replace('\u202f', ' ');

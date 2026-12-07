@@ -137,9 +137,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V16.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V17.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -404,6 +404,22 @@ w istniejących rewizjach. Jawne `isListed=false` z Ashby może dopisać
 rewizję dostępności tylko do znanej oferty z tej samej tablicy
 i wyłączyć nowe powiadomienia. Zapis zachowuje wcześniejszy opis,
 wynagrodzenie, decyzję i próby wysyłki.
+
+## Oceny wieloprofilowe od V17
+
+`offer_assessment_batch` grupuje niezmienne oceny tej samej rewizji
+treści i zapisuje wybór główny albo brak pasującego profilu. V17 uzupełnia
+`offer_assessment` o powiązanie z partią, rewizją oferty i wersją słownika.
+Klucz obcy sprawdza właściciela rewizji. Dotychczasowe wpisy bez
+identyfikatora treści są czytelne jako historia legacy.
+
+Warunkowe zakończenie zadania, zapis partii i ustawienie wskaźnika
+w `offer_lifecycle` są atomowe. Rezerwacja powiadomienia sprawdza ten
+wskaźnik razem z aktualną treścią i aktywacjami. Zmiana treści może
+pozostawić wcześniejszy wskaźnik oznaczony jako `STALE`. Jawny zapis
+ręczny dodaje historię bez aktualizacji wskaźnika. Tryb dopasowania
+należy do `settings.matchingMode` w niezmiennej konfiguracji.
+[API i procedura aktywacji](MATCHING.md)
 
 ## Profil kandydata od V11
 

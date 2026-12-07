@@ -1,13 +1,12 @@
 # Dostawcy i plan wyszukiwania
 
-Cykl przypina aktywną konfigurację legacy. Dotychczasowy tryb może
-użyć zapasowego wyszukiwania Java/Polska. Czysta funkcja
-`SearchPlanner.structured` przyjmuje jawnie wybrane rewizje profili
-i rynki. Pomija profile wyłączone oraz kryteria bez zapytania. Pusta
-lista daje pusty plan. Dziewięć szablonów pozostaje wyłączonych.
-Funkcja jest przygotowana do podłączenia w dalszym etapie. Aktualny cykl
-pozostaje przy konfiguracji legacy. Kryteria wychodzące pochodzą z
-konfiguracji właściciela.
+Cykl przypina aktywną konfigurację. Tryb legacy może użyć zapasowego
+wyszukiwania Java/Polska. Po jawnej aktywacji `STRUCTURED_V1` planer
+używa włączonych rewizji profili z efektywnymi słowami kluczowymi,
+rynkami i zakresem zatrudnienia lub freelance. Profil bez kryteriów
+lub rynków nie rozszerza planu. Pusty plan wstrzymuje pobrania i kolejkę.
+Słowa wychodzące pochodzą z konfiguracji właściciela. Ocena lokalna może
+użyć kilku profili dla jednej oferty. [Aktywacja planowania](MATCHING.md)
 
 Plan rozpatruje do 64 kryteriów. Na dostawcę przypadają najwyżej cztery
 różne kombinacje parametrów wyszukiwania. Współdzielone zapytanie

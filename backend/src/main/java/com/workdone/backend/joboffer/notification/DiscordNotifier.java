@@ -47,8 +47,16 @@ public class DiscordNotifier {
     }
 
     public void sendInstant(JobOfferRecord offer, BooleanSupplier permitSend) {
+        sendRecommendation(offer, permitSend, "");
+    }
+
+    public void sendLegacyFallback(JobOfferRecord offer, BooleanSupplier permitSend) {
+        sendRecommendation(offer, permitSend, "**Rekomendacja awaryjna z podsumowania**\n");
+    }
+
+    private void sendRecommendation(JobOfferRecord offer, BooleanSupplier permitSend, String heading) {
         if (!properties.discord().instant().enabled()) return;
-        String content = contentBuilder.buildInstantMessage(offer);
+        String content = heading + contentBuilder.buildInstantMessage(offer);
         if (permitSend.getAsBoolean()) {
             postMessage(properties.discord().instant().url(), instantPayload(content, offer));
         }
