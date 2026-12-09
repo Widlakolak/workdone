@@ -52,6 +52,9 @@ final class OfflineOpportunityDiagnostics {
     record CategoryVisibility(long samples, long reportable, long returned, Fraction relevantRecall) {}
     record CategoryComparison(int budget, CategoryPresentation global, CategoryPresentation categoryAware) {}
     record CategoryPresentation(Presentation presentation, Map<Category, CategoryVisibility> visibility) {}
+    record AssessmentMetrics(Fraction applicableProfileCoverage, Fraction assessmentCoverage,
+                             Fraction incorrectHardExclusions, Fraction incorrectHardInclusions,
+                             Fraction routingRecall, Fraction systemReview, Fraction noApplicableProfile) {}
 
     record Trace(String id, Kind kind, Role role, Completeness completeness, Labels labels,
                  List<Category> categories, Planning planning, List<Query> fixtureQueryHits,
@@ -103,37 +106,52 @@ final class OfflineOpportunityDiagnostics {
         var topFive = ranked.stream().limit(K).toList();
         var positions = positions(ids(ranked));
         var topFivePositions = positions(ids(topFive));
-        var missed = new EnumMap<Omission, Long>(Omission.class);
-        for (var stage : Omission.values()) {
-            missed.put(stage, count(relevant, r -> r.omission(topFivePositions) == stage));
-        }
-        var comparison = new CategoryComparison(K,
-                categoryPresentation(results, relevant, topFive), categoryPresentation(results, relevant, categoryAware(ranked, K)));
+        var missed = missedByStage(relevant, topFivePositions);
+        var comparison = compareCategories(results, relevant, ranked, K);
         var traces = results.stream().map(r -> trace(r, positions.get(r.entry().id()), topFivePositions)).toList();
         return new Analysis(stageMetrics(results, relevant), missed, rankings(ranked, relevant), comparison, traces);
     }
 
     private static StageMetrics stageMetrics(List<Result> results, List<Result> relevant) {
         var arrived = results.stream().filter(Result::arrived).toList();
-        var withProfile = arrived.stream().filter(r -> r.assessment().primary() != null).toList();
-        var admittedToScoring = withProfile.stream().filter(r -> r.prediction().eligibility() != EXCLUDED).toList();
-        var labelledEligible = withProfile.stream().filter(r -> r.entry().labels().eligibility() == EligibilityLabel.ELIGIBLE).toList();
-        var labelledIneligible = withProfile.stream().filter(r -> r.entry().labels().eligibility() == EligibilityLabel.INELIGIBLE).toList();
         long retrievedRelevant = count(relevant, Result::arrived);
+        var assessment = assessmentMetrics(arrived, relevant);
         // Fixture query matches determine plan coverage and simulated returns together.
         return new StageMetrics(Fraction.of(arrived.size(), results.size()), Fraction.of(retrievedRelevant, relevant.size()),
                 Fraction.of(retrievedRelevant, relevant.size()), Fraction.of(retrievedRelevant, retrievedRelevant),
-                Fraction.of(withProfile.size(), arrived.size()),
+                assessment.applicableProfileCoverage(), assessment.assessmentCoverage(), assessment.incorrectHardExclusions(),
+                assessment.incorrectHardInclusions(), assessment.routingRecall(), assessment.systemReview(), assessment.noApplicableProfile());
+    }
+
+    static AssessmentMetrics assessmentMetrics(List<Result> pool, List<Result> relevant) {
+        var withProfile = pool.stream().filter(r -> r.assessment().primary() != null).toList();
+        var admittedToScoring = withProfile.stream().filter(r -> r.prediction().eligibility() != EXCLUDED).toList();
+        var labelledEligible = withProfile.stream().filter(r -> r.entry().labels().eligibility() == EligibilityLabel.ELIGIBLE).toList();
+        var labelledIneligible = withProfile.stream().filter(r -> r.entry().labels().eligibility() == EligibilityLabel.INELIGIBLE).toList();
+        return new AssessmentMetrics(Fraction.of(withProfile.size(), pool.size()),
                 Fraction.of(count(admittedToScoring, r -> r.prediction().computed()), admittedToScoring.size()),
                 Fraction.of(count(labelledEligible, r -> r.prediction().eligibility() == EXCLUDED), labelledEligible.size()),
                 Fraction.of(count(labelledIneligible, r -> r.prediction().eligibility() != EXCLUDED), labelledIneligible.size()),
                 Fraction.of(count(relevant, Result::reportable), relevant.size()),
-                Fraction.of(count(arrived, OfflineOpportunityDiagnostics::requiresReview), arrived.size()),
-                Fraction.of(count(arrived, r -> r.assessment().status() == AssessmentBatch.Status.NO_APPLICABLE_PROFILE),
-                        arrived.size()));
+                Fraction.of(count(pool, OfflineOpportunityDiagnostics::requiresReview), pool.size()),
+                Fraction.of(pool.size() - withProfile.size(), pool.size()));
     }
 
-    private static List<Ranking> rankings(List<Result> ranked, List<Result> relevant) {
+    static Map<Omission, Long> missedByStage(List<Result> relevant, Map<String, Integer> positions) {
+        var missed = new EnumMap<Omission, Long>(Omission.class);
+        for (var stage : Omission.values()) {
+            missed.put(stage, count(relevant, r -> r.omission(positions) == stage));
+        }
+        return missed;
+    }
+
+    static CategoryComparison compareCategories(List<Result> results, List<Result> relevant, List<Result> ranked, int budget) {
+        return new CategoryComparison(budget,
+                categoryPresentation(results, relevant, ranked.stream().limit(budget).toList()),
+                categoryPresentation(results, relevant, categoryAware(ranked, budget)));
+    }
+
+    static List<Ranking> rankings(List<Result> ranked, List<Result> relevant) {
         var rankings = new ArrayList<Ranking>();
         for (int limit : List.of(3, K, 10)) {
             var presentation = presentation(ranked.stream().limit(limit).toList(), relevant);
@@ -208,24 +226,28 @@ final class OfflineOpportunityDiagnostics {
     private static Trace trace(Result result, Integer position, Map<String, Integer> topFivePositions) {
         var entry = result.entry();
         var batch = result.assessment();
+        var mandatory = mandatoryRequirements(batch);
+        var mandatoryIds = mandatory.ids();
+        var profiles = batch.assessments().stream().map(a -> profileTrace(a, mandatoryIds)).toList();
+        return new Trace(entry.id(), entry.kind(), entry.role(), entry.completeness(), entry.labels(), categories(result),
+                result.planning(), entry.fixtureQueryHits(), result.arrived(),
+                result.arrived() ? AssessmentPath.SIMULATED_PIPELINE : AssessmentPath.CONTROL_ONLY,
+                batch.status(), batch.requirements().roles(), mandatory, batch.primaryProfile(), profiles, result.reportable(),
+                position, topFivePositions.containsKey(entry.id()), result.omission(topFivePositions),
+                requiresReview(result) ? reviewReasons(entry.completeness(), batch.primary(), mandatoryIds) : Set.of());
+    }
+
+    static MandatoryRequirements mandatoryRequirements(AssessmentBatch batch) {
         var requirements = batch.requirements();
-        var mandatory = new MandatoryRequirements(
+        return new MandatoryRequirements(
                 requirements.skills().stream().filter(r -> r.strength() == REQUIRED).toList(),
                 requirements.experience().stream().filter(r -> r.requirement().strength() == REQUIRED).toList(),
                 requirements.degrees().stream().filter(r -> r.requirement().strength() == REQUIRED).toList(),
                 requirements.languages().stream().filter(r -> r.strength() == REQUIRED).toList(),
                 requirements.ambiguous());
-        var mandatoryIds = mandatory.ids();
-        var profiles = batch.assessments().stream().map(a -> profileTrace(a, mandatoryIds)).toList();
-        return new Trace(entry.id(), entry.kind(), entry.role(), entry.completeness(), entry.labels(), categories(result),
-                result.planning(), entry.queryHits(), result.arrived(),
-                result.arrived() ? AssessmentPath.SIMULATED_PIPELINE : AssessmentPath.CONTROL_ONLY,
-                batch.status(), requirements.roles(), mandatory, batch.primaryProfile(), profiles, result.reportable(),
-                position, topFivePositions.containsKey(entry.id()), result.omission(topFivePositions),
-                requiresReview(result) ? reviewReasons(entry, batch.primary(), mandatoryIds) : Set.of());
     }
 
-    private static ProfileTrace profileTrace(AssessmentBatch.Assessment assessment, Set<String> mandatoryIds) {
+    static ProfileTrace profileTrace(AssessmentBatch.Assessment assessment, Set<String> mandatoryIds) {
         var qualification = assessment.qualification();
         var summary = qualification == null ? null : new QualificationTrace(qualification.mandatoryUncertainty(),
                 qualification.confirmedIncompatibility(), qualification.coverage(),
@@ -234,9 +256,9 @@ final class OfflineOpportunityDiagnostics {
                 assessment.matchingScore(), assessment.priorityScore(), assessment.band(), assessment.restrictions());
     }
 
-    private static Set<ReviewReason> reviewReasons(Entry entry, AssessmentBatch.Assessment primary, Set<String> mandatoryIds) {
+    static Set<ReviewReason> reviewReasons(Completeness completeness, AssessmentBatch.Assessment primary, Set<String> mandatoryIds) {
         var reasons = EnumSet.noneOf(ReviewReason.class);
-        if (entry.completeness() == Completeness.PARTIAL) reasons.add(ReviewReason.INCOMPLETE_DESCRIPTION);
+        if (completeness == Completeness.PARTIAL) reasons.add(ReviewReason.INCOMPLETE_DESCRIPTION);
         for (var rule : primary.findings()) {
             if (rule.outcome() != REVIEW_REQUIRED) continue;
             reasons.add(switch (rule.dimension()) {

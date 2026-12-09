@@ -27,30 +27,10 @@ Przykładowo oferta Java spoza akceptowanego obszaru ma etykiety
 `INELIGIBLE`, `RELEVANT` i `GEO_OUTSIDE`. Sprzeczny zakres zdalności
 uzasadnia `REVIEW` z kodem `SCOPE_CONFLICT`.
 
-Wkład zatwierdzonych obserwacji wskazuje się ścieżką do pliku poza checkoutem:
-
-```sh
-(cd backend && WORKDONE_MATCHING_OBSERVATIONS=/tmp/approved-offer-observations.json \
-  bash ./gradlew --no-daemon offlineMatchingEvaluation)
-```
-
-Plik ma ten sam schemat co fixture. Ustaw `approvedAnonymized: true` po
-przeglądzie wszystkich wpisów, a identyfikatory nadaj jako `obs-0001`,
-`obs-0002` itd. Usuń nazwy osób i firm, adresy URL, dane kontaktowe
-i identyfikatory źródłowe. Zachowaj zanonimizowane fragmenty opisu i
-metadane konieczne do oceny. Obowiązują koszyki `language` (`PL`, `EN`),
-`kind` (`EMPLOYMENT`, `FREELANCE_PROJECT`), `role` (`JAVA`,
-`ALTERNATIVE`, `FREELANCE`) i `completeness` (`COMPLETE`, `PARTIAL`).
-`queryHits` odtwarza ustalone trafienia zapytań `JAVA`, `INTEGRATION`,
-`QA`, `PROJECT` i `AI`. Pusta lista oznacza zaobserwowany brak
-trafień. `body`, `scope`, `location`, `mode`, `contract` i `salary`
-mogą być pominięte przy braku danych. Własne pola są odrzucane.
-
-Wyniki wkładu są w `local.sample`. Pusta, zatwierdzona lista ma status
-`EMPTY_APPROVED_INPUT`. Wejście inne niż poprawny, jawnie zatwierdzony
-plik kończy bieg kodem błędu. Raport i komunikaty zadania zawierają
-metryki, bezpieczne identyfikatory i ograniczone kody. Zatwierdzenie
-anonimizacji należy do osoby dostarczającej wkład.
+Tryb zgodności `WORKDONE_MATCHING_OBSERVATIONS` korzysta z kontekstu
+syntetycznego. Służy do lokalnego porównania fixture w formacie 05D.1,
+w którym `queryHits` oznacza trafienia symulowanego dostawcy. Dla realnych
+ofert i zatwierdzonego profilu używam [procedury 05D.3](#realne-oferty-05d3).
 
 ## Co odtwarza pomiar
 
@@ -216,6 +196,10 @@ gotowym lokalnym modelem opisuje [EMBEDDINGS.md](EMBEDDINGS.md#pomiary).
 
 ## Audyt pokrycia i rankingu 05D.2
 
+Audyt jest w PR #20, a diagnostyka i zapis rankingu są na `main` po
+[PR #22](https://github.com/Widlakolak/workdone/pull/22), od rewizji
+`56b5ccb10ec7408f77524c019f6050f8430201f9`.
+
 ### Weryfikacja wersji bazowej
 
 Pierwotny audyt 05D.2 dotyczył rewizji
@@ -296,7 +280,7 @@ identyczna z zapisem 05D.1. Zachowałem raport `matching-quality-v1` i
 dodałem osobny schemat `opportunity-coverage-v1`. Oba używają tych samych
 wyników `AssessmentEngine` i kolejności według priorytetu malejąco, a przy
 remisie według ID rosnąco. Diagnostyka 05D.2 obejmuje syntetyczny
-`STRUCTURED_V1`. Wkład lokalny nadal jest obsługiwany w raporcie 05D.1.
+`STRUCTURED_V1`. Wkład w formacie 05D.1 nadal korzysta z kontekstu syntetycznego.
 
 Ślad zawiera trafienia fixture, typ i rozpoznane role, wymagania obowiązkowe
 oraz wszystkie zastosowane profile z ich kwalifikowalnością, wynikami
@@ -441,12 +425,304 @@ Bez lokalnych artefaktów jakość E5 pozostaje niezmierzona. Worker raportuje
 512 MiB i 0,75 CPU. Wykonanie modelu i jego koszt na QNAP TS-451 wymagają
 pomiaru na sprzęcie docelowym. [Protokół E5](EMBEDDINGS.md#pomiary)
 
-W 05D.3 zacznę od 30–50 zatwierdzonych, zanonimizowanych rzeczywistych
-ofert z preferowanego zatrudnienia, alternatyw i zleceń. Zapiszę źródło,
-warunki wyszukiwania i ustalone trafienia zapytań. Uwzględnię oferty
-znalezione niezależnie od WorkDone, aby zbadać pominięcia. Do oceny zachowam
-rolę, tryb, lokalizację, wymagania i stawki oraz bezpieczny zestaw
-zatwierdzonych faktów kandydata. Oznaczę trafne, nietrafne i
-nierozstrzygnięte przypadki wraz z uzasadnieniem. Powtórzę porównanie
-pokrycia i prezentacji przy równym budżecie i wydzielę zbiór sprawdzający
-przed kalibracją.
+## Realne oferty 05D.3
+
+Przygotowałem pomiar deterministycznego `STRUCTURED_V1` na własnych
+zatwierdzonych faktach, profilach i ofertach. Pomiar produkcyjnej próbki
+czeka na dane z QNAP, odrębne oferty, przegląd etykiet i zatwierdzenie
+kontekstu. Testy backendu w CI porównują pełne raporty syntetyczne po
+SHA-256. Zapisane projekcje mogę sprawdzić przez `bash infra/evaluation/check-synthetic.sh`
+po uruchomieniu `offlineMatchingEvaluation`.
+
+### Odczyt QNAP
+
+Na komputerze lokalnym, w Bashu i z katalogu głównego repozytorium,
+wpisuję używany login i adres SSH. Pliki, w tym odpowiedzi API, trzymam
+w prywatnym katalogu poza Gitem, bez synchronizacji z usługami zewnętrznymi.
+SSH przekazuje SQL do klienta `psql` w uruchomionej usłudze
+`workdone/postgres-workdone`, także w wariancie z proxy.
+
+```bash
+umask 077
+eval_dir=$(mktemp -d "$HOME/workdone-05d3.XXXXXX")
+QNAP='login@adres-qnap'
+wd_qnap_sql() {
+  ssh "$QNAP" 'set -eu
+    ids=$(docker ps --filter label=com.docker.compose.project=workdone \
+      --filter label=com.docker.compose.service=postgres-workdone --format "{{.ID}}")
+    set -- $ids
+    if [ "$#" -ne 1 ]; then
+      echo "Expected exactly one running WorkDone PostgreSQL container" >&2
+      exit 1
+    fi
+    exec docker exec -i "$1" sh -eu -c '"'"'
+      export PGPASSWORD="$POSTGRES_PASSWORD"
+      exec psql -X -w -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+    '"'"''
+}
+wd_qnap_sql < infra/evaluation/inspect.sql > "$eval_dir/schema.txt"
+cat "$eval_dir/schema.txt"
+```
+
+Sprawdzam wersję PostgreSQL, `transaction_read_only` = `on`, ostatnie
+udane wpisy Flyway i kolumny w `public`. Porównuję liczbę ofert,
+liczbę rewizji bieżących, typy, źródła i stany. Starszy schemat pokazuje
+tylko dostępne grupy. Jeśli etykiety Compose starej instalacji się różnią,
+najpierw identyfikuję kontener zgodnie z [wdrożeniem](DEPLOYMENT.md#przygotowanie-i-kontrola-zgodności).
+Kopię danych analizuję dopiero po ustaleniu zgodności schematu.
+
+```bash
+wd_qnap_sql < infra/evaluation/export.sql > "$eval_dir/raw.jsonl.part" &&
+  mv "$eval_dir/raw.jsonl.part" "$eval_dir/raw.jsonl"
+```
+
+Skrypt obsługuje standardowe V1–V18. Od V9 wybiera rewizję
+`offer_lifecycle.current_revision_id`, od V12 dodaje metadane źródłowe,
+a od V17 odczytuje status głównej oceny podpiętej do tej samej rewizji
+oferty. Ocena może pochodzić ze starszego kontekstu. W V1–V8 korzysta z
+`job_offers` i kolumn dostępnych w danej wersji. Brak lub niespójność
+Flyway, wersja spoza zakresu, brak wymaganej kolumny lub przekroczenie
+limitu czasu przerywa eksport. Przy błędzie zachowuję plik `.part` poza
+wejściem ewaluatora i wyjaśniam różnicę na podstawie inspekcji.
+
+Oba skrypty używają transakcji `REPEATABLE READ READ ONLY`, limitów
+15–20 s na zapytanie i 2 s na blokadę. Inspekcja liczy agregaty w bazie.
+Eksport rozkłada maksymalnie 80 rekordów z puli 3000 ostatnio zapisanych
+ofert według koszyka i cech próby. Opis jest pobierany w całości dopiero
+dla wybranych pozycji. Hasło jest używane wewnątrz kontenera przez
+`psql`. W eksporcie nie ma kolumn z URL-ami, identyfikatorów dostawców,
+wektorów, treści starych rewizji ani pełnych ocen. Surowe opisy i zapisane
+metadane nadal mogą zawierać dane prywatne. `observedAt` oznacza moment
+zapisu rewizji, w tym moment migracji historycznej w V9. `publishedAt`
+to niezależna data publikacji. GET ocen wymaga znanego ID oferty, a API
+importów obejmuje importy ręczne. SQL daje zbiorczy przekrój istniejących
+ofert bez dodawania endpointu.
+
+### Próba i etykiety
+
+```bash
+python3 infra/evaluation/prepare-sample.py "$eval_dir/raw.jsonl" \
+  "$eval_dir/observations-draft.json" "$eval_dir/reserve.json"
+```
+
+Cel to około 50 pozycji. Z puli WorkDone biorę 12 Java/backend/full
+stack, 8 AI/automatyzacja/integracja, 8 wsparcie/QA/wsparcie projektów,
+8 freelance i 4 problematyczne. Pozostałe 3/2/2/2/1 wyszukuję niezależnie,
+zapisując prywatnie źródło, datę, filtr i zakres dostępnych wyników.
+Reguły tytułu i typu w eksporcie dają wstępne koszyki. Koryguję je po
+lekturze i używam rezerwy przy brakach. Koszyk `PROBLEMATIC` wymaga
+sprawdzenia. Może zawierać okazje spoza wstępnych wzorców tytułów.
+
+SQL porządkuje rekordy w przekrojach po stałym haszu ID, z przeplotem
+grup obejmujących m.in. stany `FILTERED`, `ARCHIVED`, zapisane oceny do
+przeglądu, krótkie opisy, hybrydy i poziomy priorytetu. Zachowuję też
+trafne i nietrafne oferty, zdalne zatrudnienie, akceptowalne hybrydy,
+role pokrewne oraz różne rodzaje stawek. Wersje przed V17 mogą nie mieć
+zapisanego sygnału przeglądu. Zapisuję uzyskane liczby i braki w prywatnej
+notatce, wraz z datą eksportu, wersją Flyway i zmianami względem planu.
+To celowa próba diagnostyczna, ograniczona przez zapisane dane i ramę
+niezależnego wyszukiwania. Odsetki dotyczą tej próby.
+
+Skrypt buduje szkic z bezpiecznymi ID `obs-0001` i pustymi etykietami.
+Usuwa techniczne identyfikatory źródłowe z pól używanych w modelu oraz
+maskuje częste formy kontaktu. Szkic i rezerwa nadal wymagają ręcznego
+przejrzenia. Na potrzeby doboru rekordów surowy plik zawiera punkty,
+pasma oraz historyczne decyzje. Wstępną ocenę wykonuję na szkicu i
+rezerwie, przy zamkniętym surowym eksporcie i bez podglądu ocen
+WorkDone. Decyzje `APPLIED` i `REJECTED` nie nadają etykiety.
+
+W kopii `observations-draft.json` uzupełniam:
+
+- `language` jako `PL` lub `EN`, `completeness` jako `COMPLETE` lub
+  `PARTIAL` oraz po sprawdzeniu ewentualnie poprawiam `stratum`.
+- `labels.eligibility` jako `ELIGIBLE`, `INELIGIBLE` lub `REVIEW` i osobno
+  `labels.usefulness` jako `RELEVANT`, `IRRELEVANT` lub `REVIEW`.
+  Oferta może mi odpowiadać zawodowo i być niedostępna geograficznie.
+  Dobieram `labels.reason` z listy [Reason](../backend/src/test/java/com/workdone/backend/joboffer/matching/OfflineMatchingCorpus.java),
+  np. `GEO_OUTSIDE`, `ROLE_TRANSFER`, `PREFERENCE_MISMATCH` albo
+  `INSUFFICIENT_EVIDENCE`. Materiał do decyzji zapisuję w prywatnej notatce.
+- Dla pozycji niezależnych kopiuję kształt wpisu, nadaję kolejne wolne
+  identyfikatory poza pulą szkicu i rezerwy, ustawiam `acquisition` na
+  `INDEPENDENT` i zostawiam `offer.provenance` jako `null`.
+  Zapisuję fakty w `offer`, wraz z `sourceMetadata`, datami ISO 8601
+  i opisem. W danych źródłowych zachowuję nieznane wartości jako `null`.
+- `historicalQueryRefs` pozostaje `null` przy braku wiarygodnego śladu.
+  Przy udokumentowanym zwrocie konkretnego zapytania przez dostawcę
+  zapisuję aliasy w rodzaju `["qry-0001"]` i ich mapowanie trzymam
+  w prywatnej notatce. Tabele tożsamości i rewizji kodują dostawcę i
+  pochodzenie, a repozytorium nie zapisuje powiązania oferta–zapytanie.
+  Słowa z opisu i symulacja 05D.2 nie są dowodami historycznego zwrotu.
+
+Usuwam nazwiska, nazwy firm, identyfikatory, adresy URL, kontakty,
+dane kont i sekrety z opisu i wszystkich zagnieżdżonych pól. Zachowuję
+rolę, wymagania, odpowiedzialność, technologie, seniority, formę umowy,
+zasięg zdalności, miejsce, tryb, kwotę, okres i podstawę stawki, zakres
+zlecenia i terminy. Jeżeli nie da się zachować warunku bez ujawnienia
+danych, rozpatruję ten przypadek ręcznie jako częściowy lub uzupełniam
+próbę z rezerwy. Porównuję opisy, tytuły i lokalizacje w obu źródłach
+oraz odkładam powtórki. Walidator odrzuca zduplikowane ID i
+identyczną znormalizowaną kombinację tytułu, opisu i lokalizacji.
+
+### Przypięty kontekst
+
+Kontekst zawiera zatwierdzoną wersję faktów `ACCEPTED` i pełne rewizje
+ustawień. Zachowuję fakty o stażu komercyjnym, projektowym i językach
+w oryginalnym modelu, wraz z rodzajem dowodu. Ukrywam nazwy i odsyłacze
+do źródeł, które nie są potrzebne do oceny. Dla różnych pracodawców
+używam różnych pseudonimów. Dowody `DOCUMENT` zachowują ten rodzaj,
+a ich identyfikatory można zamienić na spójne prywatne UUID. Wystarczą
+zatwierdzone fakty. Jeżeli nie ma zatwierdzonej wersji, najpierw
+uzupełniam i rozstrzygam fakty w istniejącym [przeglądzie profilu](PERSISTENCE.md#pochodzenie-przegląd-i-zatwierdzenie).
+Ocena ofert korzysta z polityk lokalizacji oraz wynagrodzeń po
+odziedziczeniu ustawień globalnych. Akceptuję tryby, kraje, obszar
+hybrydy, rodzaje umów, minima, okres i podstawę stawki w wybranych
+profilach. Nieznane wynagrodzenie wymaga świadomej polityki profilu.
+
+Odczytuję dane przez istniejące GET, używając zaufanego URL HTTPS i
+własnego tokenu. Polecenia dotyczą plików prywatnych.
+
+```bash
+WORKDONE_BASE_URL='https://adres-workdone'
+set +x
+read -rsp 'WorkDone owner token: ' workdone_eval_token
+printf '\n'
+wd_api() {
+  printf 'X-WorkDone-Owner-Token: %s\n' "$workdone_eval_token" |
+    curl --proto '=https' -fsS --header @- "$WORKDONE_BASE_URL$1"
+}
+wd_api /api/profile/active > "$eval_dir/candidate-api.json"
+wd_api /api/admin/config/active > "$eval_dir/config-active.json"
+jq -e '.profile.entries | length > 0' "$eval_dir/candidate-api.json"
+jq '.revision | {revision, mode: (.configuration.settings.matchingMode // "LEGACY")}' \
+  "$eval_dir/config-active.json"
+```
+
+Wybieram jeden wariant. `ACTIVE_STRUCTURED` przypina aktywną konfigurację
+strukturalną. Jeśli produkcja używa `LEGACY` lub innej konfiguracji,
+jawnie wybieram zapisaną rewizję `SAVED_STRUCTURED` albo przygotowuję
+`LOCAL_STRUCTURED` z prywatnej kopii ustawień. W wariancie lokalnym numery
+rewizji identyfikują źródła kopii. Raport zapisuje rodzaj wyboru i stan
+aktywnej konfiguracji z odczytu. Zmiany lokalne opisuję w prywatnej
+notatce razem z kompletem przypiętych plików. Wszystkie kroki w tej
+sekcji używają GET i lokalnych zapisów.
+
+```bash
+selection=ACTIVE_STRUCTURED
+jq -e '.revision' "$eval_dir/config-active.json" > "$eval_dir/config-selected.json"
+# Dla zapisanej rewizji zamiast poprzednich dwóch poleceń:
+# selection=SAVED_STRUCTURED
+# wd_api /api/admin/config/revisions/<numer> > "$eval_dir/config-selected.json"
+# Dla kopii lokalnej: selection=LOCAL_STRUCTURED i jawny przegląd zmian poniżej.
+jq -er '.configuration.profiles | to_entries[] | "\(.key) \(.value)"' \
+  "$eval_dir/config-selected.json" > "$eval_dir/profile-refs.txt"
+while read -r key revision; do
+  wd_api "/api/admin/config/profiles/$key/revisions/$revision" \
+    > "$eval_dir/profile-$key.json" || break
+done < "$eval_dir/profile-refs.txt"
+unset workdone_eval_token
+jq -es 'if length == 9 then . else error("Expected nine profile revisions") end' \
+  "$eval_dir"/profile-*.json > "$eval_dir/profiles.json"
+
+jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg selection "$selection" \
+  --slurpfile candidate "$eval_dir/candidate-api.json" \
+  --slurpfile active "$eval_dir/config-active.json" \
+  --slurpfile selected "$eval_dir/config-selected.json" \
+  --slurpfile profiles "$eval_dir/profiles.json" '
+    $active[0] as $a | $candidate[0] as $c |
+    {schema:"real-matching-context-v1", approvedContext:false, evaluatedAt:$at, selection:$selection,
+     activeConfiguration:{revision:$a.revision.revision, activationVersion:$a.activationVersion,
+       mode:($a.revision.configuration.settings.matchingMode // "LEGACY")},
+     configuration:$selected[0], profiles:$profiles[0],
+     candidate:$c.profile, candidateActivationVersion:$c.activationVersion}
+  ' > "$eval_dir/context.json"
+```
+
+Dla `LOCAL_STRUCTURED` edytuję `context.json`. Ustawiam
+`configuration.configuration.settings.matchingMode` na `STRUCTURED_V1`
+oraz wpisuję jawnie zaakceptowane ustawienia i włączone profile, w tym
+role pokrewne i freelance według własnych preferencji. Pole `legacy`
+zachowuję jako część istniejącego modelu danych. W `SAVED_STRUCTURED`
+ustawienia zostają zgodne z pobraną rewizją. W każdym wariancie przypinam
+`evaluatedAt` po datach wersji i obserwacji, a potem zachowuję ten sam
+czas dla porównań. Silnik nie używa kursów walut, jak w bieżącym
+`StructuredMatching`.
+
+### Zatwierdzenie i uruchomienie
+
+- [ ] Sprawdziłem źródła, ograniczenia i brakujące koszyki, odłożyłem kopie
+  ofert i zamroziłem ostateczne identyfikatory.
+- [ ] Ręcznie sprawdziłem wszystkie pola pod kątem prywatności i zachowania
+  warunków oceny. Dopiero teraz ustawiam `approvedAnonymized: true`.
+- [ ] Ustaliłem obie etykiety bez punktów i prognoz WorkDone. Dopiero teraz
+  ustawiam `approvedLabels: true`.
+- [ ] Wybrałem rzeczywistą wersję zatwierdzonych faktów, kontekst
+  strukturalny, profile, preferencje i datę. Dopiero teraz ustawiam
+  `approvedContext: true`.
+
+Na lokalnym JDK 21 uruchamiam zadanie z repozytorium i pozostawiam raport
+w katalogu prywatnym. Zadanie wymaga trzech ścieżek poza checkoutem i
+tworzy nowy plik wynikowy.
+
+```bash
+cp "$eval_dir/observations-draft.json" "$eval_dir/observations-approved.json"
+# Edytuję observations-approved.json i context.json zgodnie z listą powyżej.
+(cd backend && \
+  WORKDONE_MATCHING_CONTEXT="$eval_dir/context.json" \
+  WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
+  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-all.json" \
+  WORKDONE_MATCHING_SUBSET=ALL \
+  bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
+```
+
+Raport zachowuje wyłącznie identyfikatory próbki, wersje, etykiety,
+kody, znormalizowane wymagania i wyniki. `textLimits` wskazuje długie
+opisy i wiersze istotne przy istniejących granicach ekstrakcji silnika
+(24 tys. znaków, 180 wierszy, 800 znaków na wiersz oraz limity
+liczby wymagań według typu). Surowe opisy pozostają całe. Wejście ma limit
+150 wpisów, 8 MiB na plik i 100 tys. znaków na opis. Przy odmowie
+sprawdzam schemat, flagi, daty, mapę wersji i dozwolone wartości.
+Komunikat celowo pomija prywatną treść.
+
+### Interpretacja i podział przed kalibracją
+
+Każdą pozycję z wybranego zbioru oceniam niezależnie od śladu zwrotu.
+`retrieval` liczy oferty z obserwowanym zwrotem dostawcy z potwierdzonym
+zapytaniem lub bez niego, importy legacy, importy ręczne i znaleziska
+niezależne. Efekt planu, symulowana zgodność i recall dostawcy w tym
+raporcie mają status `UNMEASURED`. Znalezisko niezależne jest tropem do
+sprawdzenia pokrycia po porównaniu źródła, czasu i możliwości konkretnego
+dostawcy. Stan produkcyjnego zapisu, kolejka i dostarczenie powiadomienia
+pozostają poza pomiarem.
+
+Oceny pokazują zastosowane profile, kwalifikację, obowiązkowe wymagania,
+pokrycie dowodów, M, P i flagi routingu. Wynik M jest punktacją
+dopasowania. P ustala kolejność prezentacji. Błędne twarde wykluczenia
+liczę wśród ofert z zastosowanym profilem i etykietą `ELIGIBLE`, a błędne
+włączenia wśród ofert z profilem i etykietą `INELIGIBLE`. Udział
+`REVIEW_REQUIRED` i brak profilu mają w mianowniku całą ocenianą próbę.
+Średnie pokrycie uwzględnia główne oceny z wynikiem kwalifikacji.
+`assessmentCoverage` ma w mianowniku pozycje z profilem dopuszczone
+do punktacji. Zestawienie błędów i pominięć oddziela kwalifikację od
+routingu i limitu prezentacji.
+
+Rankingi globalny i z kategoriami korzystają z tych samych ocen i limitów
+5, 10 oraz wszystkich dopuszczonych ofert (`k: null`). Eksperyment
+kategorii stosuje koszyki 05D.2 i uwzględnia przegląd. Koszyki próby
+(`stratum`) pozostają niezależne. Recall w próbie ma w mianowniku wszystkie
+`ELIGIBLE + RELEVANT`. Odmiana wśród dopuszczonych do raportu używa
+wyłącznie dopuszczonych trafnych. Precyzja rozstrzygniętych ma w mianowniku
+rozstrzygnięte pozycje widoczne w danym budżecie. Granice precyzji mają
+w mianowniku wszystkie widoczne pozycje. Każdy ułamek podaje licznik i
+mianownik, a zero w mianowniku daje `null`.
+
+Przed 05D.4 zamrażam użyty plik i podział. Do grup powiązanych wariantów,
+które warto zachować, wpisuję wspólne `duplicateGroup` w formacie
+`group-0001`. Zwykłe powtórki usuwam. Podział używa stałego haszu grupy
+lub ID próbki. W każdym koszyku odkłada około 30% grup (minimum jedną
+przy co najmniej dwóch); pojedyncza grupa zostaje w kalibracji. Dla grupy
+przekraczającej koszyki stosuje koszyk najmniejszego ID. W 05D.4 do decyzji
+używam raportu `CALIBRATION`; `HOLDOUT` otwieram po zamrożeniu decyzji.
+Aby uzyskać te pliki, używam tej samej komendy z odpowiednią wartością
+`WORKDONE_MATCHING_SUBSET` i osobnymi ścieżkami wynikowymi. Mała próba
+służy do analizy przypadków i nie uzasadnia wniosków o istotności
+statystycznej ani o pokryciu całego rynku.

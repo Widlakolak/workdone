@@ -4,6 +4,9 @@ import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.eligibility.RequirementEvidence;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 
 import static com.workdone.backend.joboffer.matching.OfflineMatchingCorpus.*;
@@ -11,6 +14,21 @@ import static com.workdone.backend.joboffer.matching.OfflineMatchingEvaluation.*
 import static org.assertj.core.api.Assertions.*;
 
 class OfflineMatchingEvaluationTest {
+    @Test
+    void preservesBothHistoricalSyntheticReports() throws Exception {
+        var run = assess(fixture());
+        var quality = report(run, null);
+        var diagnostics = OfflineOpportunityDiagnostics.report(run, quality);
+        assertThat(reportHash(quality)).isEqualTo("da85c8a315bcc4350ce318e6c46a7e461b67584a50037d33b75c6413ebc05bd4");
+        assertThat(reportHash(diagnostics)).isEqualTo("707ced5284d2d21520dc6935fb0fd7a3171e7af248db62d0beae014e8f4a3ddb");
+    }
+
+    private static String reportHash(Object report) throws Exception {
+        var json = JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report).replace("\r\n", "\n");
+        var sha256 = MessageDigest.getInstance("SHA-256");
+        return HexFormat.of().formatHex(sha256.digest(json.getBytes(StandardCharsets.UTF_8)));
+    }
+
     @Test
     void distinguishesHardConstraintsFromUncertainty() throws Exception {
         var mode = evaluate(fixture()).structured();

@@ -125,3 +125,10 @@ tasks.register<JavaExec>("offlineMatchingEvaluation") {
     args(layout.buildDirectory.file("reports/matching-quality-v1.json").get().asFile)
     args(layout.buildDirectory.file("reports/opportunity-coverage-v1.json").get().asFile)
 }
+
+tasks.register<JavaExec>("offlineRealMatchingEvaluation") {
+    description = "Evaluates approved private observations against an approved local candidate context"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.matching.OfflineRealMatchingEvaluation"
+}
