@@ -123,4 +123,5 @@ tasks.register<JavaExec>("offlineMatchingEvaluation") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.workdone.backend.joboffer.matching.OfflineMatchingEvaluation"
     args(layout.buildDirectory.file("reports/matching-quality-v1.json").get().asFile)
+    args(layout.buildDirectory.file("reports/opportunity-coverage-v1.json").get().asFile)
 }

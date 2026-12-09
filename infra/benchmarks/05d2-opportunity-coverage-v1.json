@@ -1,0 +1,761 @@
+{
+  "provenance": {
+    "baseRevision": "8446ca050f735f37cfdf573e1d03c5d8fdd5d997",
+    "baselineRevision": "598cb9d6a601c053ea055948b43dcec46c575a7b",
+    "baselineSnapshot": "infra/benchmarks/05d1-matching-quality-v1.json",
+    "commands": {
+      "baseline": "env -u WORKDONE_MATCHING_OBSERVATIONS gradle --no-daemon --offline --rerun-tasks --max-workers=2 test offlineMatchingEvaluation",
+      "comparison": "cmp na pełnych raportach oraz projekcje jq i diff opisane w infra/MATCHING-QUALITY.md",
+      "focusedTests": "env -u WORKDONE_MATCHING_OBSERVATIONS gradle --no-daemon --offline --max-workers=2 test --tests '*OfflineMatchingEvaluationTest' --tests '*OfflineOpportunityDiagnosticsTest' --tests '*SyntheticCorpusTest' --tests '*AssessmentEngineTest' --tests '*EligibilityEvaluatorTest' --tests '*SearchPlannerTest'",
+      "run1": "env -u WORKDONE_MATCHING_OBSERVATIONS gradle --no-daemon --offline --rerun-tasks --max-workers=2 test offlineMatchingEvaluation",
+      "run2": "env -u WORKDONE_MATCHING_OBSERVATIONS gradle --no-daemon --offline --rerun-tasks --max-workers=2 offlineMatchingEvaluation",
+      "workingDirectory": "backend"
+    },
+    "corpusPath": "backend/src/test/resources/matching/quality-v1.json",
+    "corpusSha256": "7f786cd7977f2b70c6ed7b65b146ade6b38b9ac6f6f8413559a1f2e0e6506c4e",
+    "implementationRevision": "fa7a378a47b7b5621d14e279e14b1420cc0dd350",
+    "limitations": [
+      "Korpus syntetyczny, jeden symulowany dostawca i trafienia ustalone w fixture.",
+      "Normalizacja, zapis i doręczenie powiadomień niezmierzone.",
+      "Jakość rzeczywistych ofert, jakość E5 i odbiór produkcyjny pozostają otwarte."
+    ],
+    "toolchain": {
+      "gradle": "9.4.1",
+      "java": "Temurin 21.0.13+9"
+    },
+    "verification": {
+      "backendTestsPassed": 350,
+      "baselineFullReportIdentical": true,
+      "baselineFullReportSha256": "da85c8a315bcc4350ce318e6c46a7e461b67584a50037d33b75c6413ebc05bd4",
+      "baselineProjectionIdentical": true,
+      "baselineTestsPassed": 343,
+      "extendedFullReportSha256": "707ced5284d2d21520dc6935fb0fd7a3171e7af248db62d0beae014e8f4a3ddb",
+      "extendedRunsByteIdentical": true,
+      "failedTests": 0,
+      "focusedTestsPassed": 112,
+      "skippedTests": 0
+    }
+  },
+  "report": {
+    "activeProfiles": [
+      {
+        "key": "JAVA_BACKEND",
+        "keywords": [
+          "java"
+        ],
+        "notificationRoutes": null,
+        "target": "EMPLOYMENT"
+      },
+      {
+        "key": "INTEGRATION_AUTOMATION",
+        "keywords": [
+          "integration"
+        ],
+        "notificationRoutes": null,
+        "target": "EMPLOYMENT"
+      },
+      {
+        "key": "QA_TESTING",
+        "keywords": [
+          "tester"
+        ],
+        "notificationRoutes": [],
+        "target": "EMPLOYMENT"
+      },
+      {
+        "key": "FREELANCE_DEVELOPER",
+        "keywords": [
+          "project"
+        ],
+        "notificationRoutes": null,
+        "target": "FREELANCE"
+      },
+      {
+        "key": "AI_TRAINING_EVALUATION",
+        "keywords": [
+          "evaluation"
+        ],
+        "notificationRoutes": null,
+        "target": "EMPLOYMENT"
+      }
+    ],
+    "candidateVersion": 1,
+    "configurationRevision": 1,
+    "context": "quality-context-v1",
+    "corpus": "quality-v1.json",
+    "diagnostics": {
+      "categoryComparison": {
+        "budget": 5,
+        "categoryAware": {
+          "presentation": {
+            "adjudicatedPrecision": {
+              "denominator": 4,
+              "numerator": 4,
+              "value": 1.0
+            },
+            "confirmedRelevantShare": {
+              "denominator": 5,
+              "numerator": 4,
+              "value": 0.8
+            },
+            "ids": [
+              "syn-java-en",
+              "syn-java-pl",
+              "syn-pay-crosses",
+              "syn-project-en",
+              "syn-integration-pl"
+            ],
+            "lowerPrecisionBound": {
+              "denominator": 5,
+              "numerator": 4,
+              "value": 0.8
+            },
+            "recall": {
+              "denominator": 11,
+              "numerator": 4,
+              "value": 0.36363636363636365
+            },
+            "recallAmongRoutedRelevant": {
+              "denominator": 7,
+              "numerator": 4,
+              "value": 0.5714285714285714
+            },
+            "unresolvedShare": {
+              "denominator": 5,
+              "numerator": 1,
+              "value": 0.2
+            },
+            "upperPrecisionBound": {
+              "denominator": 5,
+              "numerator": 5,
+              "value": 1.0
+            }
+          },
+          "visibility": {
+            "ALTERNATIVE_EMPLOYMENT": {
+              "relevantRecall": {
+                "denominator": 4,
+                "numerator": 1,
+                "value": 0.25
+              },
+              "reportable": 1,
+              "returned": 1,
+              "samples": 5
+            },
+            "FREELANCE": {
+              "relevantRecall": {
+                "denominator": 2,
+                "numerator": 1,
+                "value": 0.5
+              },
+              "reportable": 1,
+              "returned": 1,
+              "samples": 2
+            },
+            "PREFERRED_EMPLOYMENT": {
+              "relevantRecall": {
+                "denominator": 5,
+                "numerator": 2,
+                "value": 0.4
+              },
+              "reportable": 9,
+              "returned": 3,
+              "samples": 15
+            },
+            "REVIEW_REQUIRED": {
+              "relevantRecall": {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              },
+              "reportable": 4,
+              "returned": 1,
+              "samples": 6
+            }
+          }
+        },
+        "global": {
+          "presentation": {
+            "adjudicatedPrecision": {
+              "denominator": 3,
+              "numerator": 3,
+              "value": 1.0
+            },
+            "confirmedRelevantShare": {
+              "denominator": 5,
+              "numerator": 3,
+              "value": 0.6
+            },
+            "ids": [
+              "syn-java-en",
+              "syn-java-pl",
+              "syn-hybrid-ok",
+              "syn-pay-crosses",
+              "syn-pay-fx"
+            ],
+            "lowerPrecisionBound": {
+              "denominator": 5,
+              "numerator": 3,
+              "value": 0.6
+            },
+            "recall": {
+              "denominator": 11,
+              "numerator": 3,
+              "value": 0.2727272727272727
+            },
+            "recallAmongRoutedRelevant": {
+              "denominator": 7,
+              "numerator": 3,
+              "value": 0.42857142857142855
+            },
+            "unresolvedShare": {
+              "denominator": 5,
+              "numerator": 2,
+              "value": 0.4
+            },
+            "upperPrecisionBound": {
+              "denominator": 5,
+              "numerator": 5,
+              "value": 1.0
+            }
+          },
+          "visibility": {
+            "ALTERNATIVE_EMPLOYMENT": {
+              "relevantRecall": {
+                "denominator": 4,
+                "numerator": 0,
+                "value": 0.0
+              },
+              "reportable": 1,
+              "returned": 0,
+              "samples": 5
+            },
+            "FREELANCE": {
+              "relevantRecall": {
+                "denominator": 2,
+                "numerator": 0,
+                "value": 0.0
+              },
+              "reportable": 1,
+              "returned": 0,
+              "samples": 2
+            },
+            "PREFERRED_EMPLOYMENT": {
+              "relevantRecall": {
+                "denominator": 5,
+                "numerator": 3,
+                "value": 0.6
+              },
+              "reportable": 9,
+              "returned": 5,
+              "samples": 15
+            },
+            "REVIEW_REQUIRED": {
+              "relevantRecall": {
+                "denominator": 0,
+                "numerator": 0,
+                "value": null
+              },
+              "reportable": 4,
+              "returned": 2,
+              "samples": 6
+            }
+          }
+        }
+      },
+      "missedRelevant": [
+        {
+          "assessmentPath": "CONTROL_ONLY",
+          "firstOmission": "PLANNING",
+          "fixtureQueryHits": [
+            "AI"
+          ],
+          "id": "syn-ai-plan-limit",
+          "planning": "REQUEST_OMITTED",
+          "preTruncationRank": null,
+          "primaryProfile": "AI_TRAINING_EVALUATION",
+          "recognizedRoles": [
+            "AI_EVALUATION"
+          ],
+          "simulatedRetrieved": false
+        },
+        {
+          "assessmentPath": "CONTROL_ONLY",
+          "firstOmission": "PLANNING",
+          "fixtureQueryHits": [],
+          "id": "syn-integration-en",
+          "planning": "NO_QUERY_HIT",
+          "preTruncationRank": null,
+          "primaryProfile": "INTEGRATION_AUTOMATION",
+          "recognizedRoles": [
+            "INTEGRATION_SPECIALIST"
+          ],
+          "simulatedRetrieved": false
+        },
+        {
+          "assessmentPath": "SIMULATED_PIPELINE",
+          "firstOmission": "REPORT_LIMIT",
+          "fixtureQueryHits": [
+            "INTEGRATION"
+          ],
+          "id": "syn-integration-pl",
+          "planning": "SELECTED",
+          "preTruncationRank": 11,
+          "primaryProfile": "INTEGRATION_AUTOMATION",
+          "recognizedRoles": [
+            "INTEGRATION_SPECIALIST"
+          ],
+          "simulatedRetrieved": true
+        },
+        {
+          "assessmentPath": "SIMULATED_PIPELINE",
+          "firstOmission": "REPORT_LIMIT",
+          "fixtureQueryHits": [
+            "JAVA"
+          ],
+          "id": "syn-java-only",
+          "planning": "SELECTED",
+          "preTruncationRank": 10,
+          "primaryProfile": "JAVA_BACKEND",
+          "recognizedRoles": [
+            "BACKEND_DEVELOPER"
+          ],
+          "simulatedRetrieved": true
+        },
+        {
+          "assessmentPath": "SIMULATED_PIPELINE",
+          "firstOmission": "REPORT_LIMIT",
+          "fixtureQueryHits": [
+            "JAVA"
+          ],
+          "id": "syn-legacy-positive",
+          "planning": "SELECTED",
+          "preTruncationRank": 6,
+          "primaryProfile": "JAVA_BACKEND",
+          "recognizedRoles": [
+            "BACKEND_DEVELOPER"
+          ],
+          "simulatedRetrieved": true
+        },
+        {
+          "assessmentPath": "SIMULATED_PIPELINE",
+          "firstOmission": "REPORT_LIMIT",
+          "fixtureQueryHits": [
+            "PROJECT"
+          ],
+          "id": "syn-project-en",
+          "planning": "SELECTED",
+          "preTruncationRank": 7,
+          "primaryProfile": "FREELANCE_DEVELOPER",
+          "recognizedRoles": [
+            "BACKEND_DEVELOPER"
+          ],
+          "simulatedRetrieved": true
+        },
+        {
+          "assessmentPath": "SIMULATED_PIPELINE",
+          "firstOmission": "PROFILE_APPLICABILITY",
+          "fixtureQueryHits": [
+            "PROJECT"
+          ],
+          "id": "syn-project-pl",
+          "planning": "SELECTED",
+          "preTruncationRank": null,
+          "primaryProfile": null,
+          "recognizedRoles": [],
+          "simulatedRetrieved": true
+        },
+        {
+          "assessmentPath": "SIMULATED_PIPELINE",
+          "firstOmission": "ROUTING",
+          "fixtureQueryHits": [
+            "QA"
+          ],
+          "id": "syn-qa-project",
+          "planning": "SELECTED",
+          "preTruncationRank": null,
+          "primaryProfile": "QA_TESTING",
+          "recognizedRoles": [
+            "QA_TESTER"
+          ],
+          "simulatedRetrieved": true
+        }
+      ],
+      "missedRelevantAtTopFive": {
+        "ELIGIBILITY": 0,
+        "PLANNING": 2,
+        "PROFILE_APPLICABILITY": 1,
+        "QUALIFICATION": 0,
+        "REPORT_LIMIT": 4,
+        "ROUTING": 1
+      },
+      "ranking": [
+        {
+          "additionalRelevantSincePrevious": null,
+          "k": 3,
+          "presentation": {
+            "adjudicatedPrecision": {
+              "denominator": 3,
+              "numerator": 3,
+              "value": 1.0
+            },
+            "confirmedRelevantShare": {
+              "denominator": 3,
+              "numerator": 3,
+              "value": 1.0
+            },
+            "ids": [
+              "syn-java-en",
+              "syn-java-pl",
+              "syn-hybrid-ok"
+            ],
+            "lowerPrecisionBound": {
+              "denominator": 3,
+              "numerator": 3,
+              "value": 1.0
+            },
+            "recall": {
+              "denominator": 11,
+              "numerator": 3,
+              "value": 0.2727272727272727
+            },
+            "recallAmongRoutedRelevant": {
+              "denominator": 7,
+              "numerator": 3,
+              "value": 0.42857142857142855
+            },
+            "unresolvedShare": {
+              "denominator": 3,
+              "numerator": 0,
+              "value": 0.0
+            },
+            "upperPrecisionBound": {
+              "denominator": 3,
+              "numerator": 3,
+              "value": 1.0
+            }
+          }
+        },
+        {
+          "additionalRelevantSincePrevious": 0,
+          "k": 5,
+          "presentation": {
+            "adjudicatedPrecision": {
+              "denominator": 3,
+              "numerator": 3,
+              "value": 1.0
+            },
+            "confirmedRelevantShare": {
+              "denominator": 5,
+              "numerator": 3,
+              "value": 0.6
+            },
+            "ids": [
+              "syn-java-en",
+              "syn-java-pl",
+              "syn-hybrid-ok",
+              "syn-pay-crosses",
+              "syn-pay-fx"
+            ],
+            "lowerPrecisionBound": {
+              "denominator": 5,
+              "numerator": 3,
+              "value": 0.6
+            },
+            "recall": {
+              "denominator": 11,
+              "numerator": 3,
+              "value": 0.2727272727272727
+            },
+            "recallAmongRoutedRelevant": {
+              "denominator": 7,
+              "numerator": 3,
+              "value": 0.42857142857142855
+            },
+            "unresolvedShare": {
+              "denominator": 5,
+              "numerator": 2,
+              "value": 0.4
+            },
+            "upperPrecisionBound": {
+              "denominator": 5,
+              "numerator": 5,
+              "value": 1.0
+            }
+          }
+        },
+        {
+          "additionalRelevantSincePrevious": 3,
+          "k": 10,
+          "presentation": {
+            "adjudicatedPrecision": {
+              "denominator": 6,
+              "numerator": 6,
+              "value": 1.0
+            },
+            "confirmedRelevantShare": {
+              "denominator": 10,
+              "numerator": 6,
+              "value": 0.6
+            },
+            "ids": [
+              "syn-java-en",
+              "syn-java-pl",
+              "syn-hybrid-ok",
+              "syn-pay-crosses",
+              "syn-pay-fx",
+              "syn-legacy-positive",
+              "syn-project-en",
+              "syn-mandatory-unknown",
+              "syn-scope-conflict",
+              "syn-java-only"
+            ],
+            "lowerPrecisionBound": {
+              "denominator": 10,
+              "numerator": 6,
+              "value": 0.6
+            },
+            "recall": {
+              "denominator": 11,
+              "numerator": 6,
+              "value": 0.5454545454545454
+            },
+            "recallAmongRoutedRelevant": {
+              "denominator": 7,
+              "numerator": 6,
+              "value": 0.8571428571428571
+            },
+            "unresolvedShare": {
+              "denominator": 10,
+              "numerator": 4,
+              "value": 0.4
+            },
+            "upperPrecisionBound": {
+              "denominator": 10,
+              "numerator": 10,
+              "value": 1.0
+            }
+          }
+        },
+        {
+          "additionalRelevantSincePrevious": 1,
+          "k": null,
+          "presentation": {
+            "adjudicatedPrecision": {
+              "denominator": 7,
+              "numerator": 7,
+              "value": 1.0
+            },
+            "confirmedRelevantShare": {
+              "denominator": 11,
+              "numerator": 7,
+              "value": 0.6363636363636364
+            },
+            "ids": [
+              "syn-java-en",
+              "syn-java-pl",
+              "syn-hybrid-ok",
+              "syn-pay-crosses",
+              "syn-pay-fx",
+              "syn-legacy-positive",
+              "syn-project-en",
+              "syn-mandatory-unknown",
+              "syn-scope-conflict",
+              "syn-java-only",
+              "syn-integration-pl"
+            ],
+            "lowerPrecisionBound": {
+              "denominator": 11,
+              "numerator": 7,
+              "value": 0.6363636363636364
+            },
+            "recall": {
+              "denominator": 11,
+              "numerator": 7,
+              "value": 0.6363636363636364
+            },
+            "recallAmongRoutedRelevant": {
+              "denominator": 7,
+              "numerator": 7,
+              "value": 1.0
+            },
+            "unresolvedShare": {
+              "denominator": 11,
+              "numerator": 4,
+              "value": 0.36363636363636365
+            },
+            "upperPrecisionBound": {
+              "denominator": 11,
+              "numerator": 11,
+              "value": 1.0
+            }
+          }
+        }
+      ],
+      "reviewRequired": [
+        {
+          "id": "syn-mandatory-unknown",
+          "reviewReasons": [
+            "MISSING_CANDIDATE_EVIDENCE",
+            "UNRESOLVED_MANDATORY_REQUIREMENTS"
+          ]
+        },
+        {
+          "id": "syn-partial",
+          "reviewReasons": [
+            "GEOGRAPHICAL_UNCERTAINTY",
+            "INCOMPLETE_DESCRIPTION",
+            "AMBIGUOUS_ELIGIBILITY"
+          ]
+        },
+        {
+          "id": "syn-pay-crosses",
+          "reviewReasons": [
+            "COMPENSATION_UNCERTAINTY"
+          ]
+        },
+        {
+          "id": "syn-pay-fx",
+          "reviewReasons": [
+            "COMPENSATION_UNCERTAINTY"
+          ]
+        },
+        {
+          "id": "syn-qa-commercial",
+          "reviewReasons": [
+            "MISSING_CANDIDATE_EVIDENCE",
+            "UNRESOLVED_MANDATORY_REQUIREMENTS"
+          ]
+        },
+        {
+          "id": "syn-scope-conflict",
+          "reviewReasons": [
+            "GEOGRAPHICAL_UNCERTAINTY",
+            "AMBIGUOUS_ELIGIBILITY"
+          ]
+        }
+      ],
+      "stages": {
+        "applicableProfileCoverage": {
+          "denominator": 20,
+          "numerator": 19,
+          "value": 0.95
+        },
+        "assessmentCoverage": {
+          "denominator": 14,
+          "numerator": 14,
+          "value": 1.0
+        },
+        "incorrectHardExclusions": {
+          "denominator": 10,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "incorrectHardInclusions": {
+          "denominator": 5,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "noApplicableProfile": {
+          "denominator": 20,
+          "numerator": 1,
+          "value": 0.05
+        },
+        "planningCoverage": {
+          "denominator": 22,
+          "numerator": 20,
+          "value": 0.9090909090909091
+        },
+        "relevantPlanningCoverage": {
+          "denominator": 11,
+          "numerator": 9,
+          "value": 0.8181818181818182
+        },
+        "routingRecall": {
+          "denominator": 11,
+          "numerator": 7,
+          "value": 0.6363636363636364
+        },
+        "simulatedRetrievalRecall": {
+          "denominator": 11,
+          "numerator": 9,
+          "value": 0.8181818181818182
+        },
+        "simulatedRetrievalRecallAmongPlannedRelevant": {
+          "denominator": 9,
+          "numerator": 9,
+          "value": 1.0
+        },
+        "systemReview": {
+          "denominator": 20,
+          "numerator": 6,
+          "value": 0.3
+        }
+      }
+    },
+    "evaluatedAt": "2026-12-01T12:00:00Z",
+    "exchangeRates": "NONE",
+    "plan": [
+      {
+        "keywords": [
+          "java"
+        ],
+        "market": "PL",
+        "remoteOnly": false,
+        "selected": true,
+        "target": "EMPLOYMENT"
+      },
+      {
+        "keywords": [
+          "integration"
+        ],
+        "market": "PL",
+        "remoteOnly": false,
+        "selected": true,
+        "target": "EMPLOYMENT"
+      },
+      {
+        "keywords": [
+          "tester"
+        ],
+        "market": "PL",
+        "remoteOnly": false,
+        "selected": true,
+        "target": "EMPLOYMENT"
+      },
+      {
+        "keywords": [
+          "project"
+        ],
+        "market": "PL",
+        "remoteOnly": false,
+        "selected": true,
+        "target": "FREELANCE"
+      },
+      {
+        "keywords": [
+          "evaluation"
+        ],
+        "market": "PL",
+        "remoteOnly": false,
+        "selected": false,
+        "target": "EMPLOYMENT"
+      }
+    ],
+    "profileRevisions": {
+      "AI_TRAINING_EVALUATION": 1,
+      "FREELANCE_DEVELOPER": 1,
+      "INTEGRATION_AUTOMATION": 1,
+      "JAVA_BACKEND": 1,
+      "QA_TESTING": 1
+    },
+    "schema": "opportunity-coverage-v1",
+    "scope": {
+      "normalization": "UNMEASURED",
+      "notificationDelivery": "UNMEASURED",
+      "persistence": "UNMEASURED",
+      "planning": "SEARCH_PLANNER_ON_SYNTHETIC_CONFIGURATION",
+      "providerRetrieval": "SIMULATED_FIXTURE_HITS_ON_SELECTED_QUERIES"
+    }
+  }
+}
