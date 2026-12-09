@@ -36,7 +36,7 @@ public final class OfflineMatchingEvaluation {
         boolean computed() { return priority != null; }
     }
 
-    record Result(Entry entry, Planning planning, Prediction prediction) {
+    record Result(Entry entry, Planning planning, Prediction prediction, AssessmentBatch assessment) {
         boolean arrived() { return planning == Planning.SELECTED; }
         boolean reportable() { return arrived() && prediction.blockedBy() == null; }
 
@@ -46,6 +46,8 @@ public final class OfflineMatchingEvaluation {
             return positions.containsKey(entry.id()) ? null : Omission.REPORT_LIMIT;
         }
     }
+
+    record StructuredRun(Plan plan, List<Result> results) {}
 
     record Fraction(long numerator, long denominator, Double value) {
         static Fraction of(long numerator, long denominator) {
@@ -85,35 +87,56 @@ public final class OfflineMatchingEvaluation {
             }
         }
         try {
-            var output = Path.of(args[0]);
-            var report = report(fixture(), local);
-            Files.createDirectories(output.toAbsolutePath().getParent());
-            JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), report);
+            var structured = assess(fixture());
+            var report = report(structured, local);
+            write(Path.of(args[0]), report);
+            if (args.length > 1) {
+                write(Path.of(args[1]), OfflineOpportunityDiagnostics.report(structured, report));
+            }
         } catch (IOException | RuntimeException e) {
             System.err.println("MATCHING_EVALUATION_FAILED");
             System.exit(1);
         }
     }
 
+    private static void write(Path output, Object report) throws IOException {
+        Files.createDirectories(output.toAbsolutePath().getParent());
+        JSON.writerWithDefaultPrettyPrinter().writeValue(output.toFile(), report);
+    }
+
     static Report report(List<Entry> fixture, List<Entry> local) {
+        return report(assess(fixture), local);
+    }
+
+    static Report report(StructuredRun structured, List<Entry> local) {
         var revisions = STRUCTURED.profiles().stream().collect(Collectors.toMap(
                 profile -> profile.revision().key().name(), profile -> profile.revision().revision()));
         var observations = local == null ? new Local("NO_REAL_OFFER_MEASUREMENT", null)
                 : local.isEmpty() ? new Local("EMPTY_APPROVED_INPUT", null) : new Local("MEASURED", evaluate(local));
         return new Report(SCHEMA, VERSION, AT.toString(), STRUCTURED.configurationRevision(), STRUCTURED.candidate().version(),
-                revisions, "NONE", K, evaluate(fixture), observations);
+                revisions, "NONE", K, evaluate(structured), observations);
+    }
+
+    static StructuredRun assess(List<Entry> entries) {
+        var engine = new AssessmentEngine();
+        var plan = structuredPlan();
+        var results = entries.stream().sorted(Comparator.comparing(Entry::id)).map(entry -> {
+            var batch = engine.evaluate(entry.offer(), STRUCTURED);
+            return new Result(entry, planning(entry, plan), structured(batch), batch);
+        }).toList();
+        return new StructuredRun(plan, results);
     }
 
     static Sample evaluate(List<Entry> entries) {
-        var stable = entries.stream().sorted(Comparator.comparing(Entry::id)).toList();
-        var engine = new AssessmentEngine();
-        var structuredPlan = structuredPlan();
-        var structured = stable.stream().map(entry -> new Result(entry, planning(entry, structuredPlan),
-                structured(engine.evaluate(entry.offer(), STRUCTURED)))).toList();
+        return evaluate(assess(entries));
+    }
+
+    private static Sample evaluate(StructuredRun run) {
+        var structured = run.results();
         var legacy = new Legacy();
         var legacyPlan = legacy.plan();
-        var employment = stable.stream().filter(entry -> entry.kind() == Kind.EMPLOYMENT)
-                .map(entry -> new Result(entry, planning(entry, legacyPlan), legacy(legacy.grade(entry.offer())))).toList();
+        var employment = structured.stream().map(Result::entry).filter(entry -> entry.kind() == Kind.EMPLOYMENT)
+                .map(entry -> new Result(entry, planning(entry, legacyPlan), legacy(legacy.grade(entry.offer())), null)).toList();
         var common = employment.stream().filter(Result::arrived).map(result -> result.entry().id()).collect(Collectors.toSet());
         var sharedStructured = structured.stream().filter(Result::arrived).filter(r -> common.contains(r.entry().id())).toList();
         var sharedIds = sharedStructured.stream().map(r -> r.entry().id()).toList();
@@ -154,13 +177,16 @@ public final class OfflineMatchingEvaluation {
     }
 
     private static List<String> topK(List<Result> results) {
-        return results.stream().filter(Result::reportable)
-                .sorted(Comparator.<Result, Double>comparing(result -> result.prediction().priority()).reversed()
-                        .thenComparing(result -> result.entry().id()))
-                .limit(K).map(result -> result.entry().id()).toList();
+        return ranked(results).stream().limit(K).map(result -> result.entry().id()).toList();
     }
 
-    private static Map<String, Integer> positions(List<String> top) {
+    static List<Result> ranked(List<Result> results) {
+        return results.stream().filter(Result::reportable)
+                .sorted(Comparator.<Result, Double>comparing(result -> result.prediction().priority()).reversed()
+                        .thenComparing(result -> result.entry().id())).toList();
+    }
+
+    static Map<String, Integer> positions(List<String> top) {
         var result = new HashMap<String, Integer>();
         for (int i = 0; i < top.size(); i++) result.put(top.get(i), i + 1);
         return result;
@@ -228,7 +254,7 @@ public final class OfflineMatchingEvaluation {
                 bands, missed);
     }
 
-    private static long count(List<Result> results, Predicate<Result> predicate) {
+    static long count(List<Result> results, Predicate<Result> predicate) {
         return results.stream().filter(predicate).count();
     }
 
