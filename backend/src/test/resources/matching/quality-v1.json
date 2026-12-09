@@ -1,0 +1,473 @@
+{
+  "schema": "matching-quality-v1",
+  "entries": [
+    {
+      "id": "syn-java-en",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "CORE_MATCH"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Requirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nNice to have:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-java-pl",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "CORE_MATCH"
+      },
+      "title": "Mid programista backend Java",
+      "body": "Wymagania:\nKotlin lub Java.\nSpring Boot.\nCo najmniej 3 lata doświadczenia komercyjnego z Java.\nMile widziane:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN brutto miesięcznie UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-geo-us",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "INELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "GEO_OUTSIDE"
+      },
+      "title": "Junior Java Backend Developer",
+      "body": "Requirements:\nJava and Spring Boot\nResponsibilities:\nAPI testing and quality review.\nUse REST API endpoints and SQL to prepare weekly reports.",
+      "scope": "US",
+      "location": "Remote, Poland",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "20000–26000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-hybrid-ok",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "CORE_MATCH"
+      },
+      "title": "Mid programista backend Java",
+      "body": "Biuro: Warszawa.\n1 dzień w biurze w tygodniu.\nWymagania:\nKotlin lub Java.\nSpring Boot.\nCo najmniej 3 lata doświadczenia komercyjnego z Java.\nMile widziane:\nRedis.",
+      "location": "Warsaw, Poland",
+      "mode": "HYBRID",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-hybrid-over",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "INELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "OFFICE_LIMIT"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Office location: Warsaw\n3 days in the office per week.\nRequirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nNice to have:\nRedis.",
+      "location": "Warsaw, Poland",
+      "mode": "HYBRID",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-partial",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "PARTIAL",
+      "labels": {
+        "eligibility": "REVIEW",
+        "usefulness": "REVIEW",
+        "reason": "MISSING_DETAILS"
+      },
+      "title": "Programista backend Java",
+      "body": "Szczegóły projektu po rozmowie.",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-scope-conflict",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "REVIEW",
+        "usefulness": "RELEVANT",
+        "reason": "SCOPE_CONFLICT"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Remote from Germany only.\nRequirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nNice to have:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-contract",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "INELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "CONTRACT_MISMATCH"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Requirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nNice to have:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "FREELANCE",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-pay-low",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "INELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "PAY_BELOW_MINIMUM"
+      },
+      "title": "Mid programista backend Java",
+      "body": "Wymagania:\nKotlin lub Java.\nSpring Boot.\nCo najmniej 3 lata doświadczenia komercyjnego z Java.\nMile widziane:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "5000–6500 PLN brutto miesięcznie UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-pay-crosses",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "REVIEW",
+        "usefulness": "RELEVANT",
+        "reason": "PAY_CROSSES_MINIMUM"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Requirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nNice to have:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "7000–9000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-pay-fx",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "REVIEW",
+        "usefulness": "RELEVANT",
+        "reason": "FX_UNAVAILABLE"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Requirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nNice to have:\nRedis.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "2500–3600 EUR gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-language-level",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "INELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "LANGUAGE_MISMATCH"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Requirements:\nKotlin or Java.\nSpring Boot.\n3 years of commercial experience with Java.\nEnglish C1.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-integration-pl",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "ALTERNATIVE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "ROLE_TRANSFER"
+      },
+      "title": "Specjalista ds. integracji",
+      "body": "Wymagania:\nREST API.\nObowiązki:\nTesty integracyjne.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "queryHits": [
+        "INTEGRATION"
+      ]
+    },
+    {
+      "id": "syn-integration-en",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "ALTERNATIVE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "ROLE_TRANSFER"
+      },
+      "title": "API Integration Developer",
+      "body": "Requirements:\nREST API.\nResponsibilities:\nIntegration testing.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "queryHits": []
+    },
+    {
+      "id": "syn-qa-project",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "ALTERNATIVE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "PROJECT_EXPERIENCE"
+      },
+      "title": "Manual Tester",
+      "body": "Requirements:\n12 months of experience with SQL on a personal project.\nResponsibilities:\nRegression testing.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "queryHits": [
+        "QA"
+      ]
+    },
+    {
+      "id": "syn-qa-commercial",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "ALTERNATIVE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "IRRELEVANT",
+        "reason": "COMMERCIAL_EXPERIENCE_MISSING"
+      },
+      "title": "Tester manualny",
+      "body": "Wymagania:\nCo najmniej 2 lata doświadczenia komercyjnego z SQL.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "queryHits": [
+        "QA"
+      ]
+    },
+    {
+      "id": "syn-ai-plan-limit",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "ALTERNATIVE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "ROLE_TRANSFER"
+      },
+      "title": "AI Response Evaluator",
+      "body": "Requirements:\nEnglish B2.\nResponsibilities:\nReview the quality of generated responses.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "queryHits": [
+        "AI"
+      ]
+    },
+    {
+      "id": "syn-project-en",
+      "language": "EN",
+      "kind": "FREELANCE_PROJECT",
+      "role": "FREELANCE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "PROJECT_MATCH"
+      },
+      "title": "Backend Developer",
+      "body": "Requirements:\nJava.\nResponsibilities:\nDeliver a small service for returning weekly reports.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "FREELANCE",
+      "salary": "3500–4500 PLN fixed project freelance invoice excluding VAT",
+      "queryHits": [
+        "PROJECT"
+      ]
+    },
+    {
+      "id": "syn-project-pl",
+      "language": "PL",
+      "kind": "FREELANCE_PROJECT",
+      "role": "FREELANCE",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "PROJECT_MATCH"
+      },
+      "title": "Scalanie raportów tygodniowych",
+      "body": "Zakres obowiązków:\nZbierz rozproszone zestawienia, połącz je w jeden raport tygodniowy i zaznacz powtarzające się wpisy. Narzędzia wybiera wykonawca.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "FREELANCE",
+      "salary": "3500–4500 PLN za projekt freelance faktura bez VAT",
+      "queryHits": [
+        "PROJECT"
+      ]
+    },
+    {
+      "id": "syn-java-only",
+      "language": "PL",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "CORE_MATCH"
+      },
+      "title": "Programista backend Java",
+      "body": "Wymagania:\nJava.\nObowiązki:\nUtrzymanie rejestru zgłoszeń.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-mandatory-unknown",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "REVIEW",
+        "reason": "REQUIRED_SKILL_UNVERIFIED"
+      },
+      "title": "Mid Java Backend Developer",
+      "body": "Requirements:\nJava and Spring Boot.\nKubernetes.",
+      "scope": "Poland",
+      "location": "Remote",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    },
+    {
+      "id": "syn-legacy-positive",
+      "language": "EN",
+      "kind": "EMPLOYMENT",
+      "role": "JAVA",
+      "completeness": "COMPLETE",
+      "labels": {
+        "eligibility": "ELIGIBLE",
+        "usefulness": "RELEVANT",
+        "reason": "CORE_MATCH"
+      },
+      "title": "Junior Java Backend Developer",
+      "body": "Requirements:\nJava and Spring Boot\nResponsibilities:\nAPI testing and quality review.\nUse REST API endpoints and SQL to prepare weekly reports.",
+      "scope": "Poland",
+      "location": "Remote, Poland",
+      "mode": "REMOTE",
+      "contract": "EMPLOYMENT",
+      "salary": "9000–12000 PLN gross per month UoP",
+      "queryHits": [
+        "JAVA"
+      ]
+    }
+  ]
+}
