@@ -7,7 +7,8 @@ Z katalogu głównego repozytorium, z JDK 21:
 (cd backend && bash ./gradlew --no-daemon test)
 ```
 
-Raport JSON trafia do `backend/build/reports/matching-quality-v1.json`.
+Zadanie zapisuje raport 05D.1 w `backend/build/reports/matching-quality-v1.json`
+oraz diagnostykę 05D.2 w `backend/build/reports/opportunity-coverage-v1.json`.
 Korpus [quality-v1.json](../backend/src/test/resources/matching/quality-v1.json)
 zawiera 22 syntetyczne oferty PL i EN. Domyślna sekcja `local` ma status
 `NO_REAL_OFFER_MEASUREMENT`. Rewizje i zachowane wyniki porównawcze są w
@@ -287,52 +288,138 @@ zależy od polityki profilu. Samo pokrycie poniżej 70% ogranicza `INSTANT`.
 `REVIEW_REQUIRED` może trafić do `DIGEST`, jeśli pasmo i polityka na to
 zezwalają. Kody przyczyn dla 6 ofert można odczytać z odtworzonego raportu 05D.1.
 
-### Dalsze porównanie w 05D.2
+### Diagnostyka i ranking 05D.2
 
-Zachowam dotychczasowe etykiety i zapiszę pierwszy etap, na którym każda
-potwierdzona trafna oferta wypadła z potoku. Ślad powinien odróżniać
-planowanie, zwrot w symulacji, normalizację i zapis, dobór profilu,
-wykluczenie, brak punktowanej oceny, routing i limit raportu. Przy wielu
-profilach jedna trafna oferta jest liczona raz. Diagnostyka użyje bieżących
-wyników etapów i pokaże rozważone profile, dowody, M, P, ustalenia oraz ścieżki.
+Na bazie `8446ca0` odtworzyłem pomiar z rewizji `598cb9d` zgodnie z
+[procedurą porównania](#wersje-i-odtworzenie-bazy). Projekcja raportu jest
+identyczna z zapisem 05D.1. Zachowałem raport `matching-quality-v1` i
+dodałem osobny schemat `opportunity-coverage-v1`. Oba używają tych samych
+wyników `AssessmentEngine` i kolejności według priorytetu malejąco, a przy
+remisie według ID rosnąco. Diagnostyka 05D.2 obejmuje syntetyczny
+`STRUCTURED_V1`. Wkład lokalny nadal jest obsługiwany w raporcie 05D.1.
 
-| Przekazany powód główny | Co sprawdzę dla każdej oferty |
+Ślad zawiera trafienia fixture, typ i rozpoznane role, wymagania obowiązkowe
+oraz wszystkie zastosowane profile z ich kwalifikowalnością, wynikami
+wymagań, pokryciem dowodów, M, P i flagami routingu. Główna ocena wyznacza
+pozycję przed obcięciem. Status `CONTROL_ONLY` oznacza ocenę oferty poza
+symulowanym planem. Plan pochodzi z `SearchPlanner` i zapisuje rynek,
+zapytania wybrane i pominięte oraz skuteczne ustawienia profili w scenariuszu.
+Symulacja zwraca ofertę, gdy fixture dopasuje ją do wybranego zapytania.
+Normalizacja odpowiedzi, zapis, późniejsze miejsce w kolejce i doręczenie
+mają status niezmierzony.
+
+| Potwierdzona trafna oferta poza top 5 | Pierwsza przeszkoda |
 | --- | --- |
-| Planowanie (2) | Skuteczny profil, rynek, zapytanie dostawcy i regułę odpowiedzi symulacji. |
-| Brak profilu (1) | Typ oferty, rozpoznane role, kryteria i ustawienia wszystkich aktywnych profili. |
-| Routing (1) | Główną ocenę, pasmo, pokrycie, dowody obowiązkowe oraz blokady źródła i ścieżki. |
-| Limit raportu (4) | Pozycję przed obcięciem, stan zapisu i uprawnienie do późniejszego podsumowania lub odczytu. |
+| `syn-ai-plan-limit` | Trafienie `evaluation` na rynku PL. Zapytanie profilu AI wypadło poza limit czterech zapytań symulowanego dostawcy. |
+| `syn-integration-en` | Brak trafień fixture. Ocena kontrolna dopasowała profil integracji, ale symulowane pobranie nie zwróciło oferty. |
+| `syn-project-pl` | Zapytanie projektowe zwróciło ofertę. Opis raportów nie dostarczył rozpoznanej roli ani dopasowania lokalnego kryterium profilu freelance. |
+| `syn-qa-project` | Profil QA przyjął dowody praktyczne i projektowe. Wyłączone ścieżki `INSTANT` i `DIGEST` zablokowały prezentację. |
+| `syn-legacy-positive` | Limit raportu. Pozycja 6. |
+| `syn-project-en` | Limit raportu. Pozycja 7. |
+| `syn-java-only` | Limit raportu. Pozycja 10. |
+| `syn-integration-pl` | Limit raportu. Pozycja 11. |
 
-- Pokrycie planem to oferty objęte symulowanym planem / wszystkie z korpusu,
-  również oddzielnie dla trafnych. Recall pobrania to zwrócone trafne /
-  wszystkie trafne, z dodatkowym wynikiem warunkowym dla objętych planem.
-- Pokrycie profili to oferty z profilem / oferty przekazane do oceny.
-  Pokrycie oceny punktowanej to oferty z punktacją / oferty z profilem
-  dopuszczone do punktacji. Twarde błędy trzeba liczyć wśród niezależnie
-  rozstrzygniętych przypadków kwalifikowalności, oddzielnie dla błędnego
-  wykluczenia i przepuszczenia oferty mimo twardej przesłanki.
-- Recall routingu to trafne dopuszczone do prezentacji / wszystkie trafne.
-  Recall@K to trafne w pierwszych K / wszystkie trafne. Dodatkowo udział
-  trafnych pokazanych wśród trafnych dopuszczonych izoluje efekt limitu.
-- Precyzja pozycji rozstrzygniętych to potwierdzone trafne / rozstrzygnięte
-  zwrócone. Udział potwierdzonych trafnych to trafne / wszystkie zwrócone.
-  Udział nierozstrzygniętych i górna granica `(trafne + nierozstrzygnięte) /
-  wszystkie zwrócone` pokazują niepewność. Pusty mianownik daje `null`.
-  Stan `REVIEW_REQUIRED` i etykieta nierozstrzygniętej trafności są osobne.
-  Dla `REVIEW_REQUIRED` trzeba liczyć oferty z takim wynikiem
-  kwalifikowalności w głównej ocenie, a dla `NO_APPLICABLE_PROFILE` oferty
-  z takim statusem partii. Mianownikiem obu udziałów są oferty przekazane
-  do silnika w mierzonym potoku. Przy zestawieniu z 05D.1 trzeba zachować
-  jego mianownik wyznaczony przez symulowany plan.
+#### Mianowniki
 
-Na tej samej kolejności można zmierzyć K=3, 5, 10 i cały kwalifikujący się
-zbiór. Przy tej samej liczbie miejsc warto porównać wspólny ranking z
-minimalną widocznością kategorii i wydzieleniem ofert do przeglądu.
-Niezależne limity kategorii trzeba porównać także pod kątem łącznej liczby
-pozycji. Kategorie wynikają z etykiet korpusu, typu oferty i skutecznego
-profilu. Zachowam pola i definicje raportu bazowego dla porównania, a zmianę
-niezgodną dla jego odbiorców oznaczę nową wersją schematu. Brak danych nie
-uzasadnia zmian wag, progów ani zasad wysyłki.
+| Miara | Wynik i populacja |
+| --- | --- |
+| Pokrycie planem | 20/22 wszystkich. Wśród trafnych 9/11. |
+| Recall symulowanego pobrania | 9/11 trafnych. Warunkowo 9/9 trafnych objętych planem, bo w tym modelu trafienie wybranego zapytania oznacza zwrot. |
+| Zastosowanie profilu | 19/20 przekazanych do silnika miało co najmniej jeden profil. |
+| Punktowana ocena | 14/14 z profilem, których główna ocena nie zatrzymała na twardej przesłance. |
+| Błędne twarde wykluczenia | 0/10 z profilem i etykietą kwalifikowalności `ELIGIBLE`. Historyczne 0/15 liczy zaplanowane z etykietą `ELIGIBLE` lub `REVIEW`. |
+| Błędne twarde przepuszczenia | 0/5 z profilem i etykietą `INELIGIBLE`. Błędem jest główna ocena, która przepuszcza przez twardą bramkę, także do oceny z `REVIEW_REQUIRED`. |
+| Recall routingu | 7/11 trafnych miało dostęp do raportu przed obcięciem. |
+| `REVIEW_REQUIRED` i `NO_APPLICABLE_PROFILE` | Odpowiednio 6/20 i 1/20 przekazanych do silnika. |
+
+Potwierdzona trafność oznacza `ELIGIBLE + RELEVANT` w etykietach.
+Błędy twarde liczę na ofertach przekazanych do silnika z zastosowanym
+profilem i rozstrzygniętą kwalifikowalnością. Każda oferta wnosi jeden
+wynik. Każda przeoczona trafna oferta wnosi jeden pierwszy powód.
+Raport pokazuje licznik, mianownik i wartość. Przy zerowym mianowniku
+wartość wynosi `null`.
+
+#### Limity prezentacji
+
+| Limit | Zwrócono | Recall | Widoczność wśród 7 trafnych dopuszczonych | Dodatkowe trafne względem poprzedniego wiersza | Precyzja rozstrzygniętych | Udział nierozstrzygniętych | Granice precyzji |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 3 | 3 | 3/11 | 3/7 | — | 3/3 | 0/3 | 3/3–3/3 |
+| 5 | 5 | 3/11 | 3/7 | 0 | 3/3 | 2/5 | 3/5–5/5 |
+| 10 | 10 | 6/11 | 6/7 | 3 | 6/6 | 4/10 | 6/10–10/10 |
+| Wszystkie | 11 | 7/11 | 7/7 | 1 | 7/7 | 4/11 | 7/11–11/11 |
+
+Recall raportu liczę względem wszystkich 11 trafnych. Udział trafnych
+wśród wszystkich zwróconych jest dolną granicą precyzji. Górna dodaje
+zwrócone z nierozstrzygniętą etykietą. Precyzja rozstrzygniętych
+pomija te pozycje w mianowniku. Cztery straty związane z limitem top 5
+znikają po pokazaniu wszystkich 11 kandydatów do raportu. Pozostałe
+cztery trafne oferty odpadają wcześniej.
+
+#### Widoczność kategorii przy pięciu miejscach
+
+Klasyfikuję zlecenia według typu oferty. Dla zatrudnienia główny profil
+`JAVA_BACKEND` lub `FULL_STACK` oznacza preferowany rozwój oprogramowania.
+Pozostałe profile oznaczają alternatywne IT. Przy braku głównego profilu
+używam adnotacji roli z korpusu. `REVIEW_REQUIRED` jest dodatkową
+przynależnością w pomiarze. W eksperymencie zajmuje jeden osobny koszyk
+i ma pierwszeństwo przy przypisaniu pozycji do koszyka. Dla każdego
+niepustego koszyka wybieram najwyżej sklasyfikowaną ofertę dopuszczoną
+do raportu. Wolne miejsca wypełniam globalną kolejnością i wyświetlam
+według tej kolejności. Etykiety trafności i kwalifikowalności służą
+wyłącznie obliczeniom porównawczym.
+
+| Kategoria | Globalnie, zwrócone / trafne | Z kategoriami, zwrócone / trafne | Recall globalny → z kategoriami |
+| --- | ---: | ---: | ---: |
+| Preferowane zatrudnienie | 5 / 3 | 3 / 2 | 3/5 → 2/5 |
+| Alternatywne IT | 0 / 0 | 1 / 1 | 0/4 → 1/4 |
+| Freelance | 0 / 0 | 1 / 1 | 0/2 → 1/2 |
+| Do przeglądu | 2 / 0 | 1 / 0 | `null` → `null` |
+
+Przegląd nakłada się na kategorię zatrudnienia lub zlecenia. W porównaniu
+ogólnym każdą pozycję liczę raz. W tej próbie przy pięciu miejscach
+wariant kategorii daje 4/11 recall, 4/5 potwierdzonych trafnych i 1/5
+nierozstrzygniętych. Ranking globalny daje odpowiednio 3/11, 3/5 i 2/5.
+Koszt poszerzenia widoczności to jedna potwierdzona trafna oferta z
+preferowanego zatrudnienia.
+
+#### Sześć ocen do przeglądu
+
+| Oferta | Dostępne ustalenia |
+| --- | --- |
+| `syn-partial` | Niepełny opis. Nieznany tryb pracy i nieznany kontrakt pozostawiają otwartą kwalifikowalność. Brakuje też kwoty. |
+| `syn-scope-conflict` | Sprzeczność między metadanymi wskazującymi Polskę i opisem pracy zdalnej tylko z Niemiec. |
+| `syn-pay-crosses` | Zakres wynagrodzenia obejmuje obie strony minimum. |
+| `syn-pay-fx` | Stawka jest w EUR, a przypięty kontekst nie zawiera kursu porównawczego. |
+| `syn-mandatory-unknown` | Obowiązkowy Kubernetes ma stan `UNKNOWN`. Brakuje zatwierdzonego dowodu. |
+| `syn-qa-commercial` | Dostępny jest projektowy SQL. Brakuje dowodu wymaganego stażu komercyjnego, więc umiejętność w tym kontekście i staż pozostają `UNKNOWN`. |
+
+Stan silnika i rozstrzygnięcie etykiety są oddzielne. Na przykład
+`syn-qa-commercial` ma stan `REVIEW_REQUIRED` i rozstrzygniętą negatywną
+etykietę trafności. Brak danych i sprzeczne ustalenia zachowuję w śladzie.
+
+#### Zapis porównania
+
+[Zapis 05D.2](benchmarks/05d2-opportunity-coverage-v1.json) zawiera
+kontekst, metryki, kolejność i skrót śladów pominięć oraz przeglądu.
+Pełny raport syntetyczny odtworzyłem dwukrotnie z identycznym SHA-256.
+Po uruchomieniu zadania z wyłączonym wkładem lokalnym zapis można
+sprawdzić w Bashu z katalogu głównego.
+
+```sh
+jq -S '.diagnostics |= (
+  .missedRelevant = [.traces[] | select(.labels.eligibility == "ELIGIBLE"
+    and .labels.usefulness == "RELEVANT" and .firstOmission != null)
+    | {id, planning, fixtureQueryHits, simulatedRetrieved, assessmentPath,
+       primaryProfile, recognizedRoles, preTruncationRank, firstOmission}]
+  | .reviewRequired = [.traces[] | select(.reviewReasons | length > 0) | {id, reviewReasons}]
+  | del(.traces))' backend/build/reports/opportunity-coverage-v1.json \
+  | diff -u <(jq -S .report infra/benchmarks/05d2-opportunity-coverage-v1.json) -
+```
+
+Dane syntetyczne uzasadniają dalsze porównanie prezentacji i sprawdzenie
+konkretnych luk w zapytaniach oraz profilach na zatwierdzonych ofertach.
+Decyzje o zmianie konfiguracji wyszukiwania, dopasowania, routingu lub
+limitów produkcyjnych odkładam do pomiaru na rzeczywistych danych.
 
 ### Osobne dane i pomiary
 
@@ -354,12 +441,12 @@ Bez lokalnych artefaktów jakość E5 pozostaje niezmierzona. Worker raportuje
 512 MiB i 0,75 CPU. Wykonanie modelu i jego koszt na QNAP TS-451 wymagają
 pomiaru na sprzęcie docelowym. [Protokół E5](EMBEDDINGS.md#pomiary)
 
-Po porównaniu z odtworzoną bazą kolejnym etapem jest kalibracja na 30–50
-zanonimizowanych rzeczywistych ofertach jako próbce startowej. Zapiszę
-źródło i warunki wyszukiwania, a w treści zachowam dane potrzebne do oceny
-roli, trybu, lokalizacji, wymagań i stawek bez danych kontaktowych, nazw
-firm i identyfikatorów. Oznaczę trafne, nietrafne i nierozstrzygnięte oferty
-dla preferowanego zatrudnienia, alternatyw i zleceń, z uzasadnieniem twardych
-ograniczeń i braków. Przypadki użyte do kalibracji wydzielę od zbioru
-sprawdzającego. Zamiast dokumentów kandydata użyję bezpiecznego zestawu
-zatwierdzonych faktów potrzebnych do oceny.
+W 05D.3 zacznę od 30–50 zatwierdzonych, zanonimizowanych rzeczywistych
+ofert z preferowanego zatrudnienia, alternatyw i zleceń. Zapiszę źródło,
+warunki wyszukiwania i ustalone trafienia zapytań. Uwzględnię oferty
+znalezione niezależnie od WorkDone, aby zbadać pominięcia. Do oceny zachowam
+rolę, tryb, lokalizację, wymagania i stawki oraz bezpieczny zestaw
+zatwierdzonych faktów kandydata. Oznaczę trafne, nietrafne i
+nierozstrzygnięte przypadki wraz z uzasadnieniem. Powtórzę porównanie
+pokrycia i prezentacji przy równym budżecie i wydzielę zbiór sprawdzający
+przed kalibracją.
