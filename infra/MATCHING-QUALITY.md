@@ -3,14 +3,15 @@
 Z katalogu głównego repozytorium, z JDK 21:
 
 ```sh
-(cd backend && bash ./gradlew --no-daemon offlineMatchingEvaluation)
+(cd backend && env -u WORKDONE_MATCHING_OBSERVATIONS bash ./gradlew --no-daemon offlineMatchingEvaluation)
 (cd backend && bash ./gradlew --no-daemon test)
 ```
 
 Raport JSON trafia do `backend/build/reports/matching-quality-v1.json`.
 Korpus [quality-v1.json](../backend/src/test/resources/matching/quality-v1.json)
 zawiera 22 syntetyczne oferty PL i EN. Domyślna sekcja `local` ma status
-`NO_REAL_OFFER_MEASUREMENT`.
+`NO_REAL_OFFER_MEASUREMENT`. Rewizje i zachowane wyniki porównawcze są w
+[sekcji odtworzenia bazy](#wersje-i-odtworzenie-bazy).
 
 ## Etykiety i wkład lokalny
 
@@ -92,6 +93,7 @@ anonimizacji należy do osoby dostarczającej wkład.
   raportu. `missedByStage` sumuje te przeszkody wśród przeoczonych
   relewantnych okazji. `bands`, `systemReview` i
   `noApplicableProfile` mają w mianowniku oferty objęte planem.
+  `systemReview` sprawdza `REVIEW_REQUIRED` w `engineEligibility`.
   `wrongHardExclusions` sprawdza twarde wykluczenia wśród objętych planem
   ofert z etykietą `ELIGIBLE` lub `REVIEW`. Pokrycie dowodów jest
   średnią silnika po ocenach głównych z kwalifikacją.
@@ -99,7 +101,7 @@ anonimizacji należy do osoby dostarczającej wkład.
   top 5. Pusty mianownik daje `value: null`. W legacy metryki
   kwalifikowalności i pokrycia dowodów mają wartość `null`.
 
-## Wynik fixture
+## Wynik 05D.1 na korpusie syntetycznym
 
 | Miara | Strukturalny, 22 okazje | Legacy lokalny, 20 ofert zatrudnienia |
 | --- | ---: | ---: |
@@ -119,6 +121,83 @@ pozycji. Wspólna próba obejmuje 15 ofert z obydwu planów. Strukturalny
 przeoczył 2 z 5 relewantnych, a legacy 5 z 5. Pusta lista legacy
 uniemożliwia porównanie precyzji. To próbka syntetyczna z celowo
 dobranymi scenariuszami.
+
+## Wersje i odtworzenie bazy
+
+| Rewizja | Znaczenie |
+| --- | --- |
+| `dc57201fde623c091eca97728a510e8d795a9850` | `main` po 05B, na którym powstał audyt 05D.2. Jest tu benchmark semantyczny `local-v1`. Ewaluator jakości 05D.1 i `quality-v1.json` pojawiły się później. |
+| `598cb9d6a601c053ea055948b43dcec46c575a7b` | Samodzielna implementacja 05D.1 z ewaluatorem, testami i korpusem. To rewizja odtworzonej bazy jakości. |
+| `a2aa4ceb40e1f51d0288f53d836f43d0b3067639` | Audyt 05D.2 w dokumentacji. Rozszerzony pomiar pokrycia i wariantów rankingu opisano jako dalsze prace. |
+| `962a7bfc848f6cc7b37cabbabeec988af2ebc143` | `main` po scaleniu obu etapów w [PR #20](https://github.com/Widlakolak/workdone/pull/20). |
+
+Przed kontynuacją 05D.2 pobierz aktualne `main` i sprawdź obecność obu
+commitów w wybranym checkoutcie. Upewnij się też, że ewaluator i korpus
+nadal są dostępne, a pomiar syntetyczny działa.
+
+```sh
+git merge-base --is-ancestor 598cb9d6a601c053ea055948b43dcec46c575a7b HEAD
+git merge-base --is-ancestor a2aa4ceb40e1f51d0288f53d836f43d0b3067639 HEAD
+```
+
+Do odtworzenia bazy użyj JDK 21 i Gradle 9.4.1 (wersji wrappera). W pełnym
+klonie można wykonać pomiary obok bieżącej gałęzi. Po pobraniu zależności
+można dodać `--offline`. Gdy pobranie dystrybucji przez wrapper jest
+niedostępne, użyj lokalnego `gradle` 9.4.1 z tymi samymi argumentami.
+Pomiar jakości korzysta z kontekstu `quality-context-v1`, schematu
+`matching-quality-v1` i K=5 opisanego wyżej.
+
+```sh
+git worktree add --detach ../workdone-05d1 598cb9d6a601c053ea055948b43dcec46c575a7b
+(cd ../workdone-05d1/backend && env -u WORKDONE_MATCHING_OBSERVATIONS \
+  bash ./gradlew --no-daemon --rerun-tasks test offlineMatchingEvaluation)
+
+git worktree add --detach ../workdone-05b dc57201fde623c091eca97728a510e8d795a9850
+(cd ../workdone-05b/backend && bash ./gradlew --no-daemon --rerun-tasks test semanticHashBenchmark)
+python3 ../workdone-05b/embedding-worker/benchmark.py \
+  --corpus ../workdone-05b/backend/src/test/resources/matching/semantic-corpus-v1.json \
+  --baseline ../workdone-05b/backend/build/reports/semantic-hash-v1.json
+```
+
+### Zapisane wyniki
+
+- [Baza jakości 05D.1](benchmarks/05d1-matching-quality-v1.json) pochodzi z
+  niezależnego pomiaru rewizji `598cb9d` na `quality-v1.json`.
+  Zachowuje metryki ogólne, wspólny podzbiór ofert zatrudnienia, kolejność
+  top 5 oraz ślady syntetycznych ofert w trybie strukturalnym. Pełny
+  raport zawiera też przekroje i ślady legacy. Zachowane liczebności są
+  zgodne z wynikami przekazanymi w audycie. Pełnego historycznego JSON nie
+  można porównać, bo oryginał nie jest dostępny.
+- [Baza semantyczna audytu 05D.2](benchmarks/05d2-semantic-local-v1.json)
+  pochodzi z niezależnego pomiaru `local-v1` w rewizji `dc57201`, na
+  `semantic-corpus-v1.json` z 40 zapytaniami, w tym 13 z trudnymi
+  negatywnymi przykładami. Użyłem wywołania `benchmark.py` bez adresu
+  workera, z raportem `semanticHashBenchmark`. Ta próba mierzy ranking
+  podobieństwa tekstów na syntetycznych danych.
+- Na scalonym `main` (`962a7bf`) oba zadania dały identyczne pełne pliki
+  JSON jak pomiary na przypiętych rewizjach. To osobne sprawdzenie po
+  scaleniu. Odtworzone wyniki powstały z Temurin 21.0.13, Gradle 9.4.1
+  (`--offline --rerun-tasks --max-workers=2`) i Pythona 3.12.14 dla
+  podsumowania semantyki. Zadanie `test` dało 343 zaliczone testy na
+  `598cb9d` i `962a7bf` oraz 338 na `dc57201`, bez pominięć i błędów.
+
+Porównanie z zapisanymi wynikami z katalogu głównego po wykonaniu komend
+powyżej (`jq` służy wyłącznie do porównania raportów):
+
+```sh
+jq -S '.synthetic.structured |= del(.byDimension)
+  | .synthetic.legacyEmployment |= del(.byDimension, .rows)
+  | .local |= {status}' ../workdone-05d1/backend/build/reports/matching-quality-v1.json \
+  | diff -u infra/benchmarks/05d1-matching-quality-v1.json -
+
+python3 ../workdone-05b/embedding-worker/benchmark.py \
+  --corpus ../workdone-05b/backend/src/test/resources/matching/semantic-corpus-v1.json \
+  --baseline ../workdone-05b/backend/build/reports/semantic-hash-v1.json \
+  | diff -u infra/benchmarks/05d2-semantic-local-v1.json -
+```
+
+W Git zapisuję tylko wyniki syntetyczne. Raporty z wkładu lokalnego
+i pełne pliki z `backend/build/` pozostają poza historią repozytorium.
 
 ## Oddzielna diagnostyka semantyczna
 
@@ -141,9 +220,9 @@ gotowym lokalnym modelem opisuje [EMBEDDINGS.md](EMBEDDINGS.md#pomiary).
 Pierwotny audyt 05D.2 dotyczył rewizji
 `dc57201fde623c091eca97728a510e8d795a9850`, czyli stanu `main` po
 scaleniu etapu 05B. W tamtej rewizji Gradle zgłaszał brak zadania
-`offlineMatchingEvaluation`, a korpus i raport były dostępne tylko
-w checkoutcie 05D.1. Po dołączeniu 05D.1 wyniki można odtworzyć
-poleceniem z początku dokumentu.
+`offlineMatchingEvaluation`. Audyt odnotował wyniki przekazane z 05D.1.
+Oryginalny plik raportu 05D.1 jest niedostępny w historii Git i artefaktach
+CI dla PR #20. Korpus i ewaluator są w Git od rewizji `598cb9d`.
 
 | Pomiar | Przekazany wynik 05D.1 | Wynik na `dc57201` |
 | --- | --- | --- |
@@ -153,25 +232,13 @@ poleceniem z początku dokumentu.
 | `REVIEW_REQUIRED`, `NO_APPLICABLE_PROFILE` | Odpowiednio 6/20 i 1/20 zaplanowanych | Brak raportu |
 | Błędne twarde wykluczenia | 0/15 według raportu | Brak etykiet i definicji jego mianownika |
 | Wspólny podzbiór ofert zatrudnienia | 15 ofert, 5 trafnych, strukturalne pominęło 2/5, legacy pominęło 5/5 i zwróciło pusty raport | Brak podzbioru 05D.1 |
-| Testy backendu | 343 zaliczone | 338 zaliczonych, 0 pominiętych |
+| Testy backendu | 343 zaliczone | 338 zaliczonych, 0 pominiętych według audytu |
 | `local-v1` | Recall@1 20%, Recall@3 52,5% | Odtworzone na 40 zapytaniach, MRR 0,43875 |
 
 Z przekazanych liczebności wynika Recall@5 równy 3/11 i udział
-potwierdzonych trafnych równy 3/5. Jeżeli obie pozycje do przeglądu mają
-nierozstrzygnięte etykiety, przedział precyzji wynosi od 3/5 do 5/5.
-Precyzja pustego raportu legacy jest niezdefiniowana, bo mianownik wynosi 0.
-
-Weryfikacja lokalna wykonała `test semanticHashBenchmark` w Gradle 9.4.1
-z JDK 21, opcjami `--no-daemon --offline --rerun-tasks` i lokalnym cache.
-Ponowny `semanticHashBenchmark` wygenerował identyczny JSON. Podsumowanie
-można odtworzyć bez workera poleceniami z katalogu repozytorium.
-
-```sh
-(cd backend && bash ./gradlew --no-daemon test semanticHashBenchmark)
-python3 embedding-worker/benchmark.py \
-  --corpus backend/src/test/resources/matching/semantic-corpus-v1.json \
-  --baseline backend/build/reports/semantic-hash-v1.json
-```
+potwierdzonych trafnych równy 3/5. Dwie pozycje o nierozstrzygniętych
+etykietach dają przedział precyzji od 3/5 do 5/5. Precyzja pustego raportu
+legacy jest niezdefiniowana, bo mianownik wynosi 0.
 
 ### Granice obecnego potoku
 
@@ -252,9 +319,11 @@ wyników etapów i pokaże rozważone profile, dowody, M, P, ustalenia oraz ści
   Udział nierozstrzygniętych i górna granica `(trafne + nierozstrzygnięte) /
   wszystkie zwrócone` pokazują niepewność. Pusty mianownik daje `null`.
   Stan `REVIEW_REQUIRED` i etykieta nierozstrzygniętej trafności są osobne.
-  Dla `REVIEW_REQUIRED` trzeba liczyć oferty z takim wynikiem głównej
-  oceny, a dla `NO_APPLICABLE_PROFILE` oferty z takim statusem partii.
-  Mianownikiem obu udziałów są oferty przekazane do silnika.
+  Dla `REVIEW_REQUIRED` trzeba liczyć oferty z takim wynikiem
+  kwalifikowalności w głównej ocenie, a dla `NO_APPLICABLE_PROFILE` oferty
+  z takim statusem partii. Mianownikiem obu udziałów są oferty przekazane
+  do silnika w mierzonym potoku. Przy zestawieniu z 05D.1 trzeba zachować
+  jego mianownik wyznaczony przez symulowany plan.
 
 Na tej samej kolejności można zmierzyć K=3, 5, 10 i cały kwalifikujący się
 zbiór. Przy tej samej liczbie miejsc warto porównać wspólny ranking z

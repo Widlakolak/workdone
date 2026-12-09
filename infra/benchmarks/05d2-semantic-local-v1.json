@@ -1,0 +1,82 @@
+{
+  "localHash": {
+    "overall": {
+      "cases": 40,
+      "recallAt1": 0.2,
+      "recallAt3": 0.525,
+      "mrr": 0.43875,
+      "pairwiseAccuracy": 0.546875,
+      "relevantCosine": {
+        "count": 40,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.1690308509457033
+      },
+      "relatedCosine": {
+        "count": 80,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.31622776601683794
+      },
+      "unrelatedCosine": {
+        "count": 80,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.0
+      },
+      "relatedAtRank1": 7
+    },
+    "bilingual": {
+      "cases": 40,
+      "recallAt1": 0.2,
+      "recallAt3": 0.525,
+      "mrr": 0.43875,
+      "pairwiseAccuracy": 0.546875,
+      "relevantCosine": {
+        "count": 40,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.1690308509457033
+      },
+      "relatedCosine": {
+        "count": 80,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.31622776601683794
+      },
+      "unrelatedCosine": {
+        "count": 80,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.0
+      },
+      "relatedAtRank1": 7
+    },
+    "hardNegatives": {
+      "cases": 13,
+      "recallAt1": 0.23076923076923078,
+      "recallAt3": 0.5384615384615384,
+      "mrr": 0.4551282051282051,
+      "pairwiseAccuracy": 0.5384615384615384,
+      "relevantCosine": {
+        "count": 13,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.21821789023599236
+      },
+      "relatedCosine": {
+        "count": 26,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.31622776601683794
+      },
+      "unrelatedCosine": {
+        "count": 26,
+        "p05": 0.0,
+        "median": 0.0,
+        "p95": 0.0
+      },
+      "relatedAtRank1": 7
+    }
+  }
+}

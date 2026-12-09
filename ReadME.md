@@ -317,6 +317,12 @@ pozostają poza tym etapem.
 ---
 
 ## 🗺 Roadmapa
+
+Zasady pracy i weryfikacji poprzednich etapów są w [AGENTS.md](AGENTS.md).
+W etapach z opisanym statusem wskazuję osobno stan implementacji i PR
+(w przeglądzie lub scalony) oraz odbiór produkcyjny. Prace przyszłe mają
+status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
+
 - [x] Multi-location
 - [x] Discord control panel
 - [x] Fallback najlepszej oferty po skanie (toggle)
@@ -339,7 +345,10 @@ pozostają poza tym etapem.
   [Konfiguracja, pomiary i ograniczenia](infra/EMBEDDINGS.md)
 - [ ] **05C** Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
-- [ ] **05D** Kalibracja punktacji, ocena na realnych ofertach i dostrojenie progów.
+- [ ] **05D** Kalibracja punktacji, ocena na realnych ofertach i dostrojenie progów. Odbiór produkcyjny pozostaje otwarty.
+  - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
+  - **05D.2 — audyt scalony w PR #20.** Audyt potoku jest w repozytorium. Rozszerzenie śladów pominięć i porównanie limitów pozostają planowane. Do tej pracy potrzebne są ewaluator, korpus i baza 05D.1. [Zakres i kryteria porównania](infra/MATCHING-QUALITY.md#audyt-pokrycia-i-rankingu-05d2).
+  - **Ocena realnych ofert — zablokowana do czasu pozyskania zatwierdzonej, zanonimizowanej próbki.** Po pomiarze pozostają kalibracja, ocena progów i odbiór produkcyjny. [Procedura i ograniczenia](infra/MATCHING-QUALITY.md#osobne-dane-i-pomiary).
 - [ ] **06A** Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
