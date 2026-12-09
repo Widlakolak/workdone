@@ -1,0 +1,1030 @@
+{
+  "candidateVersion": 1,
+  "configurationRevision": 1,
+  "context": "quality-context-v1",
+  "evaluatedAt": "2026-12-01T12:00:00Z",
+  "exchangeRates": "NONE",
+  "k": 5,
+  "local": {
+    "status": "NO_REAL_OFFER_MEASUREMENT"
+  },
+  "profileRevisions": {
+    "AI_TRAINING_EVALUATION": 1,
+    "FREELANCE_DEVELOPER": 1,
+    "INTEGRATION_AUTOMATION": 1,
+    "JAVA_BACKEND": 1,
+    "QA_TESTING": 1
+  },
+  "schema": "matching-quality-v1",
+  "synthetic": {
+    "commonPlannedEmployment": {
+      "ids": [
+        "syn-contract",
+        "syn-geo-us",
+        "syn-hybrid-ok",
+        "syn-hybrid-over",
+        "syn-java-en",
+        "syn-java-only",
+        "syn-java-pl",
+        "syn-language-level",
+        "syn-legacy-positive",
+        "syn-mandatory-unknown",
+        "syn-partial",
+        "syn-pay-crosses",
+        "syn-pay-fx",
+        "syn-pay-low",
+        "syn-scope-conflict"
+      ],
+      "legacy": {
+        "bands": {
+          "ARCHIVED": {
+            "denominator": 15,
+            "numerator": 11,
+            "value": 0.7333333333333333
+          },
+          "DIGEST": {
+            "denominator": 15,
+            "numerator": 0,
+            "value": 0.0
+          },
+          "INSTANT": {
+            "denominator": 15,
+            "numerator": 0,
+            "value": 0.0
+          },
+          "TRACKING": {
+            "denominator": 15,
+            "numerator": 2,
+            "value": 0.13333333333333333
+          },
+          "UNSCORED": {
+            "denominator": 15,
+            "numerator": 2,
+            "value": 0.13333333333333333
+          }
+        },
+        "evidenceCoverage": null,
+        "labelReview": {
+          "denominator": 15,
+          "numerator": 5,
+          "value": 0.3333333333333333
+        },
+        "missedByStage": {
+          "ELIGIBILITY": 0,
+          "PLANNING": 0,
+          "PROFILE_APPLICABILITY": 0,
+          "QUALIFICATION": 1,
+          "REPORT_LIMIT": 0,
+          "ROUTING": 4
+        },
+        "noApplicableProfile": null,
+        "planned": {
+          "denominator": 15,
+          "numerator": 15,
+          "value": 1.0
+        },
+        "precisionAtK": {
+          "denominator": 0,
+          "numerator": 0,
+          "value": null
+        },
+        "recommendationsComputed": {
+          "denominator": 15,
+          "numerator": 13,
+          "value": 0.8666666666666667
+        },
+        "relevantMissed": {
+          "denominator": 5,
+          "numerator": 5,
+          "value": 1.0
+        },
+        "reportable": {
+          "denominator": 15,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "samples": 15,
+        "systemReview": null,
+        "unjudgedInTopK": 0,
+        "wrongHardExclusions": null
+      },
+      "legacyTopK": [],
+      "precisionComparable": false,
+      "status": "COMPARABLE",
+      "structured": {
+        "bands": {
+          "ARCHIVED": {
+            "denominator": 15,
+            "numerator": 0,
+            "value": 0.0
+          },
+          "DIGEST": {
+            "denominator": 15,
+            "numerator": 5,
+            "value": 0.3333333333333333
+          },
+          "INSTANT": {
+            "denominator": 15,
+            "numerator": 4,
+            "value": 0.26666666666666666
+          },
+          "TRACKING": {
+            "denominator": 15,
+            "numerator": 1,
+            "value": 0.06666666666666667
+          },
+          "UNSCORED": {
+            "denominator": 15,
+            "numerator": 5,
+            "value": 0.3333333333333333
+          }
+        },
+        "evidenceCoverage": {
+          "denominator": 11,
+          "meanPercent": 93.06526806526806,
+          "sumPercent": 1023.7179487179486
+        },
+        "labelReview": {
+          "denominator": 15,
+          "numerator": 5,
+          "value": 0.3333333333333333
+        },
+        "missedByStage": {
+          "ELIGIBILITY": 0,
+          "PLANNING": 0,
+          "PROFILE_APPLICABILITY": 0,
+          "QUALIFICATION": 0,
+          "REPORT_LIMIT": 2,
+          "ROUTING": 0
+        },
+        "noApplicableProfile": {
+          "denominator": 15,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "planned": {
+          "denominator": 15,
+          "numerator": 15,
+          "value": 1.0
+        },
+        "precisionAtK": {
+          "denominator": 3,
+          "numerator": 3,
+          "value": 1.0
+        },
+        "recommendationsComputed": {
+          "denominator": 15,
+          "numerator": 10,
+          "value": 0.6666666666666666
+        },
+        "relevantMissed": {
+          "denominator": 5,
+          "numerator": 2,
+          "value": 0.4
+        },
+        "reportable": {
+          "denominator": 15,
+          "numerator": 9,
+          "value": 0.6
+        },
+        "samples": 15,
+        "systemReview": {
+          "denominator": 15,
+          "numerator": 5,
+          "value": 0.3333333333333333
+        },
+        "unjudgedInTopK": 2,
+        "wrongHardExclusions": {
+          "denominator": 10,
+          "numerator": 0,
+          "value": 0.0
+        }
+      },
+      "structuredTopK": [
+        "syn-java-en",
+        "syn-java-pl",
+        "syn-hybrid-ok",
+        "syn-pay-crosses",
+        "syn-pay-fx"
+      ]
+    },
+    "legacyEmployment": {
+      "overall": {
+        "bands": {
+          "ARCHIVED": {
+            "denominator": 15,
+            "numerator": 11,
+            "value": 0.7333333333333333
+          },
+          "DIGEST": {
+            "denominator": 15,
+            "numerator": 0,
+            "value": 0.0
+          },
+          "INSTANT": {
+            "denominator": 15,
+            "numerator": 0,
+            "value": 0.0
+          },
+          "TRACKING": {
+            "denominator": 15,
+            "numerator": 2,
+            "value": 0.13333333333333333
+          },
+          "UNSCORED": {
+            "denominator": 15,
+            "numerator": 2,
+            "value": 0.13333333333333333
+          }
+        },
+        "evidenceCoverage": null,
+        "labelReview": {
+          "denominator": 20,
+          "numerator": 5,
+          "value": 0.25
+        },
+        "missedByStage": {
+          "ELIGIBILITY": 0,
+          "PLANNING": 4,
+          "PROFILE_APPLICABILITY": 0,
+          "QUALIFICATION": 1,
+          "REPORT_LIMIT": 0,
+          "ROUTING": 4
+        },
+        "noApplicableProfile": null,
+        "planned": {
+          "denominator": 20,
+          "numerator": 15,
+          "value": 0.75
+        },
+        "precisionAtK": {
+          "denominator": 0,
+          "numerator": 0,
+          "value": null
+        },
+        "recommendationsComputed": {
+          "denominator": 20,
+          "numerator": 13,
+          "value": 0.65
+        },
+        "relevantMissed": {
+          "denominator": 9,
+          "numerator": 9,
+          "value": 1.0
+        },
+        "reportable": {
+          "denominator": 15,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "samples": 20,
+        "systemReview": null,
+        "unjudgedInTopK": 0,
+        "wrongHardExclusions": null
+      },
+      "topK": []
+    },
+    "structured": {
+      "overall": {
+        "bands": {
+          "ARCHIVED": {
+            "denominator": 20,
+            "numerator": 0,
+            "value": 0.0
+          },
+          "DIGEST": {
+            "denominator": 20,
+            "numerator": 8,
+            "value": 0.4
+          },
+          "INSTANT": {
+            "denominator": 20,
+            "numerator": 4,
+            "value": 0.2
+          },
+          "TRACKING": {
+            "denominator": 20,
+            "numerator": 2,
+            "value": 0.1
+          },
+          "UNSCORED": {
+            "denominator": 20,
+            "numerator": 6,
+            "value": 0.3
+          }
+        },
+        "evidenceCoverage": {
+          "denominator": 15,
+          "meanPercent": 89.91452991452992,
+          "sumPercent": 1348.7179487179487
+        },
+        "labelReview": {
+          "denominator": 22,
+          "numerator": 5,
+          "value": 0.22727272727272727
+        },
+        "missedByStage": {
+          "ELIGIBILITY": 0,
+          "PLANNING": 2,
+          "PROFILE_APPLICABILITY": 1,
+          "QUALIFICATION": 0,
+          "REPORT_LIMIT": 4,
+          "ROUTING": 1
+        },
+        "noApplicableProfile": {
+          "denominator": 20,
+          "numerator": 1,
+          "value": 0.05
+        },
+        "planned": {
+          "denominator": 22,
+          "numerator": 20,
+          "value": 0.9090909090909091
+        },
+        "precisionAtK": {
+          "denominator": 3,
+          "numerator": 3,
+          "value": 1.0
+        },
+        "recommendationsComputed": {
+          "denominator": 22,
+          "numerator": 16,
+          "value": 0.7272727272727273
+        },
+        "relevantMissed": {
+          "denominator": 11,
+          "numerator": 8,
+          "value": 0.7272727272727273
+        },
+        "reportable": {
+          "denominator": 20,
+          "numerator": 11,
+          "value": 0.55
+        },
+        "samples": 22,
+        "systemReview": {
+          "denominator": 20,
+          "numerator": 6,
+          "value": 0.3
+        },
+        "unjudgedInTopK": 2,
+        "wrongHardExclusions": {
+          "denominator": 15,
+          "numerator": 0,
+          "value": 0.0
+        }
+      },
+      "rows": [
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "PLANNING",
+          "id": "syn-ai-plan-limit",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "ROLE_TRANSFER",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "REQUEST_OMITTED",
+          "reasonCodes": [
+            "LANGUAGE_LEVEL_MET",
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "ALTERNATIVE"
+        },
+        {
+          "band": null,
+          "completeness": "COMPLETE",
+          "engineEligibility": "EXCLUDED",
+          "engineStatus": "EXCLUDED",
+          "firstOmission": "ELIGIBILITY",
+          "id": "syn-contract",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "INELIGIBLE",
+            "reason": "CONTRACT_MISMATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "CONTRACT_EXCLUDED",
+            "ELIGIBILITY_EXCLUDED",
+            "MODE_ALLOWED",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED"
+          ],
+          "recommendationComputed": false,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "JAVA"
+        },
+        {
+          "band": null,
+          "completeness": "COMPLETE",
+          "engineEligibility": "EXCLUDED",
+          "engineStatus": "EXCLUDED",
+          "firstOmission": "ELIGIBILITY",
+          "id": "syn-geo-us",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "INELIGIBLE",
+            "reason": "GEO_OUTSIDE",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "ELIGIBILITY_EXCLUDED",
+            "MODE_ALLOWED",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_EXCLUDED",
+            "SENIORITY_ACCEPTED"
+          ],
+          "recommendationComputed": false,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "JAVA"
+        },
+        {
+          "band": "INSTANT",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": null,
+          "id": "syn-hybrid-ok",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "CORE_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "EXPERIENCE_MET",
+            "MODE_ALLOWED",
+            "OFFICE_DAYS_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": 3,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": null,
+          "completeness": "COMPLETE",
+          "engineEligibility": "EXCLUDED",
+          "engineStatus": "EXCLUDED",
+          "firstOmission": "ELIGIBILITY",
+          "id": "syn-hybrid-over",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "INELIGIBLE",
+            "reason": "OFFICE_LIMIT",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "ELIGIBILITY_EXCLUDED",
+            "MODE_ALLOWED",
+            "OFFICE_DAYS_EXCEEDED",
+            "SALARY_MINIMUM_MET",
+            "SENIORITY_PREFERRED"
+          ],
+          "recommendationComputed": false,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "JAVA"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "PLANNING",
+          "id": "syn-integration-en",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "ROLE_TRANSFER",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "NO_QUERY_HIT",
+          "reasonCodes": [
+            "MODE_ALLOWED",
+            "ROLE_RELATED",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN",
+            "SKILL_COMMERCIAL",
+            "TRANSFER_PARTIAL"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "ALTERNATIVE"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "REPORT_LIMIT",
+          "id": "syn-integration-pl",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "ROLE_TRANSFER",
+            "usefulness": "RELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "MODE_ALLOWED",
+            "ROLE_RELATED",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN",
+            "SKILL_COMMERCIAL",
+            "TRANSFER_PARTIAL"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": true,
+          "role": "ALTERNATIVE"
+        },
+        {
+          "band": "INSTANT",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": null,
+          "id": "syn-java-en",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "CORE_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "EXPERIENCE_MET",
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": 1,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "REPORT_LIMIT",
+          "id": "syn-java-only",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "CORE_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN",
+            "SKILL_COMMERCIAL"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": "INSTANT",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": null,
+          "id": "syn-java-pl",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "CORE_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "EXPERIENCE_MET",
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": 2,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": null,
+          "completeness": "COMPLETE",
+          "engineEligibility": "EXCLUDED",
+          "engineStatus": "EXCLUDED",
+          "firstOmission": "QUALIFICATION",
+          "id": "syn-language-level",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "INELIGIBLE",
+            "reason": "LANGUAGE_MISMATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "CONFIRMED_INCOMPATIBILITY",
+            "EXPERIENCE_MET",
+            "LANGUAGE_LEVEL_INCOMPATIBLE",
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL"
+          ],
+          "recommendationComputed": false,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "JAVA"
+        },
+        {
+          "band": "INSTANT",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "REPORT_LIMIT",
+          "id": "syn-legacy-positive",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "CORE_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_ALLOWED",
+            "SENIORITY_ACCEPTED",
+            "SKILL_COMMERCIAL",
+            "TRANSFER_PARTIAL"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "REVIEW_REQUIRED",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "REPORT_LIMIT",
+          "id": "syn-mandatory-unknown",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "REQUIRED_SKILL_UNVERIFIED",
+            "usefulness": "REVIEW"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "MANDATORY_QUALIFICATION_UNRESOLVED",
+            "MODE_ALLOWED",
+            "REVIEW_REQUIRED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": "TRACKING",
+          "completeness": "PARTIAL",
+          "engineEligibility": "REVIEW_REQUIRED",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "ROUTING",
+          "id": "syn-partial",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "REVIEW",
+            "reason": "MISSING_DETAILS",
+            "usefulness": "REVIEW"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "CONTRACT_UNKNOWN",
+            "MODE_UNKNOWN",
+            "REVIEW_REQUIRED",
+            "ROLE_EXACT",
+            "SALARY_MISSING",
+            "SENIORITY_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "JAVA"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "REVIEW_REQUIRED",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": null,
+          "id": "syn-pay-crosses",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "REVIEW",
+            "reason": "PAY_CROSSES_MINIMUM",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "EXPERIENCE_MET",
+            "MODE_ALLOWED",
+            "REVIEW_REQUIRED",
+            "ROLE_EXACT",
+            "SALARY_RANGE_CROSSES_MINIMUM",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": 4,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "REVIEW_REQUIRED",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": null,
+          "id": "syn-pay-fx",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "REVIEW",
+            "reason": "FX_UNAVAILABLE",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "EXPERIENCE_MET",
+            "MODE_ALLOWED",
+            "REVIEW_REQUIRED",
+            "ROLE_EXACT",
+            "SALARY_RATE_UNAVAILABLE",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": 5,
+          "reportable": true,
+          "role": "JAVA"
+        },
+        {
+          "band": null,
+          "completeness": "COMPLETE",
+          "engineEligibility": "EXCLUDED",
+          "engineStatus": "EXCLUDED",
+          "firstOmission": "ELIGIBILITY",
+          "id": "syn-pay-low",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "INELIGIBLE",
+            "reason": "PAY_BELOW_MINIMUM",
+            "usefulness": "RELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "ELIGIBILITY_EXCLUDED",
+            "MODE_ALLOWED",
+            "SALARY_BELOW_MINIMUM",
+            "SCOPE_ALLOWED",
+            "SENIORITY_PREFERRED"
+          ],
+          "recommendationComputed": false,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "JAVA"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "REPORT_LIMIT",
+          "id": "syn-project-en",
+          "kind": "FREELANCE_PROJECT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "PROJECT_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "MODE_ALLOWED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN",
+            "SKILL_COMMERCIAL"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": true,
+          "role": "FREELANCE"
+        },
+        {
+          "band": null,
+          "completeness": "COMPLETE",
+          "engineEligibility": null,
+          "engineStatus": "NO_APPLICABLE_PROFILE",
+          "firstOmission": "PROFILE_APPLICABILITY",
+          "id": "syn-project-pl",
+          "kind": "FREELANCE_PROJECT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "PROJECT_MATCH",
+            "usefulness": "RELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [],
+          "recommendationComputed": false,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "FREELANCE"
+        },
+        {
+          "band": "TRACKING",
+          "completeness": "COMPLETE",
+          "engineEligibility": "REVIEW_REQUIRED",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "QUALIFICATION",
+          "id": "syn-qa-commercial",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "COMMERCIAL_EXPERIENCE_MISSING",
+            "usefulness": "IRRELEVANT"
+          },
+          "language": "PL",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "COMMERCIAL_CONTEXT_MISSING",
+            "DIGEST_ROUTE_DISABLED",
+            "EXPERIENCE_UNKNOWN",
+            "INSTANT_ROUTE_DISABLED",
+            "INSUFFICIENT_COVERAGE",
+            "MANDATORY_QUALIFICATION_UNRESOLVED",
+            "MODE_ALLOWED",
+            "PENDING_ROUTE_DISABLED",
+            "REVIEW_REQUIRED",
+            "ROLE_TRANSFERABLE",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "ALTERNATIVE"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "ELIGIBLE",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "ROUTING",
+          "id": "syn-qa-project",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "ELIGIBLE",
+            "reason": "PROJECT_EXPERIENCE",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "DIGEST_ROUTE_DISABLED",
+            "EXPERIENCE_MET",
+            "INSTANT_ROUTE_DISABLED",
+            "MODE_ALLOWED",
+            "PENDING_ROUTE_DISABLED",
+            "ROLE_TRANSFERABLE",
+            "SALARY_MISSING",
+            "SCOPE_ALLOWED",
+            "SENIORITY_UNKNOWN",
+            "SKILL_PRACTICAL",
+            "TRANSFER_PARTIAL"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": false,
+          "role": "ALTERNATIVE"
+        },
+        {
+          "band": "DIGEST",
+          "completeness": "COMPLETE",
+          "engineEligibility": "REVIEW_REQUIRED",
+          "engineStatus": "RECOMMENDATION",
+          "firstOmission": "REPORT_LIMIT",
+          "id": "syn-scope-conflict",
+          "kind": "EMPLOYMENT",
+          "labels": {
+            "eligibility": "REVIEW",
+            "reason": "SCOPE_CONFLICT",
+            "usefulness": "RELEVANT"
+          },
+          "language": "EN",
+          "planning": "SELECTED",
+          "reasonCodes": [
+            "EXPERIENCE_MET",
+            "MODE_ALLOWED",
+            "REVIEW_REQUIRED",
+            "ROLE_EXACT",
+            "SALARY_MINIMUM_MET",
+            "SCOPE_CONFLICT",
+            "SENIORITY_PREFERRED",
+            "SKILL_COMMERCIAL",
+            "SKILL_UNKNOWN"
+          ],
+          "recommendationComputed": true,
+          "reportPosition": null,
+          "reportable": true,
+          "role": "JAVA"
+        }
+      ],
+      "topK": [
+        "syn-java-en",
+        "syn-java-pl",
+        "syn-hybrid-ok",
+        "syn-pay-crosses",
+        "syn-pay-fx"
+      ]
+    }
+  }
+}
