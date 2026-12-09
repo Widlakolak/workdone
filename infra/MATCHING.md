@@ -116,6 +116,8 @@ i ponowienia.
 Dwujęzyczne przypadki testowe są w
 [`corpus-v1.json`](../backend/src/test/resources/matching/corpus-v1.json).
 Korpus mierzy zgodność reguł regresji. Ocena strukturalna jest lokalna.
+Porównanie jakości rekomendacji uruchamia się zgodnie z
+[instrukcją pomiaru offline](MATCHING-QUALITY.md).
 Etap 05B dodaje opcjonalną diagnostykę wielojęzyczną. Słownik PL–EN nadal
 rozpoznaje znane aliasy. E5 pozwala porównywać także parafrazy spoza słownika.
 Rozszerzenie dopisuje wynik po ocenie deterministycznej. Porównanie korzysta

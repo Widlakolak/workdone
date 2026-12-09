@@ -116,3 +116,11 @@ tasks.register<JavaExec>("semanticHashBenchmark") {
     mainClass = "com.workdone.backend.joboffer.matching.semantic.SemanticHashBenchmark"
     args(layout.buildDirectory.file("reports/semantic-hash-v1.json").get().asFile)
 }
+
+tasks.register<JavaExec>("offlineMatchingEvaluation") {
+    description = "Evaluates offline recommendation quality on labeled matching fixtures"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.matching.OfflineMatchingEvaluation"
+    args(layout.buildDirectory.file("reports/matching-quality-v1.json").get().asFile)
+}
