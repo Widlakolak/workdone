@@ -347,8 +347,8 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
 - [ ] **05D** Kalibracja punktacji, ocena na realnych ofertach i dostrojenie progów. Odbiór produkcyjny pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
-  - **05D.2 — diagnostyka offline zaimplementowana, PR w przeglądzie.** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).
-  - **05D.3 — pomiar na realnych ofertach po pozyskaniu zatwierdzonej, zanonimizowanej próbki.** Jakość na realnych ofertach i jakość E5 pozostają niezmierzone. Ocena progów i odbiór produkcyjny są otwarte. [Procedura i ograniczenia](infra/MATCHING-QUALITY.md#osobne-dane-i-pomiary).
+  - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).
+  - **05D.3 — procedura i ewaluator gotowe do zebrania próbki.** Eksport z QNAP, zatwierdzenie profilu i etykiet oraz właściwy pomiar pozostają do wykonania. Kalibracja należy do 05D.4. [Procedura i ograniczenia](infra/MATCHING-QUALITY.md#realne-oferty-05d3).
 - [ ] **06A** Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.

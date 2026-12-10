@@ -28,7 +28,7 @@ import static com.workdone.backend.joboffer.matching.OfflineMatchingScenario.*;
 public final class OfflineMatchingEvaluation {
     static final int K = 5;
 
-    enum Planning { SELECTED, NO_QUERY_HIT, REQUEST_OMITTED }
+    enum Planning { SELECTED, NO_QUERY_HIT, REQUEST_OMITTED, NOT_MEASURED }
     enum Omission { PLANNING, PROFILE_APPLICABILITY, ELIGIBILITY, QUALIFICATION, ROUTING, REPORT_LIMIT }
 
     record Prediction(String status, Eligibility.Outcome eligibility, Double priority, MatchingBand band,
@@ -36,18 +36,27 @@ public final class OfflineMatchingEvaluation {
         boolean computed() { return priority != null; }
     }
 
-    record Result(Entry entry, Planning planning, Prediction prediction, AssessmentBatch assessment) {
+    record SampleItem(String id, Language language, Kind kind, Role role, Completeness completeness, Labels labels,
+                      List<Query> fixtureQueryHits) {
+        static SampleItem from(Entry entry) {
+            return new SampleItem(entry.id(), entry.language(), entry.kind(), entry.role(), entry.completeness(),
+                    entry.labels(), entry.queryHits());
+        }
+    }
+
+    record Result(SampleItem entry, Planning planning, Prediction prediction, AssessmentBatch assessment) {
         boolean arrived() { return planning == Planning.SELECTED; }
-        boolean reportable() { return arrived() && prediction.blockedBy() == null; }
+        boolean inAssessmentPool() { return arrived() || planning == Planning.NOT_MEASURED; }
+        boolean reportable() { return inAssessmentPool() && prediction.blockedBy() == null; }
 
         Omission omission(Map<String, Integer> positions) {
-            if (!arrived()) return Omission.PLANNING;
+            if (!inAssessmentPool()) return Omission.PLANNING;
             if (prediction.blockedBy() != null) return prediction.blockedBy();
             return positions.containsKey(entry.id()) ? null : Omission.REPORT_LIMIT;
         }
     }
 
-    record StructuredRun(Plan plan, List<Result> results) {}
+    record StructuredRun(Plan plan, List<Entry> entries, List<Result> results) {}
 
     record Fraction(long numerator, long denominator, Double value) {
         static Fraction of(long numerator, long denominator) {
@@ -120,11 +129,12 @@ public final class OfflineMatchingEvaluation {
     static StructuredRun assess(List<Entry> entries) {
         var engine = new AssessmentEngine();
         var plan = structuredPlan();
-        var results = entries.stream().sorted(Comparator.comparing(Entry::id)).map(entry -> {
+        var sorted = entries.stream().sorted(Comparator.comparing(Entry::id)).toList();
+        var results = sorted.stream().map(entry -> {
             var batch = engine.evaluate(entry.offer(), STRUCTURED);
-            return new Result(entry, planning(entry, plan), structured(batch), batch);
+            return new Result(SampleItem.from(entry), planning(entry, plan), structured(batch), batch);
         }).toList();
-        return new StructuredRun(plan, results);
+        return new StructuredRun(plan, sorted, results);
     }
 
     static Sample evaluate(List<Entry> entries) {
@@ -135,8 +145,8 @@ public final class OfflineMatchingEvaluation {
         var structured = run.results();
         var legacy = new Legacy();
         var legacyPlan = legacy.plan();
-        var employment = structured.stream().map(Result::entry).filter(entry -> entry.kind() == Kind.EMPLOYMENT)
-                .map(entry -> new Result(entry, planning(entry, legacyPlan), legacy(legacy.grade(entry.offer())), null)).toList();
+        var employment = run.entries().stream().filter(entry -> entry.kind() == Kind.EMPLOYMENT)
+                .map(entry -> new Result(SampleItem.from(entry), planning(entry, legacyPlan), legacy(legacy.grade(entry.offer())), null)).toList();
         var common = employment.stream().filter(Result::arrived).map(result -> result.entry().id()).collect(Collectors.toSet());
         var sharedStructured = structured.stream().filter(Result::arrived).filter(r -> common.contains(r.entry().id())).toList();
         var sharedIds = sharedStructured.stream().map(r -> r.entry().id()).toList();
@@ -149,7 +159,7 @@ public final class OfflineMatchingEvaluation {
         return plan.criteria().stream().anyMatch(entry::matches) ? Planning.REQUEST_OMITTED : Planning.NO_QUERY_HIT;
     }
 
-    private static Prediction structured(AssessmentBatch batch) {
+    static Prediction structured(AssessmentBatch batch) {
         var primary = batch.primary();
         if (primary == null) return new Prediction(batch.status().name(), null, null, null, null,
                 Omission.PROFILE_APPLICABILITY, List.of());
@@ -207,10 +217,10 @@ public final class OfflineMatchingEvaluation {
         var top = topK(results);
         var positions = positions(top);
         var dimensions = Map.of(
-                "language", slice(results, positions, structured, Language.values(), Entry::language),
-                "kind", slice(results, positions, structured, Kind.values(), Entry::kind),
-                "role", slice(results, positions, structured, Role.values(), Entry::role),
-                "completeness", slice(results, positions, structured, Completeness.values(), Entry::completeness));
+                "language", slice(results, positions, structured, Language.values(), SampleItem::language),
+                "kind", slice(results, positions, structured, Kind.values(), SampleItem::kind),
+                "role", slice(results, positions, structured, Role.values(), SampleItem::role),
+                "completeness", slice(results, positions, structured, Completeness.values(), SampleItem::completeness));
         return new Mode(metrics(results, positions, structured), dimensions, top, results.stream().map(result -> {
             var entry = result.entry();
             var prediction = result.prediction();
@@ -221,7 +231,7 @@ public final class OfflineMatchingEvaluation {
     }
 
     private static <T extends Enum<T>> Map<String, Metrics> slice(List<Result> results, Map<String, Integer> positions,
-                                                                 boolean structured, T[] values, Function<Entry, T> dimension) {
+                                                                 boolean structured, T[] values, Function<SampleItem, T> dimension) {
         return Arrays.stream(values).collect(Collectors.toMap(Enum::name, value -> metrics(
                 results.stream().filter(result -> dimension.apply(result.entry()) == value).toList(), positions, structured)));
     }
