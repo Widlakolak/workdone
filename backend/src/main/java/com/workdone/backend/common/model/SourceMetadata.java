@@ -41,7 +41,15 @@ public record SourceMetadata(String candidateLocation, String employerLocation, 
         }
     }
 
-    public record Skill(String name, String level) {}
+    public record Skill(String name, String level) {
+        public boolean preferred() {
+            if (level == null) return false;
+            return switch (level.strip().toLowerCase(java.util.Locale.ROOT)) {
+                case "nicetohave", "nice to have", "nice-to-have", "preferred", "mile widziane" -> true;
+                default -> false;
+            };
+        }
+    }
 
     public record Pay(BigDecimal minimum, BigDecimal maximum, String currency, String period, String contract) {}
 

@@ -1,5 +1,6 @@
 package com.workdone.backend.joboffer.eligibility;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.configuration.Preferences.Experience;
 import com.workdone.backend.configuration.Preferences.Seniority;
@@ -16,13 +17,20 @@ import static com.workdone.backend.joboffer.eligibility.Eligibility.*;
 import static com.workdone.backend.joboffer.eligibility.Eligibility.Dimension.SENIORITY;
 import static com.workdone.backend.joboffer.eligibility.Eligibility.Outcome.*;
 import static com.workdone.backend.joboffer.eligibility.Eligibility.Reason.*;
+import static com.workdone.backend.joboffer.eligibility.RequirementSections.*;
 
 public record RequirementEvidence(Seniority seniority, boolean seniorityConflict, List<ExperienceRequirement> experience,
                                   List<DegreeRequirement> degrees, List<String> learnableSkillGaps) {
 
     public enum Strength { REQUIRED, PREFERRED, UNSPECIFIED }
-    public enum ExperienceKind { COMMERCIAL, PROFESSIONAL, TRANSFERABLE, EDUCATIONAL, UNSPECIFIED }
-    public record ExperienceRequirement(int minimumMonths, Integer maximumMonths, Strength strength, ExperienceKind kind) {}
+    public enum ExperienceKind { COMMERCIAL, PROFESSIONAL, PROJECT, TRANSFERABLE, EDUCATIONAL, UNSPECIFIED }
+    public record ExperienceRequirement(int minimumMonths, Integer maximumMonths, Strength strength, ExperienceKind kind,
+                                        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean equivalentExperienceAccepted) {
+        public ExperienceRequirement(int minimumMonths, Integer maximumMonths, Strength strength, ExperienceKind kind) {
+            this(minimumMonths, maximumMonths, strength, kind, null);
+        }
+    }
+    public record Statement(List<ExperienceRequirement> experience, List<DegreeRequirement> degrees) {}
     public record DegreeRequirement(Strength strength, Boolean equivalentExperienceAccepted) {}
 
     private static final Map<Seniority, Pattern> TERMS = Map.ofEntries(
@@ -37,50 +45,81 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
             Map.entry(MANAGER, term("manager|menedzer(?:ka)?|kierownik|kierowniczka")),
             Map.entry(HEAD, term("head of|head|szef(?:owa)?")),
             Map.entry(DIRECTOR, term("director|dyrektor(?:ka)?")));
-    private static final Pattern EXP = Pattern.compile("(?iuU)\\b(\\d{1,2})(\\+)?(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*"
-            + "(years?|yrs?|lat|lata|rok|miesiecy|miesiace|months?)\\s+(?:of\\s+)?"
-            + "(?:(commercial|professional|transferable|educational|academic|komercyjn\\p{L}*|zawodow\\p{L}*|"
-            + "transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*)\\s+)?(?:experience|doswiadczeni\\p{L}*)\\b"
-            + "(?:\\s+(komercyjn\\p{L}*|zawodow\\p{L}*|transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*))?");
-    private static final Pattern DEGREE = term("degree|bachelor(?:'s)?|master(?:'s)?|wyksztalcenie wyzsze|dyplom|licencjat|magister");
-    private static final Pattern EQUIVALENT = term("or equivalent (?:professional )?experience|lub rownowazne doswiadczenie");
-    private static final Pattern PREFERRED = term("preferred|nice.to.have|desirable|mile widziane|preferowane|atut");
-    private static final Pattern REQUIRED = term("required|must have|minimum|at least|wymagane|co najmniej|minimalnie");
+    private static final String KIND = "commercial|professional|project(?:[ -]based)?|hands[ -]on|practical|transferable|"
+            + "educational|academic|komercyjn\\p{L}*|zawodow\\p{L}*|projektow\\p{L}*|praktyczn\\p{L}*|"
+            + "transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*";
+    private static final Pattern EXP = Pattern.compile("(?U)(?<![\\d.,])\\b(\\d{1,2})(\\+)?(?:\\s*(?:[-–—−]|\\bto\\b|\\bdo\\b)\\s*(\\d{1,2}))?\\s*"
+            + "(years?|yrs?|lat|lata|rok|miesiecy|miesiace|miesiac|months?)\\s+(?:of\\s+)?"
+            + "(?:(?:relevant|related|demonstrable|udokumentowan\\p{L}*)\\s+)?"
+            + "(?:(" + KIND + ")\\s+)?(?:(?:software|application|web|backend|frontend) development\\s+)?"
+            + "(?:experience|doswiadczeni\\p{L}*)\\b(?:\\s+(" + KIND + ")\\b)?"
+            + "(\\s+w projektach\\b)?");
+    private static final Pattern DEGREE = term("degree|bachelor(?:'s)?|master(?:'s)?|wyksztalcenie wyzsze|dyplom|licencjat|magister|phd|doctorate|doktor");
+    private static final Pattern EQUIVALENT = term("or equivalent (?:(?:professional|practical|hands[ -]on|work) )?experience"
+            + "|lub rownowazne (?:praktyczne )?doswiadczenie|lub rownowazne doswiadczenie praktyczne");
     private static final Pattern NO_DEGREE = term("no degree required|degree (?:is )?not required|bez wymaganego dyplomu|wyksztalcenie wyzsze niewymagane");
 
-    public static RequirementEvidence extract(JobOfferRecord offer, String description, Experience policy) {
+    public static RequirementEvidence seniority(JobOfferRecord offer) {
+        return extract(offer, null, false);
+    }
+
+    public static RequirementEvidence extract(JobOfferRecord offer, Experience policy) {
+        return extract(offer, policy, true);
+    }
+
+    private static RequirementEvidence extract(JobOfferRecord offer, Experience policy, boolean includeDescription) {
         var declared = levels(offer.sourceMetadata() == null ? null : offer.sourceMetadata().seniority(), true);
         var title = levels(offer.title(), false);
         boolean conflict = declared.size() > 1 || title.size() > 1 || !declared.isEmpty() && !title.isEmpty() && !declared.equals(title);
         var level = conflict ? UNKNOWN : declared.isEmpty() ? title.stream().findFirst().orElse(UNKNOWN) : declared.iterator().next();
         var experience = new ArrayList<ExperienceRequirement>();
         var degrees = new ArrayList<DegreeRequirement>();
-        for (String line : OfferText.fold(description).split("[\\n;]")) {
-            for (String statement : line.split("(?<=[.!?])\\s+")) {
-                var bounded = OfferText.bounded(statement, 400);
-                var strength = PREFERRED.matcher(bounded).find() ? Strength.PREFERRED
-                        : REQUIRED.matcher(bounded).find() ? Strength.REQUIRED : Strength.UNSPECIFIED;
-                var matcher = EXP.matcher(bounded);
-                while (experience.size() < 8 && matcher.find()) {
-                    int unit = matcher.group(4).startsWith("m") ? 1 : 12;
-                    int first = Integer.parseInt(matcher.group(1)) * unit;
-                    Integer second = matcher.group(3) == null ? null : Integer.parseInt(matcher.group(3)) * unit;
-                    if (second != null && (matcher.group(2) != null || second < first)) continue;
-                    String type = matcher.group(5) == null ? matcher.group(6) : matcher.group(5);
-                    ExperienceKind kind = type == null ? ExperienceKind.UNSPECIFIED
-                            : type.startsWith("transfer") ? ExperienceKind.TRANSFERABLE
-                            : type.startsWith("educ") || type.startsWith("edu") || type.startsWith("acad") || type.startsWith("akad")
-                                ? ExperienceKind.EDUCATIONAL : type.startsWith("commercial") || type.startsWith("komerc")
-                                ? ExperienceKind.COMMERCIAL : ExperienceKind.PROFESSIONAL;
-                    experience.add(new ExperienceRequirement(first, second, strength, kind));
-                }
-                if (degrees.size() < 4 && DEGREE.matcher(bounded).find() && !NO_DEGREE.matcher(bounded).find()) {
-                    degrees.add(new DegreeRequirement(strength, EQUIVALENT.matcher(bounded).find() ? Boolean.TRUE : null));
-                }
+        Section section = Section.NONE;
+        for (var line : includeDescription ? OfferText.requirements(offer.rawDescription()).lines() : List.<OfferText.Line>of()) {
+            if (line.omitted()) {
+                section = Section.OTHER;
+                continue;
             }
+            var heading = heading(line);
+            if (heading != null) section = heading.section();
+            if (ignored(section) || section == Section.RESPONSIBILITIES || section == Section.TECHNOLOGY || section == Section.LANGUAGES) continue;
+            var content = OfferText.fold(heading == null ? line.text() : heading.content());
+            if (agentInstruction(content)) break;
+            if (negated(content)) continue;
+            var statement = statement(content, strength(content, section));
+            for (var value : statement.experience()) if (experience.size() < 8 && !experience.contains(value)) experience.add(value);
+            for (var value : statement.degrees()) if (degrees.size() < 4 && !degrees.contains(value)) degrees.add(value);
         }
         return new RequirementEvidence(level, conflict, List.copyOf(experience), List.copyOf(degrees),
                 policy == null || policy.learnableTechnologyGaps() == null ? List.of() : policy.learnableTechnologyGaps());
+    }
+
+    public static Statement statement(String text, Strength strength) {
+        var bounded = OfferText.fold(text);
+        var experience = new ArrayList<ExperienceRequirement>();
+        var matcher = EXP.matcher(bounded);
+        boolean degree = DEGREE.matcher(bounded).find() && !NO_DEGREE.matcher(bounded).find();
+        boolean equivalent = EQUIVALENT.matcher(bounded).find();
+        while (experience.size() < 8 && matcher.find()) {
+            int unit = matcher.group(4).startsWith("m") ? 1 : 12;
+            int first = Integer.parseInt(matcher.group(1)) * unit;
+            Integer second = matcher.group(3) == null ? null : Integer.parseInt(matcher.group(3)) * unit;
+            if (second != null && (matcher.group(2) != null || second < first)) continue;
+            String type = matcher.group(5) == null ? matcher.group(6) : matcher.group(5);
+            if (type == null && matcher.group(7) != null) type = "project";
+            experience.add(new ExperienceRequirement(first, second, strength, kind(type), equivalent && !degree ? Boolean.TRUE : null));
+        }
+        return new Statement(List.copyOf(experience),
+                degree ? List.of(new DegreeRequirement(strength, equivalent ? Boolean.TRUE : null)) : List.of());
+    }
+
+    private static ExperienceKind kind(String type) {
+        if (type == null) return ExperienceKind.UNSPECIFIED;
+        if (type.equals("commercial") || type.startsWith("komerc")) return ExperienceKind.COMMERCIAL;
+        if (type.equals("professional") || type.startsWith("zawod")) return ExperienceKind.PROFESSIONAL;
+        if (type.startsWith("project") || type.startsWith("projekt")) return ExperienceKind.PROJECT;
+        if (type.startsWith("educ") || type.startsWith("acad") || type.startsWith("akad")) return ExperienceKind.EDUCATIONAL;
+        return ExperienceKind.TRANSFERABLE;
     }
 
     static Finding evaluate(RequirementEvidence requirements, Experience policy) {

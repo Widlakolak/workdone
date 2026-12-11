@@ -164,6 +164,9 @@ public final class Qualification {
     private static Finding experience(OfferRequirements.Experience item, ApprovedEvidence.Duration actual,
                                       Preferences.Experience policy) {
         int wanted = item.requirement().minimumMonths();
+        if (Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted())
+                && (actual.minimum() == null || actual.minimum() < wanted))
+            return finding(item.id(), "EXPERIENCE_EQUIVALENCE_UNVERIFIED", State.UNKNOWN, 50, actual.entries());
         if (actual.minimum() == null) return finding(item.id(), "EXPERIENCE_UNKNOWN", State.UNKNOWN, 50, List.of());
         int minimum = actual.minimum();
         int maximum = actual.maximum();
@@ -177,12 +180,15 @@ public final class Qualification {
     }
 
     private static Finding language(OfferRequirements.Language item, ApprovedEvidence approved) {
-        var evidence = approved.languages().stream().filter(fact -> fact.value().name().equals(item.language())
-                && fact.value().proficiency() != CandidateFact.Proficiency.UNKNOWN).toList();
-        if (evidence.isEmpty() || item.minimum() == CandidateFact.Proficiency.UNKNOWN
-                || evidence.stream().map(fact -> fact.value().proficiency()).distinct().count() > 1)
+        var facts = approved.languages().stream().filter(fact -> fact.value().name().equals(item.language())).toList();
+        if (item.minimum() == CandidateFact.Proficiency.UNKNOWN) {
+            if (facts.isEmpty()) return finding(item.id(), "LANGUAGE_KNOWLEDGE_UNKNOWN", State.UNKNOWN, 50, List.of());
+            return finding(item.id(), "LANGUAGE_KNOWLEDGE_CONFIRMED", State.SUPPORTED, 100, List.of(facts.getFirst().entry()));
+        }
+        var evidence = facts.stream().filter(fact -> fact.value().proficiency() != CandidateFact.Proficiency.UNKNOWN).toList();
+        if (evidence.isEmpty() || evidence.stream().map(fact -> fact.value().proficiency()).distinct().count() > 1)
             return finding(item.id(), "LANGUAGE_LEVEL_UNKNOWN", State.UNKNOWN, 50,
-                    evidence.stream().map(ApprovedEvidence.Fact::entry).limit(8).toList());
+                    facts.stream().map(ApprovedEvidence.Fact::entry).limit(8).toList());
         var first = evidence.getFirst();
         boolean qualifies = first.value().proficiency().compareTo(item.minimum()) >= 0;
         return finding(item.id(), qualifies ? "LANGUAGE_LEVEL_MET" : "LANGUAGE_LEVEL_INCOMPATIBLE",
