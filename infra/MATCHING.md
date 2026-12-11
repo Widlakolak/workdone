@@ -40,7 +40,7 @@ Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
 jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
 programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
 freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
-Wersja algorytmu zapisanej oceny to `structured-v6`. Wartość
+Wersja algorytmu zapisanej oceny to `structured-v7`. Wartość
 `STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
 [Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 

@@ -218,6 +218,32 @@ class SalaryEligibilityTest {
     }
 
     @Test
+    void acceptedIncomparabilityIsAnExceptionAndLeavesTheMinimumUnverified() {
+        var minimum = money("9000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT);
+        var accepted = new SalaryRule(minimum, null, null, false, UnknownPolicy.ACCEPT, null, null, false);
+        var incomparable = parse("10000 PLN net per month - Permanent");
+        var exception = evaluate(incomparable, OFFLINE, accepted);
+        assertThat(exception.finding()).isEqualTo(new Eligibility.Finding(Eligibility.Dimension.SALARY, ELIGIBLE,
+                Eligibility.EvidenceStatus.OWNER_EXCEPTION, SALARY_INCOMPARABLE, null));
+        assertThat(exception.comparisons()).singleElement().satisfies(comparison -> {
+            assertThat(comparison.appliedMinimum()).isNull();
+            assertThat(comparison.targetMet()).isNull();
+        });
+        var review = evaluate(incomparable, OFFLINE,
+                new SalaryRule(minimum, null, null, false, UnknownPolicy.EXCLUDE, null, null, false));
+        assertThat(review.finding().reason()).isEqualTo(SALARY_INCOMPARABLE);
+        assertThat(review.finding().outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(review.finding().status()).isEqualTo(Eligibility.EvidenceStatus.INCOMPARABLE);
+        var below = evaluate(parse("8000 PLN gross per month UoP"), OFFLINE, accepted).finding();
+        assertThat(below.outcome()).isEqualTo(EXCLUDED);
+        assertThat(below.status()).isEqualTo(Eligibility.EvidenceStatus.CONFIRMED);
+        assertThat(below.reason()).isEqualTo(SALARY_BELOW_MINIMUM);
+        var verified = evaluate(parse("10000 PLN gross per month UoP"), OFFLINE, accepted).finding();
+        assertThat(verified.status()).isEqualTo(Eligibility.EvidenceStatus.CONFIRMED);
+        assertThat(verified.reason()).isEqualTo(SALARY_MINIMUM_MET);
+    }
+
+    @Test
     void convertsWithDatedSyntheticRatesAndReportsUnavailableOrStaleSnapshots() {
         var rule = rule("10000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT, null, false, null, false);
         var quarterly = parse("EUR 3000–4000 gross per month UoP");

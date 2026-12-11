@@ -54,11 +54,72 @@ class EligibilityEvaluatorTest {
     @ParameterizedTest
     @ValueSource(strings = {"UK-based candidates only", "Candidates must be based in Ireland.",
             "We work in a global team.\nCandidate location:\nGermany, France",
-            "Praca zdalna wyłącznie z Niemiec", "Remote within Germany or France"})
+            "Praca zdalna wyłącznie z Niemiec", "Remote within Germany or France",
+            "We are seeking a UK-based Technical Support Engineer.",
+            "Location Requirements\nBased in the UK.", "Applicants must reside in Germany.",
+            "Kandydat musi mieszkać w Niemczech."})
     void excludesConfirmedForeignScopeWithoutRequiringKnownMode(String phrase) {
         var result = evaluate(JobOfferRecord.builder().title("Engineer").rawDescription(phrase).build(), policy(null, null));
         assertThat(result.outcome()).isEqualTo(EXCLUDED);
         assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_EXCLUDED);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"UK, Ireland, Spain and Germany | EXCLUDED | SCOPE_EXCLUDED",
+            "UK, Poland and Germany | ELIGIBLE | SCOPE_ALLOWED", "UK, other locations | REVIEW_REQUIRED | SCOPE_UNKNOWN",
+            " | REVIEW_REQUIRED | SCOPE_UNKNOWN"})
+    void resolvesDesignatedCountriesOnlyFromAnExplicitReference(String locations, Eligibility.Outcome outcome, Eligibility.Reason reason) {
+        var offer = JobOfferRecord.builder().title("Engineer").location(locations)
+                .rawDescription("Our remote-first culture lets you work remotely from one of our designated countries.").build();
+        var result = evaluate(offer, policy(null, null));
+        assertThat(result.work().modes()).containsExactly(WorkMode.REMOTE);
+        assertThat(result.outcome()).isEqualTo(outcome);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(reason);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "This is a remote opportunity and we would be interested in applications from the UK, Ireland, Spain and Germany.",
+            "This is a remote opportunity.\nHeadquarters\nUK only.",
+            "This is a remote opportunity.\nClient locations:\nGermany only.\nWe work in a global team.",
+            "This is a remote opportunity.\nOur global team\nUK only.",
+            "This is a remote opportunity.\nWe are seeking a UK-based Technical Support Engineer or a remote contractor."
+    })
+    void leavesScopeUnknownForPreferencesHeadquartersAndAmbiguousRoleAlternatives(String description) {
+        var offer = JobOfferRecord.builder().title("Engineer").location("UK, Ireland, Spain and Germany")
+                .rawDescription(description).build();
+        var result = evaluate(offer, policy(null, null));
+        assertThat(result.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_UNKNOWN).doesNotContain(SCOPE_EXCLUDED);
+    }
+
+    @Test
+    void remoteListingOfficesAndRemoteModeDoNotEstablishCandidateScope() {
+        var offer = JobOfferRecord.builder().title("Engineer").rawDescription("""
+                Remote
+
+                Work Model
+                100% remote
+
+                Office location
+                Warszawa
+                centrum
+                Łódź
+                centrum
+                Poznań
+                centrum
+                """).build();
+        var preferences = policy(null, null);
+        var plain = evaluate(offer, preferences);
+        assertThat(plain.work().modes()).containsExactly(WorkMode.REMOTE);
+        assertThat(plain.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_UNKNOWN);
+        var listing = new SourceMetadata.ListingDetails("it", List.of("Warszawa", "Łódź", "Poznań"),
+                null, null, null, null);
+        var cities = offer.withSourcePlatform("SOLID_JOBS").withSourceMetadata(
+                new SourceMetadata(null, null, "REMOTE", null, null, null, null, null, listing));
+        assertThat(evaluate(cities, preferences).findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_UNKNOWN);
+        var scoped = cities.withSourceMetadata(new SourceMetadata("Poland", null, "REMOTE", null, null, null, null, null, listing));
+        assertThat(evaluate(scoped, preferences).outcome()).isEqualTo(ELIGIBLE);
     }
 
     @Test
@@ -163,6 +224,55 @@ class EligibilityEvaluatorTest {
         var result = evaluate(hybrid("Office location:\nWarsaw\n" + text), policy(null, null));
         assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(reason);
         assertThat(result.outcome()).isEqualTo(outcome);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "8 razy w miesiącu w biurze. | VISITS | MONTH | 8 | 8 | OFFICE_UNIT_INCOMPARABLE",
+            "2 dni tygodniowo z biura klienta. | DAYS | WEEK | 2 | 2 | OFFICE_DAYS_ALLOWED",
+            "Hybrid working - 8 office days per month. | DAYS | MONTH | 8 | 8 | OFFICE_PERIOD_INCOMPARABLE",
+            "Regular in-office meetings limited to no more than monthly. | VISITS | MONTH | 0 | 1 | OFFICE_UNIT_INCOMPARABLE"
+    })
+    void measuresOfficeVisitsAndWorkdaysSeparately(String text, Geography.AttendanceUnit unit, Geography.AttendancePeriod period,
+                                                  int lower, int upper, Eligibility.Reason reason) {
+        var result = evaluate(hybrid("Office location: Warsaw\n" + text), policy(null, null));
+        assertThat(result.work().attendance()).isEqualTo(new Geography.Attendance(lower, upper, period, unit));
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(reason).doesNotContain(OFFICE_DAYS_UNKNOWN);
+    }
+
+    @Test
+    void identifiesHybridClientOfficeAndDoesNotConvertEightVisitsToDays() {
+        var offer = JobOfferRecord.builder().title("Engineer").rawDescription(
+                "Świadczenie usług odbywa się w modelu hybrydowym - 8 x w miesiącu z biura klienta w Łodzi.").build();
+        var location = new Location(List.of(WorkMode.HYBRID), List.of("PL"), null, null,
+                List.of(new City("Łódź", "PL", List.of(WorkMode.HYBRID), 1, false)), 1, null,
+                null, null, null, null, "PL", null);
+        var result = evaluate(offer, new Preferences(location, null, null, null));
+        assertThat(result.work().modes()).containsExactly(WorkMode.HYBRID);
+        assertThat(result.work().officeLocation()).isEqualTo("Łodzi");
+        assertThat(result.work().attendance()).isEqualTo(new Geography.Attendance(8, 8, Geography.AttendancePeriod.MONTH,
+                Geography.AttendanceUnit.VISITS));
+        assertThat(result.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(OFFICE_UNIT_INCOMPARABLE)
+                .doesNotContain(OFFICE_DAYS_EXCEEDED, OFFICE_LOCATION_UNKNOWN);
+    }
+
+    @Test
+    void remoteFirstMeetingsNeedIndependentEvidenceOfTheOfficeCountry() {
+        var body = "Remote-first.\nRegular in-office meetings are mandatory and limited to no more than monthly.";
+        var offer = JobOfferRecord.builder().title("UK Support Engineer").location("UK").rawDescription(body).build();
+        var preferences = policy(null, null);
+        var ambiguous = evaluate(offer, preferences);
+        assertThat(ambiguous.work().modes()).containsExactly(WorkMode.REMOTE);
+        assertThat(ambiguous.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(ambiguous.findings()).extracting(Eligibility.Finding::reason)
+                .contains(OFFICE_LOCATION_UNKNOWN, OFFICE_UNIT_INCOMPARABLE, SCOPE_UNKNOWN).doesNotContain(COUNTRY_EXCLUDED);
+        var confirmed = evaluate(offer.withRawDescription(body + "\nOffice location: UK"), preferences);
+        assertThat(confirmed.outcome()).isEqualTo(EXCLUDED);
+        assertThat(confirmed.findings()).anyMatch(f -> f.reason() == COUNTRY_EXCLUDED && f.status() == Eligibility.EvidenceStatus.CONFIRMED);
+        var hybrid = evaluate(offer.withRawDescription("Hybrid working\n8 office days per month."), preferences);
+        assertThat(hybrid.findings()).extracting(Eligibility.Finding::reason).contains(OFFICE_LOCATION_UNKNOWN)
+                .doesNotContain(COUNTRY_EXCLUDED);
     }
 
     @Test

@@ -343,6 +343,31 @@ class AssessmentEngineTest {
     }
 
     @Test
+    void designatedCountriesAndRecruitingPreferencesHaveDifferentEligibilityEffects() {
+        var context = context(List.of(backend(true, List.of())), candidate());
+        var offer = job("Senior Java Backend Developer", "Requirements:\nJava.")
+                .withSourceMetadata(null).withLocation("UK, Ireland, Spain and Germany");
+        var preferred = offer.withRawDescription("""
+                This is a remote opportunity and we would be interested in applications from the UK, Ireland, Spain and Germany.
+                Requirements:
+                Java.
+                """);
+        var review = engine.evaluate(preferred, context).primary();
+        assertThat(review.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(review.findings()).extracting(AssessmentBatch.Rule::reason).contains(Eligibility.Reason.SCOPE_UNKNOWN);
+        assertThat(review.restrictions().instant()).isFalse();
+        var designated = offer.withRawDescription("""
+                Our remote-first culture lets you work remotely from one of our designated countries.
+                Requirements:
+                Java.
+                """);
+        var excluded = engine.evaluate(designated, context).primary();
+        assertThat(excluded.eligibility()).isEqualTo(Eligibility.Outcome.EXCLUDED);
+        assertThat(excluded.findings()).extracting(AssessmentBatch.Rule::reason).contains(Eligibility.Reason.SCOPE_EXCLUDED);
+        assertThat(excluded.qualification()).isNull();
+    }
+
+    @Test
     void selectsProvenWorkAndSalaryAlternativesWithPinnedExchangeRates() {
         var base = backend(true, List.of());
         var employment = new Money(new BigDecimal("8000"), "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT);

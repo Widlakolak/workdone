@@ -27,7 +27,7 @@ oraz dopuszczonego routingu natychmiastowego. Są to dane podglądu.
 | --- | --- |
 | Tryb pracy i profil | `MODE_EXCLUDED`, `MODE_CONFLICT`, `MODE_EMERGENCY`, `TITLE_EXCLUDED` |
 | Geografia | `HOME_COUNTRY_UNKNOWN`, `SCOPE_ALLOWED`, `SCOPE_EXCLUDED`, `SCOPE_UNKNOWN`, `SCOPE_CONFLICT` |
-| Biuro i relokacja | `OFFICE_LOCATION_UNKNOWN`, `OFFICE_DAYS_EXCEEDED`, `OFFICE_DAYS_CROSS_LIMIT`, `OFFICE_PERIOD_INCOMPARABLE`, `RELOCATION_EXCLUDED`, `TIME_ZONE_REVIEW` |
+| Biuro i relokacja | `OFFICE_LOCATION_UNKNOWN`, `OFFICE_DAYS_EXCEEDED`, `OFFICE_DAYS_CROSS_LIMIT`, `OFFICE_PERIOD_INCOMPARABLE`, `OFFICE_UNIT_INCOMPARABLE`, `RELOCATION_EXCLUDED`, `TIME_ZONE_REVIEW` |
 | Seniority i kontrakt | `SENIORITY_PREFERRED`, `SENIORITY_CONDITIONAL`, `SENIORITY_CONFLICT`, `CONTRACT_EXCLUDED` |
 | Wynagrodzenie | `SALARY_MISSING`, `SALARY_INVALID`, `SALARY_BELOW_MINIMUM`, `SALARY_RANGE_CROSSES_MINIMUM`, `SALARY_INCOMPARABLE`, `SALARY_RATE_STALE` |
 
@@ -46,9 +46,13 @@ nieznanym trybie. Wiarygodnym dowodem jest `candidateLocation`,
 jednoznaczny zapis w ogłoszeniu lub pole `location` w Jobicy i Remotive,
 gdzie adapter odwzorowuje w nim pole zasięgu rekrutacji. W pozostałych
 źródłach lista krajów w `location` wymaga jawnego kontekstu, np.
-`Remote: Poland, Germany` lub wymogu zamieszkania w jednym z wymienionych
-krajów. Lokalizacje pracodawcy, biura i klientów
-mają osobne znaczenie. Tryb zdalny bez zakresu pozostaje niepewny.
+`Remote: Poland, Germany` lub deklaracji pracy z jednego z wyznaczonych
+krajów. Rozpoznaję także treść pod nagłówkiem `Location Requirements`
+i jawne wymagania zamieszkania po polsku i angielsku. Preferowany obszar
+rekrutacji, siedziba pracodawcy, rynki klientów i opis globalnego zespołu
+pozostawiają zakres nieustalony. W SOLID.Jobs metadane listingu potwierdzają
+tryb oraz miasta. Zasięg kandydata wymaga osobnego dowodu także przy
+`100% remote`.
 
 Rozpoznawanie obejmuje kraje, ich listy, `Worldwide`, UE, EOG, Europę
 i EMEA. EOG obejmuje UE, Islandię, Liechtenstein i Norwegię. Reguła
@@ -68,13 +72,17 @@ nierozstrzygnięte miejsca obowiązkowej obecności wymagają przeglądu.
 Przy deklaracji `Remote or hybrid` oddzielnie oceniam wyraźnie opisany
 wariant hybrydowy. Ogólny nagłówek `Remote` nie znosi obowiązkowej
 obecności, a konflikt z jawnym `100% remote` wymaga przeglądu.
-Limit profilu lub miasta dotyczy każdego tygodnia. Zakres przecinający
-limit oraz wizyty miesięczne i sporadyczne bez tygodniowej gwarancji
-wymagają przeglądu. Miesięczny wymóg wyklucza ofertę, gdy minimalna
-liczba wizyt przekracza tygodniowy limit nawet przy rozłożeniu na sześć
-tygodni, przez które może przechodzić miesiąc kalendarzowy. Podróże
-służbowe i wymagania strefy czasowej są
-sygnalizowane do przeglądu. Relokacja przy `UNWILLING` wyklucza ofertę,
+Limit profilu lub miasta dotyczy pełnych dni pracy w każdym tygodniu.
+Zapisuję osobno dni pracy i liczbę wizyt. Przy limicie dni zapis `8 razy
+w miesiącu` lub miesięczny limit spotkań daje `OFFICE_UNIT_INCOMPARABLE`.
+Dla pełnych dni wymóg miesięczny wyklucza ofertę, gdy minimum przekracza
+tygodniowy limit nawet przy rozłożeniu na sześć tygodni, przez które może
+przechodzić miesiąc kalendarzowy. Pozostałe limity miesięczne i wizyty
+sporadyczne bez tygodniowej gwarancji wymagają przeglądu.
+Przy pracy zdalnej i obowiązkowych spotkaniach ocena kraju biura wymaga
+dowodu o miejscu tych spotkań. Ogólny kraj listingu i wzmianka w tytule
+pozostawiają je nieustalone. Podróże służbowe i wymagania strefy czasowej
+są sygnalizowane do przeglądu. Relokacja przy `UNWILLING` wyklucza ofertę,
 gdy wymóg jest jawny.
 
 Poziom rozpoznaje się z pola dostawcy, tytułu i jawnych deklaracji o
@@ -108,7 +116,10 @@ Podgląd projektów pokazuje `opportunityType`, dane projektu i pochodzenie
 klasyfikacji. Budżet Freelancehunt ma źródło `ADVERTISED_PROJECT_BUDGET`.
 Podany przez dostawcę budżet zachowuje walutę oraz nieznany okres,
 podstawę rozliczenia i VAT. Jawnie opisany budżet całego projektu ma
-okres `FIXED_PROJECT`, a szacowana kwota nie potwierdza minimum.
+okres `FIXED_PROJECT`. Parser odczytuje kwotę pod nagłówkiem `Budżet`
+i zachowuje oznaczenie `estimated` przy szacunku takim jak `ok. 20 000 zł`.
+Wpis `Do negocjacji` może współistnieć z szacunkiem, który pozostaje
+nieporównywalny z gwarantowanym minimum.
 Jawne zamknięcie lub miniony termin zgłoszeń daje `PROJECT_UNAVAILABLE`.
 Flagi Plus i personal dają `PROJECT_ACCESS_RESTRICTED`. Niepełne lub
 sprzeczne dane o dostępie mogą dać `PROJECT_ACCESS_UNKNOWN`, z blokadą
@@ -149,6 +160,14 @@ podstawa i VAT faktury blokują porównanie. Budżet projektu porównuje
 się z budżetem projektu. Przekroczenie progu przez samą górną granicę
 nie wystarcza do akceptacji. Kod poniżej minimum może zgodnie z regułą
 dać tryb awaryjny.
+
+Jeśli rozpoznano kontrakt i jego regułę, `unknown=ACCEPT` może dopuścić
+brak porównania, np. przy innej podstawie lub nieznanym VAT. Wynik zachowuje
+powód `SALARY_INCOMPARABLE` ze statusem `OWNER_EXCEPTION`, bez wyliczonego
+minimum ani potwierdzenia celu. Bez takiego wyjątku status porównania
+pozostaje `INCOMPARABLE`. Wyniki wyliczone z porównywalnych kwot zachowują
+status `CONFIRMED` zgodnie z regułą. Szacunki, nieustalone kontrakty
+i sprzeczne kwoty mają osobne warunki przeglądu.
 
 Migawka kursowa jest niezmienna, datowana i opisana źródłem.
 Ewaluator przyjmuje ją jako wejście wraz z dniem odniesienia i limitem
