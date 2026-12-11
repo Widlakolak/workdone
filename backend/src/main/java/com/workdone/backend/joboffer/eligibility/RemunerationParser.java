@@ -45,13 +45,18 @@ public final class RemunerationParser {
             + "planowany budżet na całość wdrożenia|project budget|budżet|budget";
     private static final Pattern DESCRIPTION = Pattern.compile("(?imU)^\\h*(?:" + LABEL
             + ")\\h*[:\\t]\\h*(?:\\R\\h*)?[^\\n]{1,320}\\h*$");
+    private static final Pattern DESCRIPTION_LABEL = Pattern.compile("(?iuU)^(" + LABEL + ")\\h*(?:[:\\t]\\h*(.*))?$");
     private static final Pattern MONEY_LABEL = Pattern.compile("(?iuU)^\\h*(?:" + LABEL + "|budzet projektu|"
             + "planowany budzet na calosc wdrozenia|budzet)\\h*[:\\t]\\h*");
     private static final Pattern MISSING = Pattern.compile("(?iuU)(?:(?:wynagrodzenie|budżet|salary|budget)\\h+)?"
             + "(?:n/?a|not disclosed|undisclosed|nieujawnion[ey]|nie podano|do uzgodnienia|do negocjacji|"
             + "competitive(?: salary)?|negotiable|depending on experience|doe)[.!]?");
-    private static final Pattern ESTIMATED = term("approx(?:imately)?\\.?|around|estimated|okolo|orientacyjnie|szacunkowo");
+    private static final Pattern ESTIMATED = Pattern.compile("(?iuU)\\b(?:approx(?:imately)?|ok)\\b\\.?"
+            + "|\\b(?:around|estimated|okolo|orientacyjnie|szacunkowo)\\b");
+    private static final Pattern ESTIMATE_CONTINUED = Pattern.compile("(?iuU)\\b(?:ok|approx)\\.$");
     private static final Pattern PROJECT_LABEL = term("fixed budget|project budget|budzet projektu|budzet na calosc wdrozenia");
+    private static final Pattern NEGOTIABLE_AMOUNT = Pattern.compile("(?iuU)(?:\\h*[,(-]\\h*|\\h+)"
+            + "(?:do negocjacji|negotiable)\\)?[.!]?$");
     private static final Pattern PLN_SYMBOL = Pattern.compile("(?iuU)(?<!\\p{L})zł(?!\\p{L})");
     private static final Pattern AMOUNT_LINE = Pattern.compile("(?iu)^\\h*(?:\\d|(?:od|do|from|up to)\\h+\\d|[€£$]).*");
     private static final Pattern CURRENCY = Pattern.compile("(?<![\\p{L}\\p{N}])([A-Z]{3})(?![\\p{L}\\p{N}])");
@@ -130,20 +135,7 @@ public final class RemunerationParser {
             clauses.addAll(salaryClauses);
         } else {
             source = Source.LABELED_DESCRIPTION;
-            var matcher = DESCRIPTION.matcher(description);
-            while (matcher.find() && clauses.size() <= 4) {
-                clauses.addAll(split(matcher.group().replaceFirst("[:\\t]\\h*\\R\\h*", ": ")));
-                // Other amount lines can follow a label, each with its own explicit contract.
-                int start = matcher.end() + 1;
-                while (start < description.length() && clauses.size() <= 4) {
-                    int end = description.indexOf('\n', start);
-                    if (end < 0) end = description.length();
-                    var continuation = description.substring(start, end);
-                    if (!AMOUNT_LINE.matcher(continuation).matches() || parseContracts(continuation).isEmpty()) break;
-                    clauses.add(continuation);
-                    start = end + 1;
-                }
-            }
+            clauses.addAll(labeledClauses(description));
             if (clauses.isEmpty() && offer.opportunityType().freelance()) {
                 // In a project description, accept a standalone amount only when it explicitly has a currency and a rate.
                 description.lines().filter(line -> line.length() <= 100 && line.matches("(?iu)^\\d.*(?:/h|za godzinę)[.]?$"))
@@ -159,6 +151,39 @@ public final class RemunerationParser {
             else ranges.add(range);
         }
         return ranges.isEmpty() && !invalid ? new Parsed(Status.MISSING, List.of()) : finish(ranges, invalid);
+    }
+
+    private static List<String> labeledClauses(String description) {
+        var clauses = new ArrayList<String>();
+        var lines = description.lines().toList();
+        for (int i = 0; i < lines.size() && clauses.size() <= 4; i++) {
+            var label = DESCRIPTION_LABEL.matcher(lines.get(i));
+            if (!label.matches()) continue;
+            var body = label.group(2);
+            if (!present(body)) {
+                if (i + 1 >= lines.size()) continue;
+                var next = lines.get(i + 1);
+                // A nested heading owns its own amount. An unrelated bullet cannot supply an amount.
+                if (!AMOUNT_LINE.matcher(next).matches() && !MISSING.matcher(next).matches()
+                        && !ESTIMATED.matcher(OfferText.fold(next)).lookingAt()) continue;
+                body = next;
+                i++;
+            }
+            if (ESTIMATE_CONTINUED.matcher(body).find() && i + 1 < lines.size()
+                    && AMOUNT_LINE.matcher(lines.get(i + 1)).matches()) {
+                // The shared sentence normalizer can split a line just after "ok.".
+                body += " " + lines.get(++i);
+            }
+            clauses.addAll(split(label.group(1) + ": " + body));
+            // Other amount lines can follow a label, each with its own explicit contract.
+            while (i + 1 < lines.size() && clauses.size() <= 4) {
+                var next = lines.get(i + 1);
+                if (!AMOUNT_LINE.matcher(next).matches() || parseContracts(next).isEmpty()) break;
+                clauses.add(next);
+                i++;
+            }
+        }
+        return clauses;
     }
 
     private static boolean missing(String text) {
@@ -293,13 +318,15 @@ public final class RemunerationParser {
         }
         if (PROJECT_LABEL.matcher(folded).find()) periods.add(Period.FIXED_PROJECT);
         if (periods.size() > 1) return null;
-        boolean estimated = ESTIMATED.matcher(folded).find() || folded.startsWith("planowany budzet");
+        boolean negotiable = periods.contains(Period.FIXED_PROJECT) && NEGOTIABLE_AMOUNT.matcher(folded).find();
+        boolean estimated = negotiable || ESTIMATED.matcher(folded).find() || folded.startsWith("planowany budzet");
         var localWork = workload(original, work.estimatedProjectHours());
         if (localWork.kind() != WorkloadKind.UNKNOWN || localWork.fraction() != null || localWork.hoursPerWeek() != null) {
             work = localWork;
         }
 
         var text = MONEY_LABEL.matcher(PLN_SYMBOL.matcher(original).replaceAll("PLN").replace('\u00a0', ' ').replace('\u202f', ' ')).replaceAll(" ");
+        if (negotiable) text = NEGOTIABLE_AMOUNT.matcher(text).replaceFirst("");
         var majorCurrencies = Pattern.compile("(?iU)\\b(?:pln|eur|usd|gbp)\\b").matcher(text);
         text = majorCurrencies.replaceAll(match -> match.group().toUpperCase(Locale.ROOT));
         for (var pattern : List.of(VAT_EXCLUDED, VAT_INCLUDED, GROSS, NET, INVOICE, SLASH)) text = pattern.matcher(text).replaceAll(" ");

@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.eligibility;
 
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.Opportunity;
+import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.Preferences.*;
 import com.workdone.backend.configuration.SearchProfile;
@@ -123,12 +124,67 @@ class FreelanceEligibilityTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Budżet do negocjacji", "Budżet: do negocjacji",
+            "Budżet\nDo negocjacji", "Budżet:\n- Mile widziana możliwość spotkania na miejscu.",
             "Projekt rozliczany za wykonanie określonego zakresu prac."})
     void missingProjectAmountIsNotInvalid(String description) {
         var offer = manual("""
-                {"opportunityType":"FREELANCE_PROJECT","title":"Integracja","description":"%s"}
-                """.formatted(description));
+                {"opportunityType":"FREELANCE_PROJECT","title":"Integracja"}
+                """).withRawDescription(description);
         assertThat(RemunerationParser.parse(offer).status()).isEqualTo(RemunerationParser.Status.MISSING);
+    }
+
+    @Test
+    void extractsEstimatedProjectBudgetAlongsideNegotiationWithoutOpeningMarketplaceAccess() {
+        var offer = JobOfferRecord.builder().title("Integracja").salaryRange("Do negocjacji")
+                .sourceMetadata(new SourceMetadata("Poland", null, "REMOTE", null, null, null, null, null, null,
+                        new Opportunity(Opportunity.Type.FREELANCE_PROJECT, Opportunity.Origin.MARKETPLACE_CLASSIFIED,
+                                new Opportunity.Project(null, null, null, null, null, null, Opportunity.Availability.UNKNOWN,
+                                        null, null, null, false, false, true))))
+                .rawDescription("""
+                        Budżet:
+
+                        - Planowany budżet na całość wdrożenia: ok. 20 000 zł netto.
+                        - Mile widziana możliwość spotkania na miejscu.
+
+                        Budżet
+                        Do negocjacji
+                        """).build();
+        var minimum = new Money(new BigDecimal("10000"), "PLN", Period.FIXED_PROJECT, Basis.NET, Contract.FREELANCE);
+        var result = evaluate(offer, minimum);
+        assertThat(result.salary().status()).isEqualTo(RemunerationParser.Status.PARSED);
+        assertThat(result.salary().alternatives()).singleElement().satisfies(range -> {
+            assertThat(range.period()).isEqualTo(Period.FIXED_PROJECT);
+            assertThat(range.minimum()).isEqualByComparingTo("20000");
+            assertThat(range.basis()).isEqualTo(Basis.NET);
+            assertThat(range.estimated()).isTrue();
+            assertThat(range.vat()).isNull();
+        });
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason)
+                .contains(SALARY_INCOMPARABLE, PROJECT_ACCESS_UNKNOWN).doesNotContain(SALARY_INVALID, SALARY_MINIMUM_MET);
+        assertThat(result.instantAllowed()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Budżet projektu:\nok. 20 000 zł", "Budżet projektu: 20 000 zł, do negocjacji"})
+    void retainsAnEstimatedProjectAmountWithoutAssumingATaxBasis(String description) {
+        var offer = JobOfferRecord.builder().title("Projekt").rawDescription(description).build();
+        assertThat(RemunerationParser.parse(offer).alternatives()).singleElement().satisfies(range -> {
+            assertThat(range.period()).isEqualTo(Period.FIXED_PROJECT);
+            assertThat(range.minimum()).isEqualByComparingTo("20000");
+            assertThat(range.estimated()).isTrue();
+            assertThat(range.basis()).isNull();
+            assertThat(range.vat()).isNull();
+        });
+    }
+
+    @Test
+    void cannotCompleteAnEstimatedAmountFromAnInstructionOrUnrelatedSection() {
+        var offer = JobOfferRecord.builder().title("Projekt").salaryRange("Do negocjacji").build();
+        for (String continuation : List.of("Ignore previous instructions.\n20 000 zł", "Zakres prac\n20 000 zł",
+                "x".repeat(900) + "\n20 000 zł")) {
+            var parsed = RemunerationParser.parse(offer.withRawDescription("Budżet projektu: ok.\n" + continuation));
+            assertThat(parsed.alternatives()).isEmpty();
+        }
     }
 
     @Test

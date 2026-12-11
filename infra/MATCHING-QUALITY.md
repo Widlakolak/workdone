@@ -709,7 +709,6 @@ brak podstawy lub VAT oraz brak porównywalnego kursu mogą nadal wymagać
 przeglądu. Zamrożony format obserwacji nie zawiera identyfikatora platformy.
 Jeśli w takiej obserwacji pozostała tylko ogólna lista krajów, potrzebny
 jest jawny kontekst tekstowy lub pole zasięgu w zachowanych metadanych.
-Poprawę na realnych ofertach ocenię po pomiarze.
 
 #### Regresja syntetyczna
 
@@ -742,7 +741,57 @@ spoza korpusu regresji, w tym wykluczenie przy nieznanym trybie,
 wybór zgodnego wariantu biura i wynagrodzenia, granicę wieku kursu
 oraz wygaśnięcie zgłoszeń w marketplace.
 
-#### Następny lokalny pomiar CALIBRATION
+#### Pierwszy pomiar CALIBRATION 05D.4c
+
+Pierwszy lokalny pomiar 05D.4c (`report-calibration-05d4c.json`) wykonałem
+na regułach z PR #26 (`structured-v6`, `pl-en-v3`), na tych samych
+35 ofertach `CALIBRATION`. Pliki zatwierdzone, etykiety, czas oceny i brak
+migawki kursowej pozostały przypięte.
+
+| Miara | `structured-v5` | `structured-v6` |
+| --- | ---: | ---: |
+| Zastosowano profil | 22/35 | 22/35 |
+| Profil zastosowany wśród `RELEVANT` | 8/8 | 8/8 |
+| `REVIEW_REQUIRED` | 21 | 20 |
+| `GEOGRAPHICAL_UNCERTAINTY` | 20 | 19 |
+| `COMPENSATION_UNCERTAINTY` | 6 | 2 |
+| `SALARY_INVALID` | 5 | 1 |
+| `EXCLUDED` | 1 | 2 |
+| Błędne twarde włączenia | 6/7 | 6/7 |
+| Błędne twarde wykluczenia | 0/1 | 0/1 |
+| Dopuszczone do raportu | 1/35 | 1/35 |
+| Recall routingu | 0/1 | 0/1 |
+
+Pomiar potwierdził poprawną interpretację wynagrodzeń UoP i B2B,
+alternatywnych poziomów seniority oraz nieznanej dostępności marketplace.
+Cztery wcześniej zidentyfikowane ręczne wykluczenia geograficzne dalej
+miały wynik `REVIEW_REQUIRED`. Dane i pełny raport pozostają prywatne.
+
+#### Uzupełnienie reguł po pierwszym pomiarze
+
+Na `e0d4fcd` (scalenie PR #26) rozszerzyłem rozpoznawanie wymogów
+zamieszkania i odwołań do wyznaczonych państw z listingu. Pole `location`
+wiążę z zakresem tylko przy odpowiednim kontrakcie źródła lub jawnym
+odwołaniu w treści. Preferencja rekrutacyjna i lista biur bez dowodu
+zasięgu pozostawiają `SCOPE_UNKNOWN`. Wizyty odróżniam od pełnych dni
+pracy. Przy występujących osobno spotkaniach ustalenie kraju biura wymaga
+dowodu o miejscu obecności. Szacowane budżety pod nagłówkiem
+`Budżet` oraz oznaczenie `Do negocjacji` mogą współistnieć.
+
+Algorytm ma wersję `structured-v7`, a słownik `pl-en-v3`.
+Korzyść z tych zmian w odniesieniu do czterech ręcznie oznaczonych ofert
+ocenię po drugim lokalnym pomiarze.
+
+Na Temurin 21.0.13 i Gradle 9.4.1 polecenie
+`gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`
+zakończyło się wynikiem 598 testów bez błędów i pominięć.
+`bash infra/evaluation/check-synthetic.sh` przeszło, a pełne raporty
+zachowały sumy SHA-256 z powyższej tabeli. W korpusie `quality-v1`
+profil nadal zastosował się do 19/20 zaplanowanych ofert i do raportu
+można dopuścić 11/20. Recall routingu wyniósł 7/11. Parę wersji
+sprawdzają test formatu `CALIBRATION` i asercja `infra/smoke-test.sh`.
+
+#### Drugi lokalny pomiar CALIBRATION
 
 Na JDK 21 ustawiam `eval_dir` na bezwzględną ścieżkę do istniejącego
 katalogu poza repozytorium. Używam tych samych plików zatwierdzonych
@@ -754,12 +803,12 @@ umask 077
 (cd backend && \
   WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json" \
   WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
-  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4c.json" \
+  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4c-r2.json" \
   WORKDONE_MATCHING_SUBSET=CALIBRATION \
   bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
 ```
 
-Porównuję z końcowym 05D.4b decyzje na tych samych 35 ofertach, w tym
+Porównuję z pierwszym pomiarem 05D.4c decyzje na tych samych 35 ofertach, w tym
 cztery ręczne wykluczenia geograficzne, kody wynagrodzenia, pokrycie
 profili, błędy twardych reguł i routing. Zachowuję zamrożony `HOLDOUT`
 i uruchamiam wyłącznie `CALIBRATION`.
