@@ -15,12 +15,12 @@ import static org.assertj.core.api.Assertions.*;
 
 class OfflineMatchingEvaluationTest {
     @Test
-    void preservesBothHistoricalSyntheticReports() throws Exception {
+    void matchesBothQualificationCalibrationReports() throws Exception {
         var run = assess(fixture());
         var quality = report(run, null);
         var diagnostics = OfflineOpportunityDiagnostics.report(run, quality);
-        assertThat(reportHash(quality)).isEqualTo("da85c8a315bcc4350ce318e6c46a7e461b67584a50037d33b75c6413ebc05bd4");
-        assertThat(reportHash(diagnostics)).isEqualTo("707ced5284d2d21520dc6935fb0fd7a3171e7af248db62d0beae014e8f4a3ddb");
+        assertThat(reportHash(quality)).isEqualTo("645134f0886895ec759ee91f7f74abbad6db20f8eef141edd53f8038a50e8bd8");
+        assertThat(reportHash(diagnostics)).isEqualTo("f2743dbd96d3b0af2a67cbf56f62cfd28ca22a6a48a422289534a1c7aadb42f4");
     }
 
     private static String reportHash(Object report) throws Exception {
@@ -65,7 +65,12 @@ class OfflineMatchingEvaluationTest {
                     assertThat(skill.alternatives()).containsExactly("REDIS");
                     assertThat(skill.strength()).isEqualTo(RequirementEvidence.Strength.PREFERRED);
                 });
-        assertThat(result.primary().qualification().mandatoryUncertainty()).isFalse();
+        assertThat(result.primary().qualification().mandatoryUncertainty()).isTrue();
+        assertThat(result.primary().qualification().findings()).anySatisfy(finding -> {
+            assertThat(finding.reason()).isEqualTo("TECHNOLOGY_DURATION_UNVERIFIED");
+            assertThat(finding.minimumMonths()).isNull();
+            assertThat(finding.maximumMonths()).isEqualTo(48);
+        });
 
         var mode = evaluate(fixture()).structured();
         assertThat(row(mode, "qa-project").reasonCodes()).contains("SKILL_PRACTICAL", "EXPERIENCE_MET");

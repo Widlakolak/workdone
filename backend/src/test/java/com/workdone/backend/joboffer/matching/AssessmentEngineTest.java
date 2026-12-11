@@ -123,9 +123,10 @@ class AssessmentEngineTest {
                 new CandidateReview.Entry(new Language("English", Proficiency.C2),
                         List.of(new CandidateReview.Evidence(CandidateReview.Origin.DOCUMENT, DOC)), CandidateReview.Decision.REJECTED)
         ));
-        assertThat(evidence.duration(List.of("JAVA"), List.of(BACKEND_DEVELOPER), COMMERCIAL, LocalDate.now()).minimum()).isEqualTo(36);
-        assertThat(evidence.duration(List.of(), List.of(BACKEND_DEVELOPER), PROFESSIONAL, LocalDate.now()).minimum()).isEqualTo(36);
-        assertThat(evidence.duration(List.of("SPRING_BOOT"), List.of(BACKEND_DEVELOPER), COMMERCIAL, LocalDate.now()).minimum()).isNull();
+        assertThat(evidence.duration(List.of("JAVA"), List.of(BACKEND_DEVELOPER), COMMERCIAL, LocalDate.of(2026, 12, 1)))
+                .isEqualTo(new ApprovedEvidence.Duration(null, 36, List.of(1, 2)));
+        assertThat(evidence.duration(List.of(), List.of(BACKEND_DEVELOPER), PROFESSIONAL, LocalDate.of(2026, 12, 1)).minimum()).isEqualTo(36);
+        assertThat(evidence.duration(List.of("SPRING_BOOT"), List.of(BACKEND_DEVELOPER), COMMERCIAL, LocalDate.of(2026, 12, 1)).minimum()).isNull();
         assertThat(evidence.languages()).isEmpty();
     }
 
@@ -135,7 +136,7 @@ class AssessmentEngineTest {
                 new DateValue("2020", Precision.YEAR), new DateValue("2022", Precision.YEAR), false, null, List.of("Java"));
         var evidence = new ApprovedEvidence(List.of(accepted(employment, true), accepted(new Employment("Synthetic",
                 "Backend Developer", Collaboration.EMPLOYMENT, null, null, false, null, List.of("Java")), true)));
-        var duration = evidence.duration(List.of("JAVA"), List.of(BACKEND_DEVELOPER), COMMERCIAL, LocalDate.of(2026, 12, 1));
+        var duration = evidence.duration(List.of(), List.of(BACKEND_DEVELOPER), COMMERCIAL, LocalDate.of(2026, 12, 1));
         assertThat(duration.minimum()).isLessThan(30);
         assertThat(duration.maximum()).isEqualTo(36);
         assertThat(duration.entries()).containsExactly(1);
@@ -147,7 +148,7 @@ class AssessmentEngineTest {
                 Requirements:
                 Java and Spring Boot.
                 3 years of commercial experience with Java.
-                """), context(List.of(backend(true, List.of())), candidate()));
+                """), context(List.of(backend(true, List.of())), withJavaDuration()));
         var assessment = result.primary();
         assertThat(assessment.qualification().skills().score()).isEqualTo(100);
         assertThat(assessment.qualification().experience().score()).isEqualTo(100);
@@ -195,7 +196,7 @@ class AssessmentEngineTest {
                 accepted(new Education("Synthetic university", "Computer science", null, null, Completion.INCOMPLETE, Degree.BACHELOR), true));
         var assessment = engine.evaluate(offer, context(List.of(backend(true, List.of())), version(facts))).primary();
         assertThat(assessment.qualification().findings()).extracting(Qualification.Finding::reason)
-                .contains("LANGUAGE_LEVEL_UNKNOWN", "DEGREE_UNKNOWN");
+                .contains("LANGUAGE_LEVEL_UNKNOWN", "DEGREE_INCOMPLETE");
         assertThat(assessment.restrictions().instant()).isFalse();
     }
 
@@ -203,8 +204,7 @@ class AssessmentEngineTest {
     void acceptsExplicitDegreeEquivalenceOnlyWithDocumentedComparableDuration() {
         var offer = job("Backend Developer", """
                 Requirements:
-                Bachelor's degree or equivalent professional experience.
-                3 years of professional experience.
+                Bachelor's degree or 3 years of professional experience.
                 """);
         var approved = engine.evaluate(offer, context(List.of(backend(true, List.of())), candidate())).primary();
         assertThat(approved.qualification().findings()).extracting(Qualification.Finding::reason)
@@ -322,7 +322,7 @@ class AssessmentEngineTest {
 
     @Test
     void assessesScopeBeforeQualificationAndPreservesUnknownScope() {
-        var context = context(List.of(backend(true, List.of())), candidate());
+        var context = context(List.of(backend(true, List.of())), withJavaDuration());
         var offer = job("Senior Java Backend Developer", "Requirements:\nJava.").withSourceMetadata(null);
         var excluded = engine.evaluate(offer.withRawDescription("Candidates must be based in Ireland.\nRequirements:\nJava."), context).primary();
         assertThat(excluded.eligibility()).isEqualTo(Eligibility.Outcome.EXCLUDED);
@@ -455,6 +455,104 @@ class AssessmentEngineTest {
         assertThat(engine.evaluate(missing, context).primary().restrictions().digest()).isFalse();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "JAVA_BACKEND | Junior Java Developer | Java and Spring Boot | Built REST API | Java,Spring Boot,PostgreSQL",
+            "FULL_STACK | Full Stack Developer | Java and React | Implemented Java backend and React frontend | Java,React",
+            "QA_TESTING | QA Automation Engineer | Playwright | Automated API tests | Playwright",
+            "INTEGRATION_AUTOMATION | AI Automation Engineer | Python | Integrated external APIs and automated data processing | Python",
+            "INTEGRATION_AUTOMATION | AI Integration Engineer | Python | Implemented semantic search with embeddings and language models | Python",
+            "FREELANCE_DEVELOPER | Freelance Integration Developer | REST API | Integrated external APIs and automated workflows | REST API"
+    })
+    void recognizesPracticalDeliveryWithoutInferringEmployment(SearchProfile.Key key, String title, String requirement,
+                                                               String task, String technologies) {
+        var offer = job(title, "Requirements:\n" + requirement);
+        if (key == SearchProfile.Key.FREELANCE_DEVELOPER) {
+            var freelance = new Opportunity(Opportunity.Type.FREELANCE_PROJECT, Opportunity.Origin.OWNER_DECLARED, null);
+            offer = offer.withSourceMetadata(new SourceMetadata("Poland", null, "REMOTE", List.of("FREELANCE"),
+                    null, null, null, null, null, freelance));
+        }
+        var profiles = List.of(profile(key, true, Priority.MAIN, List.of(), null, null));
+        var project = new Project("Example", null, List.of(task), List.of(technologies.split(",")), null);
+        var context = context(profiles, version(List.of(accepted(project, false))));
+        var batch = engine.evaluate(offer, context);
+        assertThat(batch).isEqualTo(engine.evaluate(offer, context));
+        assertThat(batch.primaryProfile()).isEqualTo(key);
+        var match = batch.primary();
+        assertThat(match.qualification().findings()).anySatisfy(finding -> {
+            assertThat(finding.reason()).isEqualTo("ROLE_PROJECT");
+            assertThat(finding.candidateEntries()).containsExactly(1);
+        });
+        assertThat(match.qualification().experience().applicable()).isFalse();
+        assertThat(match.qualification().mandatoryUncertainty()).isFalse();
+        assertThat(match.qualification().skills().score()).isEqualTo(90);
+        var unrelated = version(List.of(accepted(new Employment("Other", "Data Analyst", Collaboration.CONTRACT,
+                null, null, null, null, List.of("SQL")), true)));
+        var control = engine.evaluate(offer, context(profiles, unrelated)).primary();
+        assertThat(control.qualification().role().unknown()).isOne();
+        assertThat(control.qualification().mandatoryUncertainty()).isTrue();
+        assertThat(match.matchingScore()).isGreaterThan(control.matchingScore());
+    }
+
+    @Test
+    void distinguishesSupportFromTransferableTestingAndDoesNotTransferTenure() {
+        var employment = new Employment("Example", "Technical Support Engineer", Collaboration.EMPLOYMENT,
+                date("2022-01-01"), date("2024-12-31"), false, List.of("API testing", "Diagnosed errors"), List.of("SQL"));
+        var context = context(List.of(profile(SearchProfile.Key.TECHNICAL_SUPPORT, true, Priority.HIGH, List.of(), null, null),
+                profile(SearchProfile.Key.QA_TESTING, true, Priority.HIGH, List.of(), null, null)),
+                version(List.of(accepted(employment, true))));
+        var support = engine.evaluate(job("Technical Support Engineer", "Requirements:\nSQL\n3 years of professional experience."), context).primary();
+        assertThat(support.qualification().role().score()).isEqualTo(100);
+        assertThat(support.qualification().experience().score()).isEqualTo(100);
+        var offer = job("Manual QA Tester", "Requirements:\nSQL\nAPI testing");
+        var qa = engine.evaluate(offer, context).primary();
+        assertThat(qa.qualification().findings()).extracting(Qualification.Finding::reason).contains("ROLE_TRANSFERABLE");
+        assertThat(qa.qualification().mandatoryUncertainty()).isFalse();
+        assertThat(qa.matchingScore()).isBetween(60.0, support.matchingScore() - 1);
+        var seniorQa = engine.evaluate(offer.withRawDescription(offer.rawDescription() + "\n3 years of professional experience."), context).primary();
+        assertThat(seniorQa.qualification().experience().unknown()).isOne();
+        assertThat(seniorQa.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+    }
+
+    @Test
+    void seniorCommercialRequirementNeedsSpecificMonthsEvenWhenTheShortfallIsTolerated() {
+        var offer = job("Senior Java Backend Developer", "Requirements:\n7 years of commercial experience with Java.");
+        var profiles = List.of(backend(true, List.of()));
+        var project = new Project("Example", "Implemented REST API", null, List.of("Java"), null);
+        var personal = engine.evaluate(offer, context(profiles, version(List.of(accepted(project, false))))).primary();
+        assertThat(personal.qualification().experience().unknown()).isOne();
+        assertThat(personal.qualification().mandatoryUncertainty()).isTrue();
+        var job = accepted(new Employment("Example", "Java Backend Developer", Collaboration.EMPLOYMENT,
+                null, null, null, null, List.of("Java")), true);
+        var shortfall = version(List.of(job, accepted(new Skill("Java", null, SkillCategory.LANGUAGE, Context.COMMERCIAL, 72, null), true)));
+        var tolerated = engine.evaluate(offer, context(profiles, shortfall)).primary();
+        assertThat(tolerated.qualification().findings()).extracting(Qualification.Finding::reason).contains("EXPERIENCE_SHORTFALL_TOLERATED");
+        assertThat(tolerated.qualification().mandatoryUncertainty()).isTrue();
+        assertThat(tolerated.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(tolerated.restrictions().instant()).isFalse();
+        var sufficient = version(List.of(job, accepted(new Skill("Java", null, SkillCategory.LANGUAGE, Context.COMMERCIAL, 84, null), true)));
+        var eligible = engine.evaluate(offer, context(profiles, sufficient)).primary();
+        assertThat(eligible.eligibility()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
+        assertThat(eligible.matchingScore()).isGreaterThan(tolerated.matchingScore());
+        assertThat(tolerated.matchingScore()).isGreaterThan(personal.matchingScore());
+    }
+
+    @Test
+    void preservesIndependentReviewAndSkipsScoringWhenGeographyExcludesAnOtherwiseStrongMatch() {
+        var context = context(List.of(backend(true, List.of())), withJavaDuration());
+        var body = "Requirements:\nJava and Spring Boot\n3 years of commercial experience with Java.";
+        var offer = job("Senior Java Backend Developer", body);
+        var eligible = engine.evaluate(offer, context).primary();
+        var review = engine.evaluate(offer.withSourceMetadata(null).withRawDescription("Fully remote.\n" + body), context).primary();
+        assertThat(review.matchingScore()).isEqualTo(eligible.matchingScore()).isEqualTo(95);
+        assertThat(review.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(review.qualification().mandatoryUncertainty()).isFalse();
+        var excluded = engine.evaluate(offer.withSourceMetadata(null).withRawDescription("Candidates must be based in Ireland.\n" + body), context).primary();
+        assertThat(excluded.eligibility()).isEqualTo(Eligibility.Outcome.EXCLUDED);
+        assertThat(excluded.matchingScore()).isNull();
+        assertThat(excluded.restrictions().any()).isFalse();
+    }
+
     static JobOfferRecord job(String title, String body) {
         return JobOfferRecord.builder().title(title).sourceUrl("https://jobs.test/synthetic-role").sourcePlatform("SYNTHETIC")
                 .publishedAt(NOW).rawDescription(body).provenance(JobOfferRecord.Provenance.PROVIDER)
@@ -482,6 +580,11 @@ class AssessmentEngineTest {
         return version(List.of(accepted(new Employment("Synthetic org", "Java Backend Developer",
                 Collaboration.EMPLOYMENT, date("2019-01-01"), date("2024-12-31"), false, List.of("API testing"),
                 List.of("Java", "Spring Boot")), true)));
+    }
+
+    private static CandidateStore.Version withJavaDuration() {
+        return version(List.of(candidate().entries().getFirst(),
+                accepted(new Skill("Java", null, SkillCategory.LANGUAGE, Context.COMMERCIAL, 48, null), true)));
     }
 
     static CandidateStore.Version version(List<CandidateReview.Entry> entries) {

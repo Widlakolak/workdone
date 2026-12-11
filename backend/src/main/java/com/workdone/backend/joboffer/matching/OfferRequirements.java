@@ -1,17 +1,23 @@
 package com.workdone.backend.joboffer.matching;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.configuration.Preferences.Seniority;
 import com.workdone.backend.joboffer.eligibility.OfferText;
 import com.workdone.backend.joboffer.eligibility.RequirementEvidence;
+import com.workdone.backend.joboffer.eligibility.RequirementEvidence.ExperienceKind;
 import com.workdone.backend.joboffer.eligibility.RequirementSections.Section;
 import com.workdone.backend.profile.domain.CandidateFact.Proficiency;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 import java.util.regex.Pattern;
 import java.util.function.Consumer;
 
@@ -22,7 +28,10 @@ import static com.workdone.backend.joboffer.matching.MatchingVocabulary.*;
 public record OfferRequirements(List<Role> roles, Seniority seniority, boolean seniorityConflict,
                                 List<Skill> skills, List<Experience> experience, List<Degree> degrees,
                                 List<Language> languages, List<String> responsibilities, List<String> transfers,
-                                List<String> ambiguous) {
+                                List<String> ambiguous, @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, ExperienceKind> requiredTransfers) {
+    public OfferRequirements {
+        requiredTransfers = requiredTransfers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(requiredTransfers));
+    }
     private static final int MAX_ITEMS = 24;
     private static final Pattern DEGREE = pattern("degree|bachelor|master|dyplom|wyksztalcenie wyzsze|licencjat|magister|phd|doctorate|doktor");
     private static final String OR = "and\\s*/\\s*or|i\\s*/\\s*lub|or|lub|albo|badz";
@@ -37,18 +46,54 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final Pattern LIST_SEPARATOR = Pattern.compile("[,|]\\s*$");
     private static final Pattern ROW_PUNCTUATION = Pattern.compile("^[\\s:.(\\[]+|[\\s.!?…\\])]+$");
     private static final Pattern COMMERCIAL = pattern("commercial|komercyjn\\p{L}*");
+    private static final Pattern PERSONAL_PROJECT = pattern("(?:in|on) (?:a )?(?:personal|own) projects?|w projektach wlasnych|w projekcie wlasnym");
+    private static final Pattern DEVELOPMENT = pattern("software (?:development|engineering)|tworzeni\\p{L}* oprogramowania");
+    private static final Pattern SUPPORT = pattern("it support|wsparci\\p{L}* it");
+    private static final Pattern DURATION_WITH_EXPERIENCE = pattern("\\d+\\+? (?:years?|yrs?|months?|lat|lata|rok|miesiecy|miesiace)"
+            + " .{0,80}(?:experience|doswiadczeni\\p{L}*)");
     private static final Pattern YEAR_RANGE = Pattern.compile("(?<=\\d)[\\h]*[-–—−][\\h]*(?=\\d)");
     private static final Map<String, Pattern> TRANSFER = Map.of(
-            "API_TESTING", pattern("api testing|testy api|testowani[eu] api|integration testing|testy integracyjne"),
+            "API_TESTING", pattern("api test(?:s|ing)|test(?:ed|ing)? (?:rest )?apis?|testy (?:rest )?api|testowa\\p{L}* (?:rest )?api|integration testing|testy integracyjne"),
             "DATA_TRANSFORMATION", pattern("(?:xml|json|data|danych) (?:transformation|transformacja)|transformacj\\p{L}* (?:xml|json|danych)"),
             "SQL_REPORTING", pattern("sql reporting|raportowani\\p{L}* sql|raport\\p{L}* w sql"),
             "REGRESSION_TESTING", pattern("regression testing|testy regresji|testy regresyjne"),
-            "APPLICATION_SUPPORT", pattern("application support|wsparcie aplikacji|deployment|wdrazanie"),
-            "CONFIGURATION", pattern("configuration|konfiguracja|configuration management|wdrozenia"));
+            "APPLICATION_SUPPORT", pattern("application support|wsparcie aplikacji"),
+            "CONFIGURATION", pattern("configuration|konfiguracja|configuration management"));
 
-    public record Skill(String id, List<String> alternatives, RequirementEvidence.Strength strength, boolean commercial) {}
-    public record Experience(String id, List<String> skills, RequirementEvidence.ExperienceRequirement requirement) {}
-    public record Degree(String id, RequirementEvidence.DegreeRequirement requirement, Integer minimumLevel) {}
+    public enum Demand {
+        PROFESSIONAL("professional|zawodow\\p{L}*"),
+        PRACTICAL("practical|hands on|praktyczn\\p{L}*"),
+        PRODUCTION("production|produkcyjn\\p{L}*|na produkcji"),
+        ADVANCED("advanced|expert|zaawansowan\\p{L}*|eksperck\\p{L}*");
+
+        private final Pattern marker;
+        Demand(String words) { marker = pattern(words); }
+        boolean matches(String text) { return marker.matcher(text).find(); }
+    }
+
+    public record Skill(String id, List<String> alternatives, RequirementEvidence.Strength strength, boolean commercial,
+                        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Demand> demands) {
+        public Skill {
+            demands = demands == null ? List.of() : List.copyOf(demands);
+        }
+
+        boolean implies(Skill other) {
+            return strength == REQUIRED && alternatives.size() == 1
+                    && other.alternatives().stream().anyMatch(arm -> exactSkill(arm, alternatives.getFirst()))
+                    && (!other.commercial() || commercial) && demands.containsAll(other.demands());
+        }
+    }
+
+    public record Experience(String id, List<String> skills, RequirementEvidence.ExperienceRequirement requirement,
+                             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Role> roles,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean alternative) {
+        public Experience {
+            roles = roles == null ? List.of() : List.copyOf(roles);
+        }
+    }
+
+    public record Degree(String id, RequirementEvidence.DegreeRequirement requirement, Integer minimumLevel,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) Experience substitute) {}
     public record Language(String id, String language, Proficiency minimum, RequirementEvidence.Strength strength) {}
     record Analysis(OfferRequirements requirements, RoleRecognition.Result recognition) {}
     private record SkillMention(Skill skill, String listingLabel) {}
@@ -76,6 +121,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         var languages = new ArrayList<Language>();
         var duties = new ArrayList<String>();
         var transfers = new ArrayList<String>();
+        var requiredTransfers = new LinkedHashMap<String, ExperienceKind>();
         var ambiguous = new ArrayList<String>();
         var excludedSkills = new HashSet<String>();
         var recognition = new RoleRecognition();
@@ -127,7 +173,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 if (semanticPhrase != null) semanticPhrase.accept(phrase);
                 addBounded(duties, List.of(ref));
                 addBounded(duties, MatchingVocabulary.skills(part));
-                addBounded(transfers, transferTags(part));
+                if (!negated(part)) addBounded(transfers, transferTags(part));
                 if (!negated(part) && strength != PREFERRED) recognition.duty(part);
                 continue;
             }
@@ -157,8 +203,8 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             var clauses = requirementClauses(part);
             var next = clauses.size() == 1 && index + 1 < lines.size() ? lines.get(index + 1) : null;
             for (String clause : clauses) {
-                var extracted = RequirementEvidence.statement(clause, strength, next);
                 var hits = skillHits(clause);
+                var extracted = RequirementEvidence.statement(durationText(clause, hits), strength, next);
                 boolean alternative = ALTERNATIVE.matcher(clause).find();
                 boolean slash = !hits.isEmpty() && hasSlashOutsideAlias(clause, hits) && !alternative;
                 if (strength == REQUIRED && (alternative || slash)) {
@@ -175,6 +221,13 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 }
                 if (section == Section.LANGUAGES) continue;
 
+                var substitute = degreeSubstitute(clause, extracted, ref);
+                if (substitute != null) {
+                    var degree = new RequirementEvidence.DegreeRequirement(strength, true);
+                    if (degrees.size() < 4) degrees.add(new Degree(ref + "-degree-" + degrees.size(),
+                            degree, degreeLevel(clause), substitute));
+                    continue;
+                }
                 var groups = groups(clause, hits, extracted, slash);
                 if (groups == null) {
                     if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
@@ -184,33 +237,59 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 if (strength == REQUIRED && !alternative && !flatListing) recognition.requirement(clause, freelance);
                 if (strength != UNSPECIFIED) {
                     boolean commercial = COMMERCIAL.matcher(clause).find();
-                    for (var group : groups) {
-                        String label = flatListing ? hits.stream().filter(hit -> hit.value().equals(group.getFirst()))
-                                .findFirst().map(hit -> clause.substring(hit.start(), hit.end())).orElseThrow() : null;
-                        mentions.add(new SkillMention(skill(group, strength, commercial, ref), label));
-                    }
-                    addBounded(transfers, transferTags(clause));
-                }
-                if (strength == REQUIRED && unresolved(clause, groups, extracted, !language.values().isEmpty())) {
-                    addBounded(ambiguous, List.of(ref));
-                }
-                if (extracted.usedContinuation() && groups.size() <= 1) index++;
-                for (var req : extracted.experience()) {
-                    if (groups.size() > 1 || extracted.experience().size() > 1) {
+                    var demands = Arrays.stream(Demand.values()).filter(d -> d.matches(clause)).toList();
+                    // Mixed local modifiers cannot safely apply to the entire list.
+                    if (hits.size() > 1 && (!demands.isEmpty() || commercial)
+                            && hasLocalModifier(clause.substring(hits.getFirst().end()))) {
                         if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
                         continue;
                     }
-                    var linked = groups.isEmpty() ? List.<String>of() : groups.getFirst();
-                    if (experience.size() < 8 && experience.stream().noneMatch(previous ->
-                            previous.skills().equals(linked) && previous.requirement().equals(req))) {
-                        experience.add(new Experience(ref + "-experience-" + experience.size(), linked, req));
+                    for (var group : groups) {
+                        String label = flatListing ? hits.stream().filter(hit -> hit.value().equals(group.getFirst()))
+                                .findFirst().map(hit -> clause.substring(hit.start(), hit.end())).orElseThrow() : null;
+                        mentions.add(new SkillMention(skill(group, strength, commercial, demands, ref), label));
+                    }
+                    if (!alternative) {
+                        var tags = transferTags(clause);
+                        addBounded(transfers, tags);
+                        if (strength == REQUIRED && !tags.isEmpty()) {
+                            var kind = commercial ? ExperienceKind.COMMERCIAL
+                                    : demands.contains(Demand.PROFESSIONAL) ? ExperienceKind.PROFESSIONAL : ExperienceKind.UNSPECIFIED;
+                            for (String tag : tags) requiredTransfers.merge(tag, kind, OfferRequirements::stricter);
+                            // The flat task tag does not carry an advanced level or proof of production use.
+                            if (demands.contains(Demand.ADVANCED) || demands.contains(Demand.PRODUCTION))
+                                addBounded(ambiguous, List.of(ref));
+                        }
+                    }
+                }
+                if (strength == REQUIRED && (unresolved(clause, groups, extracted, !language.values().isEmpty())
+                        || extracted.experience().isEmpty() && DURATION_WITH_EXPERIENCE.matcher(clause).find())) {
+                    addBounded(ambiguous, List.of(ref));
+                }
+                if (extracted.usedContinuation()) index++;
+                for (var duration : extracted.experience()) {
+                    var req = scopeDuration(duration, clause);
+                    if (extracted.experience().size() > 1 || groups.size() > 1 && !sharedDuration(clause, hits)
+                            || groups.isEmpty() && !transferTags(clause).isEmpty()) {
+                        if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
+                        continue;
+                    }
+                    var linked = groups.stream().flatMap(List::stream).distinct().toList();
+                    var scope = experienceRoles(clause);
+                    Boolean any = alternative && linked.size() > 1 ? Boolean.TRUE : null;
+                    if (experience.size() >= 8) {
+                        if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
+                    } else if (experience.stream().noneMatch(previous -> previous.skills().equals(linked)
+                            && previous.roles().equals(scope) && Objects.equals(previous.alternative(), any)
+                            && previous.requirement().equals(req))) {
+                        experience.add(new Experience(ref + "-experience-" + experience.size(), linked, req, scope, any));
                     }
                 }
                 for (var req : extracted.degrees()) {
                     Integer level = degreeLevel(clause);
                     if (degrees.size() < 4 && degrees.stream().noneMatch(previous ->
-                            java.util.Objects.equals(previous.minimumLevel(), level) && previous.requirement().equals(req))) {
-                        degrees.add(new Degree(ref + "-degree-" + degrees.size(), req, level));
+                            previous.substitute() == null && Objects.equals(previous.minimumLevel(), level) && previous.requirement().equals(req))) {
+                        degrees.add(new Degree(ref + "-degree-" + degrees.size(), req, level, null));
                     }
                 }
             }
@@ -241,16 +320,13 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                     .forEach(degree -> addBounded(ambiguous, List.of(degree.id())));
             degrees.clear();
         }
-        var requiredSingles = skills.values().stream().filter(skill -> skill.strength() == REQUIRED && skill.alternatives().size() == 1)
-                .map(skill -> skill.alternatives().getFirst()).collect(java.util.stream.Collectors.toSet());
-        var distinctSkills = skills.values().stream().filter(skill -> skill.alternatives().size() != 1
-                || !skill.alternatives().getFirst().equals("JAVA")
-                || !requiredSingles.stream().anyMatch(value -> value.startsWith("JAVA_"))).toList();
+        var distinctSkills = skills.values().stream().filter(skill -> !skill.alternatives().equals(List.of("JAVA"))
+                || skills.values().stream().noneMatch(other -> other != skill && other.implies(skill))).toList();
         recognition.projectScope(offer);
         var recognized = recognition.recognize(offer, allowBodyRole ? statedRoles : List.of());
         var requirements = new OfferRequirements(recognized.roles(), seniority.seniority(), seniority.seniorityConflict(),
                 distinctSkills, List.copyOf(experience), List.copyOf(degrees), List.copyOf(languages),
-                List.copyOf(duties), List.copyOf(transfers), List.copyOf(ambiguous));
+                List.copyOf(duties), List.copyOf(transfers), List.copyOf(ambiguous), requiredTransfers);
         return new Analysis(requirements, recognized);
     }
 
@@ -268,21 +344,78 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 String name = fold(entry.name());
                 var hits = skillHits(name);
                 if (hits.size() == 1 && hits.getFirst().start() == 0 && hits.getFirst().end() == name.length()) {
-                    addSkill(skills, skill(List.of(hits.getFirst().value()), PREFERRED, false, ref));
+                    addSkill(skills, skill(List.of(hits.getFirst().value()), PREFERRED, false, List.of(), ref));
                 }
             }
         }
     }
 
-    private static Skill skill(List<String> group, RequirementEvidence.Strength strength, boolean commercial, String ref) {
-        return new Skill(ref + "-skill-" + group.getFirst(), group, strength, commercial);
+    private static Skill skill(List<String> group, RequirementEvidence.Strength strength, boolean commercial, List<Demand> demands, String ref) {
+        return new Skill(ref + "-skill-" + group.getFirst(), group, strength, commercial, demands);
     }
 
     private static void addSkill(Map<List<String>, Skill> skills, Skill item) {
         var group = item.alternatives();
         if (skills.size() >= MAX_ITEMS && !skills.containsKey(group)) return;
-        skills.merge(group, item, (before, next) -> before.strength().compareTo(next.strength()) < 0
-                || before.strength() == next.strength() && !next.commercial() ? before : next);
+        skills.merge(group, item, (before, next) -> {
+            if (before.strength() != next.strength()) return before.strength() == REQUIRED ? before : next;
+            var demands = Stream.concat(before.demands().stream(), next.demands().stream()).distinct().sorted().toList();
+            return new Skill(before.id(), group, before.strength(), before.commercial() || next.commercial(), demands);
+        });
+    }
+
+    // "2 years of commercial Java experience" has the same duration as "2 years of commercial experience with Java".
+    private static String durationText(String clause, List<Hit<String>> hits) {
+        if (hits.size() != 1) return clause;
+        var hit = hits.getFirst();
+        if (!clause.startsWith(" experience", hit.end())) return clause;
+        return clause.substring(0, hit.start()) + clause.substring(hit.end() + 1);
+    }
+
+    private static ExperienceKind stricter(ExperienceKind first, ExperienceKind second) {
+        if (first == ExperienceKind.COMMERCIAL || second == ExperienceKind.COMMERCIAL) return ExperienceKind.COMMERCIAL;
+        return first == ExperienceKind.PROFESSIONAL ? first : second;
+    }
+
+    private static boolean hasLocalModifier(String text) {
+        return COMMERCIAL.matcher(text).find() || Arrays.stream(Demand.values()).anyMatch(d -> d.matches(text));
+    }
+
+    private static RequirementEvidence.ExperienceRequirement scopeDuration(RequirementEvidence.ExperienceRequirement duration,
+                                                                            String clause) {
+        if (duration.kind() != ExperienceKind.UNSPECIFIED || !PERSONAL_PROJECT.matcher(clause).find()) return duration;
+        return new RequirementEvidence.ExperienceRequirement(duration.minimumMonths(), duration.maximumMonths(),
+                duration.strength(), ExperienceKind.PROJECT, duration.equivalentExperienceAccepted());
+    }
+
+    private static List<Role> experienceRoles(String clause) {
+        if (DEVELOPMENT.matcher(clause).find())
+            return List.of(Role.SOFTWARE_DEVELOPER, Role.BACKEND_DEVELOPER, Role.FRONTEND_DEVELOPER, Role.FULL_STACK_DEVELOPER);
+        if (SUPPORT.matcher(clause).find()) return List.of(Role.TECHNICAL_SUPPORT);
+        return MatchingVocabulary.roles(clause);
+    }
+
+    private static boolean sharedDuration(String clause, List<Hit<String>> hits) {
+        // Accept a single leading duration followed by a plain list of technologies.
+        int end = hits.getFirst().end();
+        for (var hit : hits.subList(1, hits.size())) {
+            var gap = clause.substring(end, hit.start());
+            if (!CONJUNCTION.matcher(gap).replaceAll("").matches("[\\s,]*")) return false;
+            end = hit.end();
+        }
+        return clause.substring(end).matches("[\\s.]*");
+    }
+
+    private static Experience degreeSubstitute(String clause, RequirementEvidence.Statement statement, String ref) {
+        if (statement.degrees().isEmpty() || statement.experience().size() != 1) return null;
+        var branches = ALTERNATIVE.split(clause, -1);
+        if (branches.length != 2 || !DEGREE.matcher(branches[0]).find() || !branches[1].strip().matches("\\d.*")
+                || CONJUNCTION.matcher(clause).find() || !MatchingVocabulary.skills(branches[0]).isEmpty()) return null;
+        var skills = MatchingVocabulary.skills(branches[1]);
+        if (skills.size() > 1 || SLASH.matcher(branches[1]).find() || !transferTags(branches[1]).isEmpty()
+                || Demand.PRODUCTION.matches(branches[1]) || Demand.ADVANCED.matches(branches[1])) return null;
+        return new Experience(ref + "-substitute", skills, scopeDuration(statement.experience().getFirst(), branches[1]),
+                experienceRoles(branches[1]), null);
     }
 
     private static String normalizedPart(String text) {
@@ -336,13 +469,24 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         if (alternatives.find()) {
             boolean equivalence = evidence.degrees().stream().anyMatch(value -> Boolean.TRUE.equals(value.equivalentExperienceAccepted()))
                     || evidence.experience().stream().anyMatch(value -> Boolean.TRUE.equals(value.equivalentExperienceAccepted()));
-            if (equivalence && hits.isEmpty() && !alternatives.find()) return List.of();
-            if (!evidence.degrees().isEmpty() || !evidence.experience().isEmpty()) return null;
+            if (equivalence && !alternatives.find()) {
+                if (hits.isEmpty()) return List.of();
+                // An unspecified substitute must not turn a technology on the primary path into a hard gate.
+                return null;
+            }
+            if (!evidence.degrees().isEmpty()) return null;
+            if (!evidence.experience().isEmpty() && (evidence.experience().size() != 1 || hits.isEmpty()
+                    || !clauseStartsWithDuration(part, hits.getFirst().start()))) return null;
             var group = flatAlternative(part, hits);
             return group == null ? null : List.of(group);
         }
         if (slash) return null;
         return hits.stream().map(Hit::value).distinct().limit(MAX_ITEMS).map(List::of).toList();
+    }
+
+    private static boolean clauseStartsWithDuration(String part, int end) {
+        var prefix = part.substring(0, end);
+        return !ALTERNATIVE.matcher(prefix).find() && prefix.matches(".*\\d.*(?:experience|doswiadczeni\\p{L}*) .*");
     }
 
     private static List<String> flatAlternative(String part, List<Hit<String>> hits) {

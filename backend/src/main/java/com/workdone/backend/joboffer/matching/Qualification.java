@@ -2,7 +2,6 @@ package com.workdone.backend.joboffer.matching;
 
 import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
-import com.workdone.backend.joboffer.eligibility.RequirementEvidence;
 import com.workdone.backend.profile.domain.CandidateFact;
 
 import java.time.LocalDate;
@@ -29,8 +28,14 @@ public final class Qualification {
         }
     }
 
-    private record Rated(Finding finding, int weight, boolean mandatory, boolean material, boolean exclusion) {
-        Rated(Finding finding, int weight) { this(finding, weight, false, false, false); }
+    private record Rated(Finding finding, int weight, boolean mandatory, boolean exclusion) {
+        Rated(Finding finding, int weight) { this(finding, weight, false, false); }
+
+        static Rated requirement(Finding finding, boolean required, boolean hard) {
+            return new Rated(finding, required ? 2 : 1, required, required && hard && finding.state() == State.CONTRADICTED);
+        }
+
+        boolean unresolved() { return mandatory && finding.state() != State.SUPPORTED; }
     }
 
     private Qualification() {}
@@ -39,30 +44,22 @@ public final class Qualification {
                            Preferences.Experience policy, List<Role> relevantRoles, LocalDate asOf) {
         var skills = new ArrayList<Rated>();
         for (var item : requirements.skills()) {
-            Finding result = matchSkill(item, approved);
-            boolean required = item.strength() == REQUIRED;
-            skills.add(new Rated(result, required ? 2 : 1, required, required && result.state() != State.SUPPORTED,
-                    required && result.state() == State.CONTRADICTED));
+            var result = matchSkill(item, approved);
+            var rated = Rated.requirement(result, item.strength() == REQUIRED, true);
+            // Keep the finding for auditing even if a stricter, mandatory single arm already implies the group.
+            boolean redundant = item.alternatives().size() > 1 && requirements.skills().stream().anyMatch(single -> single.implies(item));
+            skills.add(redundant ? new Rated(result, 0, rated.mandatory(), rated.exclusion()) : rated);
         }
         var experience = new ArrayList<Rated>();
         for (var item : requirements.experience()) {
-            var req = item.requirement();
-            var referenced = approved.duration(item.skills(), relevantRoles, req.kind(), asOf);
-            var outcome = experience(item, referenced, policy);
-            boolean required = req.strength() == REQUIRED;
-            experience.add(new Rated(outcome, required ? 2 : 1, required,
-                    required && outcome.state() != State.SUPPORTED && !outcome.reason().equals("EXPERIENCE_SHORTFALL_TOLERATED"), false));
+            var outcome = experience(item, approved, relevantRoles, asOf, policy);
+            experience.add(Rated.requirement(outcome, item.requirement().strength() == REQUIRED, false));
         }
-        for (var item : requirements.languages()) {
-            var result = language(item, approved);
-            boolean required = item.strength() == REQUIRED;
-            skills.add(new Rated(result, required ? 2 : 1, required, required && result.state() != State.SUPPORTED,
-                    required && result.state() == State.CONTRADICTED));
-        }
+        for (var item : requirements.languages())
+            skills.add(Rated.requirement(language(item, approved), item.strength() == REQUIRED, true));
         for (var item : requirements.degrees()) {
-            var result = degree(item, approved, requirements, policy, asOf);
-            boolean required = item.requirement().strength() == REQUIRED;
-            skills.add(new Rated(result, required ? 2 : 1, required, required && result.state() != State.SUPPORTED, false));
+            var result = degree(item, approved, relevantRoles, policy, asOf);
+            skills.add(Rated.requirement(result, item.requirement().strength() == REQUIRED, false));
         }
 
         var role = role(relevantRoles, approved);
@@ -71,7 +68,7 @@ public final class Qualification {
         for (var item : skills) consumed.addAll(item.finding().candidateEntries());
         for (var item : experience) consumed.addAll(item.finding().candidateEntries());
         role.forEach(item -> consumed.addAll(item.finding().candidateEntries()));
-        var transfers = transferable(requirements.transfers(), approved, consumed);
+        var transfers = transferable(requirements, approved, consumed);
 
         var all = new ArrayList<Rated>();
         all.addAll(skills);
@@ -79,7 +76,7 @@ public final class Qualification {
         all.addAll(role);
         all.addAll(seniority);
         all.addAll(transfers);
-        boolean uncertain = all.stream().anyMatch(a -> a.mandatory() && a.material()) || !requirements.ambiguous().isEmpty();
+        boolean uncertain = all.stream().anyMatch(Rated::unresolved) || !requirements.ambiguous().isEmpty();
         boolean incompatible = all.stream().anyMatch(Rated::exclusion);
 
         var s = component(skills);
@@ -96,13 +93,13 @@ public final class Qualification {
     private static double applicable(Component value, double weight) { return value.applicable() ? weight : 0; }
 
     private static Component component(List<Rated> items) {
-        if (items.isEmpty()) return new Component(50, 0, 0, 0, false, false, 0);
         int supported = 0;
         int contradicted = 0;
         int unknown = 0;
         int weight = 0;
         double score = 0;
         for (var value : items) {
+            if (value.weight() == 0) continue;
             switch (value.finding().state()) {
                 case SUPPORTED -> supported++;
                 case CONTRADICTED -> contradicted++;
@@ -111,46 +108,65 @@ public final class Qualification {
             weight += value.weight();
             score += value.finding().score() * value.weight();
         }
+        if (weight == 0) return new Component(50, 0, 0, 0, false, false, 0);
         int known = supported + contradicted;
-        return new Component(score / weight, supported, contradicted, unknown, true, known > 0, 100.0 * known / items.size());
+        return new Component(score / weight, supported, contradicted, unknown, true, known > 0, 100.0 * known / (known + unknown));
     }
 
     private static Finding matchSkill(OfferRequirements.Skill item, ApprovedEvidence approved) {
         var alternatives = new ArrayList<Finding>();
         for (String needed : item.alternatives()) {
-            var exact = approved.skills().stream().filter(skill -> exactSkill(needed, skill.technology())).toList();
+            var exact = approved.evidenceFor(needed);
             var negatives = exact.stream().filter(skill -> skill.context() == ApprovedEvidence.SkillContext.NEGATIVE).toList();
             if (!negatives.isEmpty()) {
                 boolean contradictory = exact.size() != negatives.size();
                 alternatives.add(finding(item.id(), contradictory ? "SKILL_EVIDENCE_CONFLICT" : "SKILL_INCOMPATIBLE",
                         contradictory ? State.UNKNOWN : State.CONTRADICTED, contradictory ? 50 : 0,
-                        negatives.stream().map(ApprovedEvidence.Skill::entry).distinct().limit(8).toList()));
+                        exact.stream().map(ApprovedEvidence.Skill::entry).distinct().toList()));
                 continue;
             }
             var evidence = exact.stream().map(skill -> exact(item, skill)).max(order());
-            if (evidence.isPresent() && evidence.get().state() != State.UNKNOWN) {
+            if (evidence.isPresent()) {
                 alternatives.add(evidence.orElseThrow());
                 continue;
             }
             var related = approved.skills().stream().filter(skill -> skill.context() != ApprovedEvidence.SkillContext.NEGATIVE
                             && skill.context() != ApprovedEvidence.SkillContext.UNKNOWN && relatedSkill(needed, skill.technology()))
                     .findFirst();
-            alternatives.add(evidence.orElseGet(() -> related.map(skill -> finding(item.id(), "RELATED_SKILL",
-                            item.strength() == REQUIRED ? State.UNKNOWN : State.SUPPORTED, 50, List.of(skill.entry())))
-                    .orElseGet(() -> finding(item.id(), "SKILL_UNKNOWN", State.UNKNOWN, 50, List.of()))));
+            alternatives.add(related.map(skill -> finding(item.id(), "RELATED_SKILL", State.UNKNOWN, 50, List.of(skill.entry())))
+                    .orElseGet(() -> finding(item.id(), "SKILL_UNKNOWN", State.UNKNOWN, 50, List.of())));
         }
-        return alternatives.stream().max(order()).orElseThrow();
+        var best = alternatives.stream().max(order()).orElseThrow();
+        if (alternatives.size() == 1 || best.state() == State.SUPPORTED) return best;
+        var entries = alternatives.stream().flatMap(f -> f.candidateEntries().stream()).distinct().sorted().toList();
+        return finding(item.id(), best.reason(), best.state(), best.score(), entries);
     }
 
     private static Comparator<Finding> order() {
-        return Comparator.comparingDouble(Finding::score).thenComparingInt(finding -> finding.state() == State.SUPPORTED ? 1 : 0);
+        return Comparator.comparingInt((Finding finding) -> switch (finding.state()) {
+            case SUPPORTED -> 2;
+            case UNKNOWN -> 1;
+            case CONTRADICTED -> 0;
+        }).thenComparingDouble(Finding::score)
+                .thenComparing(finding -> finding.reason().equals("SKILL_EVIDENCE_CONFLICT"));
     }
 
     private static Finding exact(OfferRequirements.Skill item, ApprovedEvidence.Skill entry) {
         var context = entry.context();
         if (item.commercial() && context != ApprovedEvidence.SkillContext.COMMERCIAL)
             return finding(item.id(), "COMMERCIAL_CONTEXT_MISSING", State.UNKNOWN, 50, List.of(entry.entry()));
-        var state = context == ApprovedEvidence.SkillContext.UNKNOWN ? State.UNKNOWN : State.SUPPORTED;
+        for (var demand : item.demands()) {
+            boolean adequate = switch (demand) {
+                case PROFESSIONAL -> context == ApprovedEvidence.SkillContext.COMMERCIAL
+                        || context == ApprovedEvidence.SkillContext.PROFESSIONAL;
+                case PRACTICAL -> entry.practice();
+                case PRODUCTION, ADVANCED -> entry.practice() && demand.matches(entry.proficiency())
+                        && !entry.proficiency().matches(".*\\b(?:not|no|without|nie|bez|brak)\\b.*");
+            };
+            if (!adequate) return finding(item.id(), "SKILL_" + demand + "_UNVERIFIED", State.UNKNOWN, 50, List.of(entry.entry()));
+        }
+        var state = context == ApprovedEvidence.SkillContext.UNKNOWN || item.strength() == REQUIRED && !entry.practice()
+                ? State.UNKNOWN : State.SUPPORTED;
         return finding(item.id(), "SKILL_" + context.name(), state, switch (context) {
             case COMMERCIAL, PROFESSIONAL -> 100;
             case PRACTICAL -> 90;
@@ -161,13 +177,34 @@ public final class Qualification {
         }, List.of(entry.entry()));
     }
 
+    private static Finding experience(OfferRequirements.Experience item, ApprovedEvidence approved,
+                                      List<Role> relevantRoles, LocalDate asOf, Preferences.Experience policy) {
+        var scope = item.roles().isEmpty() ? relevantRoles : item.roles();
+        if (Boolean.TRUE.equals(item.alternative())) {
+            return item.skills().stream().map(skill -> experience(item,
+                    approved.duration(List.of(skill), scope, item.requirement().kind(), asOf), policy))
+                    .max(order()).orElseThrow();
+        }
+        var actual = approved.duration(item.skills(), scope, item.requirement().kind(), asOf);
+        if (Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted()) && actual.minimum() == null
+                && item.skills().isEmpty() && actual.entries().isEmpty()) {
+            var projects = approved.roles().stream().filter(entry -> entry.source() == ApprovedEvidence.RoleSource.PROJECT
+                    && scope.contains(entry.role())).map(ApprovedEvidence.RoleEvidence::entry).distinct().toList();
+            return finding(item.id(), "EXPERIENCE_EQUIVALENCE_UNVERIFIED", State.UNKNOWN, 50, projects);
+        }
+        return experience(item, actual, policy);
+    }
+
     private static Finding experience(OfferRequirements.Experience item, ApprovedEvidence.Duration actual,
                                       Preferences.Experience policy) {
         int wanted = item.requirement().minimumMonths();
         if (Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted())
                 && (actual.minimum() == null || actual.minimum() < wanted))
-            return finding(item.id(), "EXPERIENCE_EQUIVALENCE_UNVERIFIED", State.UNKNOWN, 50, actual.entries());
-        if (actual.minimum() == null) return finding(item.id(), "EXPERIENCE_UNKNOWN", State.UNKNOWN, 50, List.of());
+            return new Finding(item.id(), "EXPERIENCE_EQUIVALENCE_UNVERIFIED", State.UNKNOWN, 50, actual.entries(),
+                    actual.minimum(), actual.maximum());
+        if (actual.minimum() == null)
+            return new Finding(item.id(), actual.maximum() == null ? "EXPERIENCE_UNKNOWN" : "TECHNOLOGY_DURATION_UNVERIFIED",
+                    State.UNKNOWN, 50, actual.entries(), null, actual.maximum());
         int minimum = actual.minimum();
         int maximum = actual.maximum();
         boolean satisfied = minimum >= wanted;
@@ -195,22 +232,33 @@ public final class Qualification {
                 qualifies ? State.SUPPORTED : State.CONTRADICTED, qualifies ? 100 : 0, List.of(first.entry()));
     }
 
-    private static Finding degree(OfferRequirements.Degree item, ApprovedEvidence approved, OfferRequirements requirements,
+    private static Finding degree(OfferRequirements.Degree item, ApprovedEvidence approved, List<Role> roles,
                                   Preferences.Experience policy, LocalDate asOf) {
         var facts = approved.education().stream().filter(fact -> fact.value().degree() != null
                 && fact.value().completion() == CandidateFact.Completion.COMPLETED
-                && (item.minimumLevel() == null || degreeRank(fact.value().degree()) >= item.minimumLevel())).toList();
+                && degreeRank(fact.value().degree()) >= (item.minimumLevel() == null ? 1 : item.minimumLevel())).toList();
         if (!facts.isEmpty()) return finding(item.id(), "DEGREE_MET", State.SUPPORTED, 100, List.of(facts.getFirst().entry()));
-        boolean equivalent = Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted())
-                && (policy == null || policy.degreeSubstitution() != Preferences.DegreeSubstitution.EXCLUDE);
-        if (equivalent) {
-            var duration = approved.duration(List.of(), requirements.roles(), RequirementEvidence.ExperienceKind.PROFESSIONAL, asOf);
-            int required = requirements.experience().stream().filter(value -> value.requirement().strength() == REQUIRED)
-                    .mapToInt(value -> value.requirement().minimumMonths()).max().orElse(0);
-            if (required > 0 && duration.minimum() != null && duration.minimum() >= required)
-                return finding(item.id(), "DEGREE_EQUIVALENT_EXPERIENCE_MET", State.SUPPORTED, 100, duration.entries());
+        var entries = approved.education().stream().map(ApprovedEvidence.Fact::entry).toList();
+        if (Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted())) {
+            if (policy != null && policy.degreeSubstitution() == Preferences.DegreeSubstitution.EXCLUDE)
+                return finding(item.id(), "DEGREE_SUBSTITUTION_DISABLED", State.UNKNOWN, 50, entries);
+            if (item.substitute() != null) {
+                var result = experience(item.substitute(), approved, roles, asOf, policy);
+                boolean met = result.state() == State.SUPPORTED;
+                return new Finding(item.id(), met ? "DEGREE_EQUIVALENT_EXPERIENCE_MET" : "DEGREE_EQUIVALENCE_UNVERIFIED",
+                        met ? State.SUPPORTED : State.UNKNOWN, met ? 100 : 50, result.candidateEntries(),
+                        result.minimumMonths(), result.maximumMonths());
+            }
+            return finding(item.id(), "DEGREE_EQUIVALENCE_UNVERIFIED", State.UNKNOWN, 50, entries);
         }
-        return finding(item.id(), equivalent ? "DEGREE_EQUIVALENCE_UNVERIFIED" : "DEGREE_UNKNOWN", State.UNKNOWN, 50, List.of());
+        // This describes only the documented degrees. It is not a hard exclusion of the person.
+        if (!entries.isEmpty() && approved.education().stream().allMatch(e ->
+                e.value().completion() == CandidateFact.Completion.COMPLETED
+                        && e.value().degree() != null && degreeRank(e.value().degree()) > 0))
+            return finding(item.id(), "DEGREE_LEVEL_INSUFFICIENT", State.CONTRADICTED, 0, entries);
+        boolean incomplete = approved.education().stream().anyMatch(e -> e.value().completion() == CandidateFact.Completion.INCOMPLETE
+                || e.value().completion() == CandidateFact.Completion.ONGOING);
+        return finding(item.id(), incomplete ? "DEGREE_INCOMPLETE" : "DEGREE_UNKNOWN", State.UNKNOWN, 50, entries);
     }
 
     private static int degreeRank(CandidateFact.Degree degree) {
@@ -224,26 +272,29 @@ public final class Qualification {
 
     private static List<Rated> role(List<Role> roles, ApprovedEvidence approved) {
         if (roles.isEmpty()) return List.of();
-        var exact = approved.roles().stream().filter(entry -> roles.contains(entry.role())).findFirst();
-        if (exact.isPresent()) return List.of(new Rated(finding("role", "ROLE_EXACT", State.SUPPORTED, 100, List.of(exact.get().entry())), 1));
-        var related = approved.roles().stream().filter(entry -> roles.stream().anyMatch(role -> relatedRole(role, entry.role()))).findFirst();
-        if (related.isPresent()) return List.of(new Rated(finding("role", "ROLE_RELATED", State.SUPPORTED, 75, List.of(related.get().entry())), 1));
-        var transferable = approved.transfers().stream().filter(entry -> roles.stream().anyMatch(role -> supportsRole(role, entry.tag()))).findFirst();
-        if (transferable.isPresent()) return List.of(new Rated(finding("role", "ROLE_TRANSFERABLE", State.SUPPORTED, 50,
-                List.of(transferable.get().entry())), 1));
-        return List.of(new Rated(finding("role", approved.roles().isEmpty() ? "ROLE_UNKNOWN" : "ROLE_UNRELATED",
-                approved.roles().isEmpty() ? State.UNKNOWN : State.CONTRADICTED, approved.roles().isEmpty() ? 50 : 0, List.of()), 1));
-    }
-
-    private static boolean supportsRole(Role role, String tag) {
-        return switch (role) {
-            case INTEGRATION_SPECIALIST -> tag.equals("API_TESTING") || tag.equals("DATA_TRANSFORMATION");
-            case DATA_ANALYST -> tag.equals("SQL_REPORTING");
-            case QA_TESTER, QA_AUTOMATION -> tag.equals("REGRESSION_TESTING");
-            case TECHNICAL_SUPPORT -> tag.equals("APPLICATION_SUPPORT");
-            case IMPLEMENTATION_SPECIALIST -> tag.equals("CONFIGURATION");
-            default -> false;
-        };
+        var best = approved.roles().stream().filter(entry -> roles.contains(entry.role()))
+                .min(Comparator.comparing(ApprovedEvidence.RoleEvidence::source));
+        if (best.isPresent() && best.orElseThrow().source() != ApprovedEvidence.RoleSource.TRANSFER) {
+            var entry = best.orElseThrow();
+            var reason = switch (entry.source()) {
+                case PROFESSIONAL -> "ROLE_EXACT";
+                case PROJECT -> "ROLE_PROJECT";
+                default -> "ROLE_PRACTICAL";
+            };
+            return List.of(new Rated(finding("role", reason, State.SUPPORTED,
+                    entry.source() == ApprovedEvidence.RoleSource.PROFESSIONAL ? 100 : 90, List.of(entry.entry())), 1));
+        }
+        var related = approved.roles().stream().filter(entry -> entry.source() != ApprovedEvidence.RoleSource.TRANSFER
+                && roles.stream().anyMatch(role -> relatedRole(role, entry.role())))
+                .min(Comparator.comparing(ApprovedEvidence.RoleEvidence::source));
+        if (related.isPresent()) {
+            var entry = related.orElseThrow();
+            return List.of(new Rated(finding("role", entry.source() == ApprovedEvidence.RoleSource.PROJECT
+                    ? "ROLE_PROJECT_RELATED" : "ROLE_RELATED", State.SUPPORTED, 75, List.of(entry.entry())), 1));
+        }
+        if (best.isPresent()) return List.of(new Rated(finding("role", "ROLE_TRANSFERABLE", State.SUPPORTED, 65,
+                List.of(best.orElseThrow().entry())), 1));
+        return List.of(new Rated(finding("role", "ROLE_UNKNOWN", State.UNKNOWN, 50, List.of()), 1));
     }
 
     private static List<Rated> seniority(Eligibility.Result eligibility, OfferRequirements requirements) {
@@ -263,14 +314,26 @@ public final class Qualification {
                         }, List.of()), 1))).orElseGet(List::of);
     }
 
-    private static List<Rated> transferable(List<String> required, ApprovedEvidence approved, Set<Integer> used) {
+    private static List<Rated> transferable(OfferRequirements requirements, ApprovedEvidence approved, Set<Integer> used) {
         var result = new ArrayList<Rated>();
-        for (String tag : required) {
-            var match = approved.transfers().stream().filter(value -> value.tag().equals(tag) && !used.contains(value.entry())).findFirst();
-            if (match.isPresent()) {
-                int entry = match.orElseThrow().entry();
-                used.add(entry);
-                result.add(new Rated(finding("transfer-" + tag, "TRANSFER_SUPPORTED", State.SUPPORTED, 100, List.of(entry)), 1));
+        for (String tag : requirements.transfers()) {
+            var kind = requirements.requiredTransfers().get(tag);
+            boolean required = kind != null;
+            var exact = approved.transfers().stream().filter(value -> value.tag().equals(tag))
+                    .min(Comparator.comparing((ApprovedEvidence.Transfer value) -> !value.supports(kind))
+                            .thenComparing(value -> used.contains(value.entry())));
+            if (exact.isPresent()) {
+                var task = exact.orElseThrow();
+                int entry = task.entry();
+                if (!task.supports(kind)) {
+                    result.add(Rated.requirement(finding("transfer-" + tag, kind + "_CONTEXT_MISSING",
+                            State.UNKNOWN, 50, List.of(entry)), true, false));
+                    continue;
+                }
+                // A consumed fact can verify a mandatory condition without another scoring bonus.
+                boolean fresh = used.add(entry);
+                result.add(new Rated(finding("transfer-" + tag, fresh ? "TRANSFER_SUPPORTED" : "TRANSFER_ALREADY_USED",
+                        State.SUPPORTED, 100, List.of(entry)), fresh ? (required ? 2 : 1) : 0, required, false));
                 continue;
             }
             var related = approved.transfers().stream().filter(value -> !used.contains(value.entry())
@@ -278,10 +341,10 @@ public final class Qualification {
             if (related.isPresent()) {
                 int entry = related.orElseThrow().entry();
                 used.add(entry);
-                result.add(new Rated(finding("transfer-" + tag, "TRANSFER_PARTIAL", State.SUPPORTED, 75, List.of(entry)), 1));
+                result.add(Rated.requirement(finding("transfer-" + tag, "TRANSFER_PARTIAL", State.UNKNOWN, 75, List.of(entry)), required, false));
                 continue;
             }
-            result.add(new Rated(finding("transfer-" + tag, "TRANSFER_UNKNOWN", State.UNKNOWN, 50, List.of()), 1));
+            result.add(Rated.requirement(finding("transfer-" + tag, "TRANSFER_UNKNOWN", State.UNKNOWN, 50, List.of()), required, false));
         }
         return result;
     }
