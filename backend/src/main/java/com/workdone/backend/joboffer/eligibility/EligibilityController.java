@@ -47,7 +47,8 @@ public class EligibilityController {
             var revision = configurationRevision == null ? configurations.active().revision()
                     : configurations.revision(configurationRevision);
             var results = new ArrayList<ProfileResult>();
-            var context = new EligibilityEvaluator.Context(LocalDate.now(clock), null, 7);
+            var now = clock.instant();
+            var context = new EligibilityEvaluator.Context(LocalDate.ofInstant(now, clock.getZone()), null, 7, now);
             var configuration = revision.configuration();
             for (var key : SearchProfile.Key.values()) {
                 var profile = configurations.profile(key, configuration.profiles().get(key));

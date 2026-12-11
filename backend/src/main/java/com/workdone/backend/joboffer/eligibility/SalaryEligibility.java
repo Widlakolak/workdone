@@ -17,7 +17,10 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import static com.workdone.backend.joboffer.eligibility.Eligibility.*;
@@ -55,13 +58,22 @@ public final class SalaryEligibility {
             return new Assessment(new Finding(SALARY, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, SALARY_INVALID, null), List.of());
         }
         if (rules.isEmpty()) return new Assessment(confirmed(SALARY, ELIGIBLE, SALARY_NO_APPLICABLE_RULE, null), List.of());
+        var knownContracts = new HashSet<>(reportedContracts);
+        parsed.alternatives().stream().map(Range::contract).filter(Objects::nonNull).forEach(knownContracts::add);
+        knownContracts.removeAll(excludedContracts);
+        boolean relevantRules = rules.stream().anyMatch(rule -> knownContracts.contains(rule.key().contract()));
         var comparisons = new ArrayList<Comparison>();
         for (int alternative = 0; alternative < parsed.alternatives().size(); alternative++) {
             var range = parsed.alternatives().get(alternative);
             if (range.contract() != null && excludedContracts.contains(range.contract())) continue;
-            var applicable = rules.stream().filter(r -> range.contract() == null || r.key().contract() == range.contract()).toList();
+            if (range.contract() == null || Boolean.TRUE.equals(range.estimated())) {
+                comparisons.add(comparison(alternative, incomparable(SALARY_INCOMPARABLE)));
+                continue;
+            }
+            var applicable = rules.stream().filter(r -> r.key().contract() == range.contract()).toList();
             if (applicable.isEmpty()) {
-                comparisons.add(comparison(alternative, confirmed(SALARY, ELIGIBLE, SALARY_NO_APPLICABLE_RULE, null)));
+                comparisons.add(comparison(alternative, relevantRules ? incomparable(SALARY_INCOMPARABLE)
+                        : confirmed(SALARY, ELIGIBLE, SALARY_NO_APPLICABLE_RULE, null)));
                 continue;
             }
 
@@ -72,12 +84,21 @@ public final class SalaryEligibility {
                         .filter(r -> r.key().period() == Period.MONTHLY).findFirst();
             }
             if (comparable.isEmpty()) {
-                comparisons.add(comparison(alternative, incomparable(SALARY_INCOMPARABLE)));
+                var policies = applicable.stream().map(rule -> rule.unknown() == null ? unknownPolicy : rule.unknown()).distinct().toList();
+                comparisons.add(comparison(alternative, incomparable(SALARY_INCOMPARABLE,
+                        policies.size() == 1 ? policies.getFirst() : unknownPolicy)));
             } else {
                 comparisons.add(compare(alternative, range, comparable.orElseThrow(), context, unknownPolicy));
             }
         }
-        var best = comparisons.stream().map(Comparison::finding).min(java.util.Comparator.comparing(Finding::outcome))
+        var best = comparisons.stream().map(Comparison::finding).min(Comparator.comparing(Finding::outcome)
+                        .thenComparing(finding -> finding.status() != EvidenceStatus.CONFIRMED)
+                        .thenComparingInt(finding -> switch (finding.reason()) {
+                            case SALARY_TARGET_MET -> 0;
+                            case SALARY_MINIMUM_MET, SALARY_UPPER_BOUND_MISSING -> 1;
+                            case SALARY_INCOMPARABLE, SALARY_NO_APPLICABLE_RULE -> 3;
+                            default -> 2;
+                        }))
                 .orElseGet(() -> confirmed(SALARY, ELIGIBLE, SALARY_NO_APPLICABLE_RULE, null));
         return new Assessment(best, List.copyOf(comparisons));
     }
@@ -86,7 +107,8 @@ public final class SalaryEligibility {
         Money reference = rule.minimum() == null ? rule.target() : rule.minimum();
         var values = normalize(range, rule, reference, context);
         if (values.error != null) {
-            return comparison(alternative, incomparable(values.error));
+            var policy = rule.unknown() == null ? defaultUnknown : rule.unknown();
+            return comparison(alternative, incomparable(values.error, policy));
         }
         Finding finding;
         boolean targetMet = values.target != null && values.minimum != null && values.minimum.compareTo(values.target) >= 0;
@@ -176,6 +198,12 @@ public final class SalaryEligibility {
 
     private static Finding incomparable(Reason reason) {
         return new Finding(SALARY, REVIEW_REQUIRED, EvidenceStatus.INCOMPARABLE, reason, null);
+    }
+
+    private static Finding incomparable(Reason reason, UnknownPolicy policy) {
+        var finding = unknown(SALARY, reason, null, policy, REVIEW_REQUIRED);
+        return finding.status() == EvidenceStatus.OWNER_EXCEPTION ? finding
+                : new Finding(SALARY, finding.outcome(), EvidenceStatus.INCOMPARABLE, reason, null);
     }
 
     private static Comparison comparison(int alternative, Finding finding) {

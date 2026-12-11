@@ -7,6 +7,8 @@ import com.workdone.backend.configuration.Preferences.Route;
 import com.workdone.backend.configuration.SearchProfile;
 
 import java.time.LocalDate;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -19,9 +21,14 @@ import static com.workdone.backend.joboffer.eligibility.Eligibility.Reason.*;
 public final class EligibilityEvaluator {
     private EligibilityEvaluator() {}
 
-    public record Context(LocalDate asOf, ExchangeRates rates, int maximumRateAgeDays) {
+    public record Context(LocalDate asOf, ExchangeRates rates, int maximumRateAgeDays, Instant evaluatedAt) {
+        public Context(LocalDate asOf, ExchangeRates rates, int maximumRateAgeDays) {
+            this(asOf, rates, maximumRateAgeDays, asOf.atStartOfDay().toInstant(ZoneOffset.UTC));
+        }
+
         public Context {
             Objects.requireNonNull(asOf);
+            Objects.requireNonNull(evaluatedAt);
             if (maximumRateAgeDays < 0 || maximumRateAgeDays > 30) throw new IllegalArgumentException("Invalid maximum rate age");
         }
     }
@@ -29,7 +36,7 @@ public final class EligibilityEvaluator {
     /** Evaluates a single effective profile. Scoring and notification systems are outside this calculation. */
     public static Result evaluate(JobOfferRecord offer, SearchProfile.Settings profile, Context context) {
         var preferences = profile.preferences();
-        String description = OfferText.text(offer.rawDescription());
+        String description = OfferText.eligibilityText(offer.rawDescription());
         var work = Geography.parse(offer, description);
         var findings = new ArrayList<>(Geography.evaluate(work, preferences.location()));
         var title = OfferText.fold(OfferText.bounded(offer.title(), 240));
@@ -49,16 +56,7 @@ public final class EligibilityEvaluator {
         if (posting != null && Boolean.FALSE.equals(posting.publiclyListed())) {
             findings.add(confirmed(Dimension.LISTING_AVAILABILITY, EXCLUDED, LISTING_UNAVAILABLE, null));
         }
-        if (opportunity != null && opportunity.restrictsNotification()) {
-            var project = opportunity.project();
-            if (project.availability() == Opportunity.Availability.UNAVAILABLE) {
-                findings.add(confirmed(Dimension.PROJECT_ACCESS, EXCLUDED, PROJECT_UNAVAILABLE, project.status()));
-            } else if (Boolean.TRUE.equals(project.plusOnly())) {
-                findings.add(confirmed(Dimension.PROJECT_ACCESS, REVIEW_REQUIRED, PROJECT_ACCESS_RESTRICTED, "PLUS"));
-            } else {
-                findings.add(unknown(Dimension.PROJECT_ACCESS, PROJECT_ACCESS_UNKNOWN, project.status(), null, REVIEW_REQUIRED));
-            }
-        }
+        projectAccess(opportunity, context.evaluatedAt(), findings);
         var excludedContracts = EnumSet.noneOf(Contract.class);
         if (operations != null) {
             if (Boolean.FALSE.equals(operations.employment())) excludedContracts.add(Contract.EMPLOYMENT);
@@ -86,11 +84,29 @@ public final class EligibilityEvaluator {
         var outcome = outcome(findings);
         boolean emergency = findings.stream().anyMatch(f -> f.outcome() == EMERGENCY_ONLY);
         boolean review = findings.stream().anyMatch(f -> f.outcome() == REVIEW_REQUIRED
-                || f.outcome() == EMERGENCY_ONLY && f.status() == EvidenceStatus.MISSING);
+                || f.outcome() == EMERGENCY_ONLY && (f.status() == EvidenceStatus.MISSING || f.status() == EvidenceStatus.INCOMPARABLE));
         List<Route> routes = operations == null ? null : operations.notificationRoutes();
         return new Result(outcome, review, emergency, outcome != EXCLUDED,
                 outcome == ELIGIBLE && (routes == null || routes.contains(Route.INSTANT)),
                 List.copyOf(findings), work.facts(), requirements, remuneration, salary.comparisons(), opportunityType, opportunity,
                 posting);
+    }
+
+    private static void projectAccess(Opportunity opportunity, Instant now, List<Finding> findings) {
+        if (opportunity == null) return;
+        var project = opportunity.project();
+        var availability = opportunity.availabilityAt(now);
+        if (availability == Opportunity.Availability.UNAVAILABLE) {
+            findings.add(confirmed(Dimension.PROJECT_ACCESS, EXCLUDED, PROJECT_UNAVAILABLE, project.status()));
+        } else if (opportunity.origin() == Opportunity.Origin.MARKETPLACE_CLASSIFIED
+                && (availability != Opportunity.Availability.OPEN || opportunity.restrictsNotification())) {
+            if (project != null && (Boolean.TRUE.equals(project.plusOnly()) || Boolean.TRUE.equals(project.personal()))) {
+                findings.add(confirmed(Dimension.PROJECT_ACCESS, REVIEW_REQUIRED, PROJECT_ACCESS_RESTRICTED,
+                        Boolean.TRUE.equals(project.personal()) ? "PERSONAL" : "PLUS"));
+            } else {
+                findings.add(unknown(Dimension.PROJECT_ACCESS, PROJECT_ACCESS_UNKNOWN,
+                        project == null ? null : project.status(), null, REVIEW_REQUIRED));
+            }
+        }
     }
 }

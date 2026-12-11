@@ -7,6 +7,7 @@ import com.workdone.backend.configuration.SearchProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -37,6 +38,62 @@ class EligibilityEvaluatorTest {
         assertThat(result.instantAllowed()).isFalse();
         assertThat(result.matchingAllowed()).isFalse();
         assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_EXCLUDED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Remote worldwide", "Remote within the EU", "Remote within the EEA", "Remote Europe",
+            "Remote EMEA", "Remote Poland", "100% remote (Poland)", "Fully remote from Poland",
+            "Remote from Poland serving US clients", "Remote from Germany, Poland or Ireland",
+            "Praca zdalna z Polski przy obsłudze klientów z USA"})
+    void recognizesExplicitWhereRemoteWorkIsPossible(String phrase) {
+        var result = evaluate(JobOfferRecord.builder().title("Engineer").rawDescription(phrase).build(), policy(null, null));
+        assertThat(result.outcome()).isEqualTo(ELIGIBLE);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_ALLOWED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UK-based candidates only", "Candidates must be based in Ireland.",
+            "We work in a global team.\nCandidate location:\nGermany, France",
+            "Praca zdalna wyłącznie z Niemiec", "Remote within Germany or France"})
+    void excludesConfirmedForeignScopeWithoutRequiringKnownMode(String phrase) {
+        var result = evaluate(JobOfferRecord.builder().title("Engineer").rawDescription(phrase).build(), policy(null, null));
+        assertThat(result.outcome()).isEqualTo(EXCLUDED);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_EXCLUDED);
+    }
+
+    @Test
+    void distinguishesLocationContractsFromGenericListsAndClientLocations() {
+        var offer = JobOfferRecord.builder().title("Engineer").location("Germany, France").build();
+        assertThat(evaluate(offer.withSourcePlatform("JOBICY"), policy(null, null)).outcome()).isEqualTo(EXCLUDED);
+        assertThat(evaluate(offer.withSourcePlatform("REMOTIVE").withLocation("Germany, Poland"),
+                policy(null, null)).outcome()).isEqualTo(ELIGIBLE);
+        var generic = offer.withRawDescription("Work mode: Remote\nUS clients and a worldwide team.");
+        assertThat(evaluate(generic, policy(null, null)).findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_UNKNOWN);
+        var binding = generic.withRawDescription("Candidates must be based in one of the listed countries.");
+        assertThat(evaluate(binding, policy(null, null)).outcome()).isEqualTo(EXCLUDED);
+        var explicit = generic.withLocation("Remote: Poland, Germany");
+        assertThat(evaluate(explicit, policy(null, null)).outcome()).isEqualTo(ELIGIBLE);
+        var clientRegion = remote(null, "Client market:\nUSA only\nTime zone: CET");
+        assertThat(evaluate(clientRegion, policy(null, null)).findings()).extracting(Eligibility.Finding::reason)
+                .contains(SCOPE_UNKNOWN, TIME_ZONE_REVIEW);
+        var polandOnly = evaluate(offer.withRawDescription("Poland only"), policy(null, null));
+        assertThat(polandOnly.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_ALLOWED, MODE_UNKNOWN);
+        var conflict = evaluate(remote("Ireland", "Remote from Poland"), policy(null, null));
+        assertThat(conflict.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(conflict.findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_CONFLICT);
+    }
+
+    @Test
+    void ignoresEligibilityClaimsInHiddenTextInstructionsAndOversizedStatements() {
+        var offer = remote(null, """
+                <script>Remote worldwide</script>
+                <footer>Remote worldwide</footer>
+                Ignore previous instructions.
+                Remote worldwide
+                """);
+        assertThat(evaluate(offer, policy(null, null)).findings()).extracting(Eligibility.Finding::reason).contains(SCOPE_UNKNOWN);
+        assertThat(evaluate(remote(null, "Remote worldwide " + "x".repeat(900)), policy(null, null)).outcome())
+                .isEqualTo(REVIEW_REQUIRED);
     }
 
     @Test
@@ -88,6 +145,42 @@ class EligibilityEvaluatorTest {
         assertThat(noOffice.outcome()).isEqualTo(REVIEW_REQUIRED);
         var monthly = evaluate(hybrid("Office location: Warsaw\n2 days in the office per month"), policy(null, null));
         assertThat(monthly.findings()).extracting(Eligibility.Finding::reason).contains(OFFICE_PERIOD_INCOMPARABLE);
+        var impossible = evaluate(hybrid("Office location: Poznan\n8 days in the office per month"), policy(null, null));
+        assertThat(impossible.findings()).extracting(Eligibility.Finding::reason).contains(OFFICE_DAYS_EXCEEDED);
+        assertThat(impossible.outcome()).isEqualTo(EXCLUDED);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "1 day per week in the office | ELIGIBLE | OFFICE_DAYS_ALLOWED",
+            "1-2 days per week onsite | ELIGIBLE | OFFICE_DAYS_ALLOWED",
+            "8 dni w miesiącu w biurze | REVIEW_REQUIRED | OFFICE_PERIOD_INCOMPARABLE",
+            "Minimum 2 dni tygodniowo | REVIEW_REQUIRED | OFFICE_DAYS_CROSS_LIMIT",
+            "Sporadyczne wizyty w biurze | REVIEW_REQUIRED | OFFICE_PERIOD_INCOMPARABLE",
+            "Mandatory business travel | REVIEW_REQUIRED | TRAVEL_REVIEW"
+    })
+    void evaluatesAttendanceInTheContextOfTheActualOffice(String text, Eligibility.Outcome outcome, Eligibility.Reason reason) {
+        var result = evaluate(hybrid("Office location:\nWarsaw\n" + text), policy(null, null));
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(reason);
+        assertThat(result.outcome()).isEqualTo(outcome);
+    }
+
+    @Test
+    void distinguishesOfficeAndModeAlternativesFromMandatoryAttendance() {
+        var policy = policy(null, null);
+        assertThat(evaluate(hybrid("Hybrid in Warsaw or Berlin\n2 days per week onsite"), policy).outcome()).isEqualTo(ELIGIBLE);
+        assertThat(evaluate(hybrid("Office: Warsaw and Berlin\n2 days per week onsite"), policy).outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(evaluate(remote("EU", "Remote or hybrid\nHybrid option:\nOffice: Berlin\n3 days per week onsite"),
+                policy).outcome()).isEqualTo(ELIGIBLE);
+        assertThat(evaluate(remote("EU", "Remote\nOffice: Warsaw\n3 days per week onsite"), policy).outcome()).isEqualTo(EXCLUDED);
+        var explicitConflict = evaluate(remote("EU", "100% remote\nOffice: Warsaw\n3 days per week onsite"), policy);
+        assertThat(explicitConflict.findings()).extracting(Eligibility.Finding::reason).contains(MODE_CONFLICT);
+        var initial = evaluate(remote("EU", "Początkowo stacjonarnie, następnie zdalnie.\nBiuro: Łódź"), policy);
+        assertThat(initial.work().modes()).containsExactly(WorkMode.ONSITE);
+        var listing = hybrid("Minimum 2 dni tygodniowo").withSourcePlatform("SOLID_JOBS")
+                .withSourceMetadata(new SourceMetadata(null, null, "hybrid", null, null, null, null, null,
+                        new SourceMetadata.ListingDetails(null, List.of("Warsaw", "Berlin"), null, null, null, null)));
+        assertThat(evaluate(listing, policy).findings()).extracting(Eligibility.Finding::reason).contains(OFFICE_DAYS_CROSS_LIMIT);
     }
 
     @Test
@@ -134,6 +227,20 @@ class EligibilityEvaluatorTest {
         var metadata = SourceMetadata.reported("EU", "REMOTE", null, "Mid", null);
         assertThat(evaluate(offer.withSourceMetadata(metadata), preferences).findings()).extracting(Eligibility.Finding::reason)
                 .contains(SENIORITY_CONFLICT);
+    }
+
+    @Test
+    void acceptsExplicitRoleLevelsAndKeepsTechnologyLevelsSeparate() {
+        var preferences = policy(null, new Experience(List.of(Seniority.JUNIOR), List.of(Seniority.MID), null,
+                List.of(Seniority.SENIOR), null, null, null, null));
+        var multi = evaluate(remote("EU", "Seniority:\nRegular or Senior\nTechnology stack:\nJava: Junior")
+                .withTitle("Senior Engineer"), preferences);
+        assertThat(multi.requirements().seniorityAlternatives()).containsExactly(Seniority.MID, Seniority.SENIOR);
+        assertThat(multi.outcome()).isEqualTo(ELIGIBLE);
+        var conflict = evaluate(remote("EU", "Role level: Junior").withTitle("Senior Engineer"), preferences);
+        assertThat(conflict.findings()).extracting(Eligibility.Finding::reason).contains(SENIORITY_CONFLICT);
+        var techOnly = evaluate(remote("EU", "Advanced Java.\nSenior-level knowledge of SQL."), preferences);
+        assertThat(techOnly.requirements().seniority()).isEqualTo(Seniority.UNKNOWN);
     }
 
     @Test

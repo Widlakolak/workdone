@@ -6,6 +6,7 @@ import com.workdone.backend.configuration.Preferences.Experience;
 import com.workdone.backend.configuration.Preferences.Seniority;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,8 @@ import static com.workdone.backend.joboffer.eligibility.Eligibility.Reason.*;
 import static com.workdone.backend.joboffer.eligibility.RequirementSections.*;
 
 public record RequirementEvidence(Seniority seniority, boolean seniorityConflict, List<ExperienceRequirement> experience,
-                                  List<DegreeRequirement> degrees, List<String> learnableSkillGaps) {
+                                  List<DegreeRequirement> degrees, List<String> learnableSkillGaps,
+                                  @JsonInclude(JsonInclude.Include.NON_NULL) List<Seniority> seniorityAlternatives) {
 
     public enum Strength { REQUIRED, PREFERRED, UNSPECIFIED }
     public enum ExperienceKind { COMMERCIAL, PROFESSIONAL, PROJECT, TRANSFERABLE, EDUCATIONAL, UNSPECIFIED }
@@ -45,6 +47,11 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
             Map.entry(MANAGER, term("manager|menedzer(?:ka)?|kierownik|kierowniczka")),
             Map.entry(HEAD, term("head of|head|szef(?:owa)?")),
             Map.entry(DIRECTOR, term("director|dyrektor(?:ka)?")));
+    private static final Pattern LEVEL_LABEL = Pattern.compile("(?mU)^\\h*(?:seniority(?: level)?|job level|role level|"
+            + "poziom stanowiska|poziom seniority)\\h*[:\\t]\\h*(?:\\R\\h*)?([^\\n]{1,100})$");
+    private static final Pattern LEVEL_OPTIONS = Pattern.compile("(?mU)^\\h*(?:we (?:also )?(?:accept|consider)|we are open to)"
+            + "\\h+([^\\n]{1,80})\\h+(?:candidates|applicants)[.!]?$");
+    private record LevelEvidence(Set<Seniority> levels, boolean conflict) {}
     private static final String KIND = "commercial|professional|project(?:[ -]based)?|hands[ -]on|practical|transferable|"
             + "educational|academic|komercyjn\\p{L}*|zawodow\\p{L}*|projektow\\p{L}*|praktyczn\\p{L}*|"
             + "transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*";
@@ -77,10 +84,8 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     }
 
     private static RequirementEvidence extract(JobOfferRecord offer, Experience policy, boolean includeDescription) {
-        var declared = levels(offer.sourceMetadata() == null ? null : offer.sourceMetadata().seniority(), true);
-        var title = levels(offer.title(), false);
-        boolean conflict = declared.size() > 1 || title.size() > 1 || !declared.isEmpty() && !title.isEmpty() && !declared.equals(title);
-        var level = conflict ? UNKNOWN : declared.isEmpty() ? title.stream().findFirst().orElse(UNKNOWN) : declared.iterator().next();
+        var roleLevel = roleLevel(offer);
+        var level = roleLevel.levels.size() == 1 && !roleLevel.conflict ? roleLevel.levels.iterator().next() : UNKNOWN;
         var experience = new ArrayList<ExperienceRequirement>();
         var degrees = new ArrayList<DegreeRequirement>();
         Section section = Section.NONE;
@@ -103,8 +108,9 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
             for (var value : statement.experience()) if (experience.size() < 8 && !experience.contains(value)) experience.add(value);
             for (var value : statement.degrees()) if (degrees.size() < 4 && !degrees.contains(value)) degrees.add(value);
         }
-        return new RequirementEvidence(level, conflict, List.copyOf(experience), List.copyOf(degrees),
-                policy == null || policy.learnableTechnologyGaps() == null ? List.of() : policy.learnableTechnologyGaps());
+        return new RequirementEvidence(level, roleLevel.conflict, List.copyOf(experience), List.copyOf(degrees),
+                policy == null || policy.learnableTechnologyGaps() == null ? List.of() : policy.learnableTechnologyGaps(),
+                roleLevel.conflict || roleLevel.levels.size() < 2 ? null : List.copyOf(roleLevel.levels));
     }
 
     public static Statement statement(String text, Strength strength, OfferText.Line next) {
@@ -150,10 +156,17 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     }
 
     static Finding evaluate(RequirementEvidence requirements, Experience policy) {
-        var level = requirements.seniority;
         if (requirements.seniorityConflict) {
             return new Finding(SENIORITY, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, SENIORITY_CONFLICT, null);
         }
+        if (requirements.seniorityAlternatives != null) {
+            return requirements.seniorityAlternatives.stream().map(level -> evaluateLevel(level, policy))
+                    .min(Comparator.comparing(Finding::outcome).thenComparing(f -> f.reason() != SENIORITY_PREFERRED)).orElseThrow();
+        }
+        return evaluateLevel(requirements.seniority, policy);
+    }
+
+    private static Finding evaluateLevel(Seniority level, Experience policy) {
         if (level == UNKNOWN) {
             return unknown(SENIORITY, SENIORITY_UNKNOWN, null, policy == null ? null : policy.unknown(), ELIGIBLE);
         }
@@ -168,6 +181,35 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
                 return confirmed(SENIORITY, EXCLUDED, SENIORITY_EXCLUDED, level.name());
         }
         return confirmed(SENIORITY, ELIGIBLE, SENIORITY_ACCEPTED, level.name());
+    }
+
+    private static LevelEvidence roleLevel(JobOfferRecord offer) {
+        var declared = offer.sourceMetadata() == null ? null : offer.sourceMetadata().seniority();
+        var sources = new ArrayList<LevelEvidence>();
+        sources.add(levelEvidence(declared, true));
+        sources.add(levelEvidence(offer.title(), false));
+        var description = OfferText.fold(OfferText.eligibilityText(offer.rawDescription()));
+        for (var pattern : List.of(LEVEL_LABEL, LEVEL_OPTIONS)) {
+            pattern.matcher(description).results().limit(5)
+                    .map(match -> levelEvidence(match.group(1), true)).forEach(sources::add);
+        }
+        Set<Seniority> compatible = EnumSet.noneOf(Seniority.class);
+        for (var source : sources) {
+            if (source.conflict) return source;
+            if (source.levels.containsAll(compatible)) compatible = source.levels;
+            else if (!compatible.containsAll(source.levels)) return new LevelEvidence(Set.of(), true);
+        }
+        return new LevelEvidence(compatible, false);
+    }
+
+    private static LevelEvidence levelEvidence(String text, boolean label) {
+        var levels = levels(text, label);
+        if (levels.size() < 2) return new LevelEvidence(levels, false);
+        var bounded = OfferText.fold(OfferText.bounded(text, 180));
+        var alternatives = (label ? "[/,|]|\\b(?:or|lub|albo)\\b" : "[/|]|\\b(?:or|lub|albo)\\b");
+        var parts = bounded.split(alternatives, -1);
+        boolean explicit = parts.length >= 2 && java.util.Arrays.stream(parts).allMatch(part -> levels(part, label).size() == 1);
+        return new LevelEvidence(levels, !explicit);
     }
 
     private static Set<Seniority> levels(String raw, boolean metadata) {

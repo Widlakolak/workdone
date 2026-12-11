@@ -24,6 +24,14 @@ class SalaryEligibilityTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "8 000–12 000 PLN brutto / miesiąc | 8000 | 12000 | PLN | MONTHLY",
+            "8 500 - 11 000 PLN brutto miesięcznie, UoP | 8500 | 11000 | PLN | MONTHLY",
+            "10 000 - 13 000 PLN netto + VAT, B2B | 10000 | 13000 | PLN | ",
+            "190 - 205 PLN Net per hour - B2B | 190 | 205 | PLN | HOURLY",
+            "107000 - 134000 EUR / yearly | 107000 | 134000 | EUR | ANNUAL",
+            "120 zł netto za godzinę | 120 | 120 | PLN | HOURLY",
+            "3000,00 PLN | 3000.00 | 3000.00 | PLN | ",
+            "Od 8000 PLN | 8000 | | PLN | ",
+            "Do 12000 PLN | | 12000 | PLN | ",
             "8.000 - 12.000 PLN gross per month | 8000 | 12000 | PLN | MONTHLY",
             "8k–12k PLN | 8000 | 12000 | PLN | ",
             "100–150 PLN/h | 100 | 150 | PLN | HOURLY",
@@ -67,6 +75,69 @@ class SalaryEligibilityTest {
         assertThat(evaluate(parse("Fixed budget: 500 EUR freelance invoice excluding VAT"), OFFLINE,
                 rule("100", "EUR", Period.FIXED_PROJECT, Basis.INVOICE, Contract.FREELANCE, Vat.EXCLUDED, false, null, false))
                 .finding().outcome()).isEqualTo(ELIGIBLE);
+    }
+
+    @Test
+    void parsesProviderStyleAlternativesWithIndependentWorkloads() {
+        var parsed = parse("10 000 - 13 000 PLN Net per month - B2B; 8 500 - 11 000 PLN Gross per month - Permanent");
+        assertThat(parsed.status()).isEqualTo(RemunerationParser.Status.PARSED);
+        assertThat(parsed.alternatives()).satisfiesExactly(invoice -> {
+            assertThat(invoice.contract()).isEqualTo(Contract.BUSINESS_TO_BUSINESS);
+            assertThat(invoice.basis()).isEqualTo(Basis.INVOICE);
+            assertThat(invoice.vat()).isNull();
+            assertThat(invoice.source()).isEqualTo(RemunerationParser.Source.SALARY_TEXT);
+            assertThat(invoice.period()).isEqualTo(Period.MONTHLY);
+        }, employment -> {
+            assertThat(employment.contract()).isEqualTo(Contract.EMPLOYMENT);
+            assertThat(employment.basis()).isEqualTo(Basis.GROSS);
+            assertThat(employment.minimum()).isEqualByComparingTo("8500");
+            assertThat(employment.maximum()).isEqualByComparingTo("11000");
+        });
+        var localWork = parse("200 PLN net per hour B2B full-time; 8000 PLN gross per month UoP 0.5 FTE");
+        assertThat(localWork.alternatives()).extracting(range -> range.workload().kind())
+                .containsExactly(RemunerationParser.WorkloadKind.FULL_TIME, RemunerationParser.WorkloadKind.PART_TIME);
+        assertThat(localWork.alternatives().getLast().workload().fraction()).isEqualByComparingTo("0.5");
+        assertThat(parse("200 PLN brutto / dzień, umowa-zlecenie").alternatives().getFirst().contract())
+                .isEqualTo(Contract.CIVIL_CONTRACT);
+        var labeled = RemunerationParser.parse(JobOfferRecord.builder().rawDescription("""
+                Salary:
+                10 000 - 13 000 PLN Net per month - B2B;
+                8 500 - 11 000 PLN Gross per month - Permanent
+                """).build());
+        assertThat(labeled.status()).isEqualTo(RemunerationParser.Status.PARSED);
+        assertThat(labeled.alternatives()).extracting(RemunerationParser.Range::source)
+                .containsExactly(RemunerationParser.Source.LABELED_DESCRIPTION, RemunerationParser.Source.LABELED_DESCRIPTION);
+    }
+
+    @Test
+    void distinguishesUndisclosedAndConflictingCompensation() {
+        assertThat(parse("Do negocjacji").status()).isEqualTo(RemunerationParser.Status.MISSING);
+        assertThat(parse("Wynagrodzenie nieujawnione").status()).isEqualTo(RemunerationParser.Status.MISSING);
+        assertThat(parse("5000 PLN gross per month UoP; 10000 PLN gross per month UoP").status())
+                .isEqualTo(RemunerationParser.Status.INVALID);
+        assertThat(parse("5000 PLN net gross per month UoP").status()).isEqualTo(RemunerationParser.Status.INVALID);
+        var conflicting = JobOfferRecord.builder().salaryRange("12000 USD gross per month - Permanent")
+                .rawSalary(Map.of("salaryMin", "1800", "salaryMax", "2500", "salaryPeriod", "monthly",
+                        "salaryCurrency", "EUR", "salaryContract", "UoP")).build();
+        assertThat(RemunerationParser.parse(conflicting).status()).isEqualTo(RemunerationParser.Status.INVALID);
+    }
+
+    @Test
+    void acceptsComparableEmploymentAndKeepsUnknownAlternativesFromBypassingRules() {
+        var employment = rule("8000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT, null, false, null, false);
+        var invoice = rule("10000", "PLN", Period.MONTHLY, Basis.INVOICE, Contract.BUSINESS_TO_BUSINESS,
+                Vat.EXCLUDED, false, null, false);
+        var parsed = parse("10 000 - 13 000 PLN Net per month - B2B; 8 500 - 11 000 PLN Gross per month - Permanent");
+        var valid = evaluate(parsed, OFFLINE, employment, invoice);
+        assertThat(valid.finding().reason()).isEqualTo(SALARY_MINIMUM_MET);
+        assertThat(valid.comparisons()).extracting(c -> c.finding().reason())
+                .containsExactly(SALARY_INCOMPARABLE, SALARY_MINIMUM_MET);
+        for (var alternative : List.of("14000 PLN gross per month", "14000 PLN net per month - B2B")) {
+            var below = evaluate(parse("7000 PLN gross per month - Permanent; " + alternative), OFFLINE, employment);
+            assertThat(below.finding().outcome()).isEqualTo(REVIEW_REQUIRED);
+            assertThat(below.comparisons()).extracting(c -> c.finding().reason())
+                    .containsExactly(SALARY_BELOW_MINIMUM, SALARY_INCOMPARABLE);
+        }
     }
 
     @Test
