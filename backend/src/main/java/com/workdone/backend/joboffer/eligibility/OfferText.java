@@ -3,12 +3,39 @@ package com.workdone.backend.joboffer.eligibility;
 import org.springframework.web.util.HtmlUtils;
 
 import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class OfferText {
+    private static final int DESCRIPTION_LIMIT = 24_000;
+    private static final int LINE_LIMIT = 180;
+    private static final int LINE_LENGTH_LIMIT = 800;
     private static final Pattern BREAK = Pattern.compile("(?i)<(?:br\\s*/?|/?(?:p|li|div|tr|h[1-6]))(?:\\s[^<>]{0,256})?>");
     private static final Pattern TAG = Pattern.compile("<[^<>]{1,256}>");
+    private static final Pattern HTML = Pattern.compile(
+            "(?is)<!--.*?(?:-->|\\z)|<(script|style|template|footer)\\b[^<>]*>.*?(?:</\\1\\s*>|\\z)"
+            + "|<(/?)([a-z][a-z0-9:-]*)(?=[\\s/>])(?:[^<>\"']++|\"[^\"]*+\"|'[^']*+')*+>");
+    private static final Set<String> BLOCKS = Set.of("article", "aside", "blockquote", "br", "div", "dl", "dt", "dd",
+            "header", "hr", "li", "main", "ol", "p", "pre", "section", "table", "tbody", "thead", "tfoot", "tr", "ul");
+    private static final Pattern SENTENCES = Pattern.compile(
+            "(?iu)(?<=[.!?…])(?<!\\b(?:ds|np|nr|min|dr|mgr|e\\.g|i\\.e|m\\.in)[.])[\\p{Z}\\t ]+"
+            + "|;\\s*(?!\\s|(?:or|and|lub|albo|oraz|i)\\b)");
+    private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\t ]+");
+    private static final Pattern CELL_SPACES = Pattern.compile("\\p{Z}+");
+    private static final Pattern NUMBERING = Pattern.compile("^(\\s*[-*•#]*\\s*)(?:\\d{1,2}|[ivxIVX]{1,5})[.)]\\s+");
+    private static final String CONNECTOR = "and\\s*/\\s*or|or|lub|albo|badz";
+    private static final Pattern ALTERNATIVE_PREFIX = Pattern.compile("(?iu)^(?:" + CONNECTOR + ")\\s+");
+    private static final Pattern ALTERNATIVE_SUFFIX = Pattern.compile("(?iu)\\b(?:" + CONNECTOR + ")$");
+    private static final String HTML_HEADING = "\u0001";
+
+    public enum TextLimit { DESCRIPTION_LENGTH, LINE_COUNT, LINE_LENGTH }
+    public record Line(String text, boolean heading, boolean omitted) {}
+    public record Document(List<Line> lines, Set<TextLimit> limits, boolean footerAgentInstruction) {}
 
     private OfferText() {}
 
@@ -18,9 +45,83 @@ public final class OfferText {
     }
 
     public static String text(String input) {
-        var limited = bounded(input, 24_000);
+        var limited = bounded(input, DESCRIPTION_LIMIT);
         return HtmlUtils.htmlUnescape(TAG.matcher(BREAK.matcher(limited).replaceAll("\n")).replaceAll(" "))
                 .replace('\u00a0', ' ').replace('\u202f', ' ');
+    }
+
+    /** Bounded text for role and requirement extraction. HTML heading boundaries survive normalization. */
+    public static Document requirements(String input) {
+        var limits = EnumSet.noneOf(TextLimit.class);
+        var source = input == null ? "" : input;
+        if (source.length() > DESCRIPTION_LIMIT) {
+            limits.add(TextLimit.DESCRIPTION_LENGTH);
+            source = source.substring(0, DESCRIPTION_LIMIT);
+        }
+        var plain = new StringBuilder();
+        var tags = HTML.matcher(source);
+        int cursor = 0;
+        boolean footerAgentInstruction = false;
+        while (tags.find()) {
+            plain.append(decoded(source.substring(cursor, tags.start())));
+            cursor = tags.end();
+            if ("footer".equalsIgnoreCase(tags.group(1))) {
+                plain.append('\n').append(HTML_HEADING).append("Footer\n");
+                // Footer contents cannot become requirements, but visible instructions still invalidate a claimed body role.
+                footerAgentInstruction |= RequirementSections.agentInstruction(fold(text(tags.group())).replaceAll("\\s+", " "));
+            }
+            if (tags.group(3) == null) continue;
+            var tag = tags.group(3).toLowerCase(Locale.ROOT);
+            if (tag.matches("h[1-6]")) plain.append(tags.group(2).isEmpty() ? "\n" + HTML_HEADING : "\n");
+            else if (BLOCKS.contains(tag)) plain.append('\n');
+            else if (Set.of("td", "th").contains(tag) && !tags.group(2).isEmpty()) plain.append('\t');
+        }
+        plain.append(decoded(source.substring(cursor)));
+        // A cut-off description cannot establish a requirement from its unfinished last block.
+        if (limits.contains(TextLimit.DESCRIPTION_LENGTH)) plain.setLength(plain.lastIndexOf("\n") + 1);
+        var fragments = new ArrayList<Line>();
+        for (String block : plain.toString().split("\\R")) {
+            boolean heading = block.startsWith(HTML_HEADING);
+            String value = (heading ? block.substring(1) : block).strip();
+            if (value.isBlank()) continue;
+            value = NUMBERING.matcher(value).replaceFirst("$1");
+            var statements = heading ? new String[]{value} : SENTENCES.split(value);
+            for (String statement : statements) {
+                // Keep internal tabs for label/value cells while normalizing other horizontal space.
+                String content = CELL_SPACES.matcher(statement).replaceAll(" ").strip();
+                if (!content.isEmpty()) fragments.add(new Line(content, heading, false));
+            }
+        }
+        var lines = new ArrayList<Line>();
+        for (int i = 0; i < fragments.size(); i++) {
+            var first = fragments.get(i);
+            var statement = new StringBuilder(first.text());
+            while (i + 1 < fragments.size() && continued(fragments.get(i), fragments.get(i + 1))) {
+                statement.append(' ').append(fragments.get(++i).text());
+            }
+            boolean omitted = SPACES.matcher(statement).replaceAll(" ").length() > LINE_LENGTH_LIMIT;
+            var line = new Line(omitted ? "" : statement.toString(), first.heading(), omitted);
+            if (!omitted && !lines.isEmpty() && lines.getLast().equals(line)) continue;
+            if (lines.size() == LINE_LIMIT) {
+                limits.add(TextLimit.LINE_COUNT);
+                break;
+            }
+            if (omitted) limits.add(TextLimit.LINE_LENGTH);
+            lines.add(line);
+        }
+        return new Document(List.copyOf(lines), Collections.unmodifiableSet(limits), footerAgentInstruction);
+    }
+
+    private static boolean continued(Line previous, Line next) {
+        if (previous.heading() || RequirementSections.heading(next) != null) return false;
+        String nextText = fold(RequirementSections.unlabel(next.text()));
+        return ALTERNATIVE_PREFIX.matcher(nextText).find()
+                || ALTERNATIVE_SUFFIX.matcher(fold(previous.text())).find();
+    }
+
+    private static String decoded(String text) {
+        return HtmlUtils.htmlUnescape(text.replace("&apos;", "&#39;"))
+                .replaceAll("[\\p{Cc}&&[^\\r\\n\\t]]", " ");
     }
 
     public static String externalDescription(String input) {

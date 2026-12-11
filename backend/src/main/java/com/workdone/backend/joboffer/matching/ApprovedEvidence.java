@@ -103,7 +103,7 @@ final class ApprovedEvidence {
     List<Transfer> transfers() { return transfers; }
 
     Duration duration(List<String> technologies, List<Role> requestedRoles, ExperienceKind kind, LocalDate asOf) {
-        if (kind == ExperienceKind.EDUCATIONAL || kind == ExperienceKind.TRANSFERABLE)
+        if (kind == ExperienceKind.EDUCATIONAL || kind == ExperienceKind.TRANSFERABLE || kind == ExperienceKind.PROJECT)
             return explicitDuration(technologies, kind);
         var lower = new ArrayList<Dates>();
         var upper = new ArrayList<Dates>();
@@ -145,6 +145,7 @@ final class ApprovedEvidence {
                 .filter(skill -> switch (kind) {
                     case COMMERCIAL -> skill.context() == SkillContext.COMMERCIAL;
                     case PROFESSIONAL -> skill.context() == SkillContext.PROFESSIONAL || skill.context() == SkillContext.COMMERCIAL;
+                    case PROJECT -> skill.context() == SkillContext.PRACTICAL;
                     case EDUCATIONAL -> skill.context() == SkillContext.EDUCATIONAL || skill.context() == SkillContext.COURSE;
                     case TRANSFERABLE, UNSPECIFIED -> skill.context() != SkillContext.UNKNOWN;
                 }).max(Comparator.comparingInt(Skill::months))

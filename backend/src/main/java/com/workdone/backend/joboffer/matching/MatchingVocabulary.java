@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v2";
+    public static final String VERSION = "pl-en-v3";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
@@ -63,6 +63,12 @@ public final class MatchingVocabulary {
         var values = new ArrayList<>(hits(normalized, ROLES).stream().map(Hit::value).distinct().toList());
         if (values.stream().anyMatch(role -> role != Role.SOFTWARE_DEVELOPER)) values.remove(Role.SOFTWARE_DEVELOPER);
         return List.copyOf(values);
+    }
+
+    static boolean explicitRoleLabel(String title) {
+        String label = title.replaceFirst("^(?:(?:junior|mid|senior|regular|mlodszy|starszy) )", "")
+                .replaceFirst("[.!]$", "");
+        return !otherRole(label) && ROLES.stream().anyMatch(alias -> alias.text().equals(label));
     }
 
     static boolean otherRole(String title) {
@@ -145,8 +151,8 @@ public final class MatchingVocabulary {
                 Map.entry(Role.BACKEND_DEVELOPER, "backend developer|back-end developer|backend engineer|backend programmer|programista backend|programista back-end|inżynier backend|backend software engineer"),
                 Map.entry(Role.FULL_STACK_DEVELOPER, "full stack developer|fullstack developer|full stack engineer|fullstack engineer|full stack software engineer|fullstack software engineer|full stack software developer|fullstack software developer|programista full stack"),
                 Map.entry(Role.FRONTEND_DEVELOPER, "frontend developer|front-end developer|frontend engineer|programista frontend"),
-                Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|API integration engineer|AI integration engineer|integration software engineer|specjalista ds. integracji|specjalista ds. integracji systemów|programista integracji|inżynier integracji"),
-                Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|AI automation engineer|AI automation specialist|workflow automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów"),
+                Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|API integration engineer|AI integration engineer|integration software engineer|specjalista ds. integracji|specjalista ds. integracji systemów|specjalisty ds. integracji|specjalistę ds. integracji|programista integracji|inżynier integracji"),
+                Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|AI automation engineer|AI automation specialist|workflow automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów|specjalisty ds. automatyzacji|specjalistę ds. automatyzacji|specjalistki ds. automatyzacji|specjalistkę ds. automatyzacji|specjalista ds automatyzacji|specjalisty ds automatyzacji"),
                 Map.entry(Role.QA_TESTER, "QA tester|QA engineer|general QA engineer|manual QA engineer|quality assurance engineer|software QA engineer|QA analyst|software test engineer|software tester|quality assurance tester|manual tester|tester oprogramowania|tester manualny|tester aplikacji"),
                 Map.entry(Role.QA_AUTOMATION, "QA automation engineer|test automation engineer|automation QA engineer|software QA automation engineer|automation tester|SDET|software development engineer in test|tester automatyzujący|inżynier automatyzacji testów"),
                 Map.entry(Role.DATA_ANALYST, "data analyst|reporting analyst|BI analyst|business intelligence analyst|analityk danych|analityk raportowania|analityk BI"),
@@ -161,7 +167,10 @@ public final class MatchingVocabulary {
         for (var name : List.of("JAVA", "KOTLIN", "HIBERNATE", "JPA", "JDBC", "SOAP", "SQL", "MYSQL", "H2", "REDIS",
                 "KAFKA", "RABBITMQ", "MAVEN", "GRADLE", "JUNIT", "MOCKITO", "SELENIUM", "PLAYWRIGHT", "TESTCONTAINERS",
                 "GIT", "JENKINS", "DOCKER", "LINUX", "REACT", "HTML", "CSS", "XML", "JSON", "PYTHON", "EXCEL", "TABLEAU",
-                "SALESFORCE", "KUBERNETES", "GRAPHQL")) groups.put(name, name);
+                "SALESFORCE", "KUBERNETES", "GRAPHQL", "GITLAB", "N8N")) groups.put(name, name);
+        groups.put("PYTHON", "python|pythona|pythonem|pythonie");
+        groups.put("REACT", "react|react.js|reacta|reactem|reacie");
+        groups.put("C_SHARP", "c#|c sharp|csharp");
         groups.put("POSTGRESQL", "postgresql|postgres sql|postgres|psql");
         groups.put("SPRING_BOOT", "spring boot|springboot");
         groups.put("SPRING_FRAMEWORK", "spring framework|spring");

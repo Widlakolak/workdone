@@ -517,6 +517,170 @@ zakresy technicznych zleceń i przypadki błędnego przypisania. Na bazowej
 rewizji 57 z 90 tych przypadków kończy się błędem asercji. Po zmianie
 przechodzi wszystkich 90 oraz test zgodności formatu `CALIBRATION`.
 
+Wynik zamrożonego `CALIBRATION` dla 35 ofert, przekazany po weryfikacji
+05D.4a. Podstawy porównania to `2a0ea0c` i `2239f97` (scalenie PR #24).
+
+| Miara | Przed 05D.4a | Po 05D.4a |
+| --- | ---: | ---: |
+| Zastosowano profil | 12/35 | 21/35 |
+| `NO_APPLICABLE_PROFILE` | 23/35 | 14/35 |
+| Profil zastosowany wśród `RELEVANT` | 3/8 | 8/8 |
+| `REVIEW_REQUIRED` | 11/35 | 20/35 |
+| `EXCLUDED` | 1 | 1 |
+| Dopuszczone do raportu | 0 | 1 |
+| Recall routingu (`ELIGIBLE + RELEVANT`) | 0/1 | 0/1 |
+| Błędne twarde włączenia | 5/6 | 6/7 |
+| Błędne twarde wykluczenia | 0/0 | 0/1 |
+
+Więcej przydatnych ofert dotarło do oceny kwalifikacji.
+W 17/35 ofert dotychczasowe `textLimits` sygnalizowało co najmniej
+jedno ograniczenie ekstrakcji. Pełne raporty pozostają w katalogu prywatnym.
+
+### Odbiór 05D.4b
+
+Na `2239f97` konwersja HTML liczyła otwarcia i zamknięcia elementów jako
+oddzielne wiersze. Limit 800 znaków działał przed podziałem na zdania,
+a parser stażu miał niezależne obcięcie do 400 znaków. Nierozpoznane
+nagłówki utrzymywały poprzednią sekcję. Parser umiejętności grupował
+wyłącznie technologie bezpośrednio rozdzielone przez `or`, `lub` lub
+`albo`. Mógł więc zapisać `React or Python and XML` jako dwie wymagane
+pozycje o innym znaczeniu. Normalizacja usuwała łącznik z zakresu stażu,
+a poziom języka w następnym wierszu stawał się osobnym sygnałem.
+
+05D.4b używa wspólnej normalizacji opisu w ekstrakcji wymagań i
+diagnostyce limitów. Zachowuje granice sekcji, niezależne koniunkcje,
+proste alternatywy, niejednoznaczność złożonych wymagań i poziom języka
+z sąsiedniego wiersza. Pola listingu mogą uzupełnić kontekst i preferencje.
+`structured-v3` identyfikuje reguły pierwszej wersji PR #25.
+`pl-en-v3` identyfikuje słownik z dodatkowymi aliasami technologii i ról. Schematy wejścia, podział próbki i
+format raportu offline pozostają zgodne. Opcjonalne pole
+`equivalentExperienceAccepted` pojawia się przy stażu wyłącznie wtedy,
+gdy opis jawnie przewiduje alternatywną ścieżkę.
+
+Na JDK 21 (Temurin 21.0.13) z Gradle 9.4.1 polecenie
+`gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`
+przeszło z wynikiem 481 testów i bez błędów. Wykonałem również
+`bash infra/evaluation/check-synthetic.sh` oraz porównanie pełnych
+raportów ze stanem po PR #24. Na `quality-v1` z kontekstem
+`quality-context-v1` oba pliki są identyczne bajtowo.
+
+| Raport | SHA-256 przed i po 05D.4b |
+| --- | --- |
+| `matching-quality-v1.json` | `da85c8a315bcc4350ce318e6c46a7e461b67584a50037d33b75c6413ebc05bd4` |
+| `opportunity-coverage-v1.json` | `707ced5284d2d21520dc6935fb0fd7a3171e7af248db62d0beae014e8f4a3ddb` |
+
+W korpusie syntetycznym profil zastosowano dla 19/20 okazji, recall
+routingu wyniósł 7/11, a do raportu można dopuścić 11/20 okazji objętych
+planem. Nowe scenariusze sprawdzają konstrukcje spoza tego korpusu,
+w tym urwane alternatywy, zakresy stażu, poziomy w osobnych wierszach,
+powtórzenia i fałszywe pola roli.
+
+#### Lokalny pomiar pierwszej wersji PR #25
+
+Na tych samych 35 ofertach `CALIBRATION` porównałem `2239f97`
+(`structured-v2`, `pl-en-v2`) z `f2a0e15` (`structured-v3`,
+`pl-en-v3`). Kontekst, etykiety, podział i czas oceny były przypięte.
+
+| Miara | Po 05D.4a | Pierwsza wersja 05D.4b |
+| --- | ---: | ---: |
+| Zastosowano profil | 21/35 | 22/35 |
+| Profil zastosowany wśród `RELEVANT` | 8/8 | 8/8 |
+| `NO_APPLICABLE_PROFILE` | 14/35 | 13/35 |
+| Oferty z przekroczonymi limitami tekstu | 17/35 | 2/35 |
+| Oferty z niejednoznacznymi wymaganiami | 18/35 | 15/35 |
+| Niejednoznaczne fragmenty | 129 | 112 |
+| Dopuszczone do raportu | 1/35 | 1/35 |
+| Recall routingu (`ELIGIBLE + RELEVANT`) | 0/1 | 0/1 |
+
+`textLimits` ma w obu wersjach inną metodę liczenia jednostek. Te liczby
+opisują sygnały diagnostyczne, więc nie mierzą bezpośrednio ilości
+pominiętego tekstu. Sprawdziłem poprawne rozpoznanie `Python and/or
+TypeScript, plus SQL`, przedziałów stażu, poziomów językowych i polskich
+odmian nazw stanowisk. Pełne raporty pozostają w katalogu prywatnym.
+
+#### Poprawki i powtórny pomiar 05D.4b
+
+`structured-v4` rozpoznaje nagłówki z interpunkcją, np. `And nice to
+have...`, i dodatkowe granice sekcji opisowych. Samodzielne etykiety
+poziomów i treść stopek HTML nie tworzą wymagań. Jawne alternatywy mają
+pierwszeństwo nad płaskimi powtórzeniami ich gałęzi w listingu. Jawne
+niezależne warunki nadal są oceniane. Nierozstrzygnięte alternatywy
+obowiązkowe pozostają w raporcie.
+
+Parser rozpoznaje zapis `4+ years of software engineering experience`.
+Deklaracja o równoważnym doświadczeniu może uzupełnić jedno wymaganie
+stażu, jeśli następuje bezpośrednio po nim w tej samej sekcji. Taka
+deklaracja określa dopuszczalny wariant, którego spełnienie nadal wymaga
+dowodów. Przy rozpoznawaniu granic polegam na znanych etykietach i
+formatowaniu nagłówków. Nieopisane stopki w spłaszczonym tekście i
+warunki rozproszone po kilku akapitach mogą nadal wymagać przeglądu.
+`ROLE_UNRELATED` oraz uznawanie doświadczenia projektowego w punktacji
+pozostają do 05D.4d. Raport używa istniejącego schematu i słownika
+`pl-en-v3`.
+
+Ponownie wykonałem `gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`
+na JDK 21. Przeszło 501 testów, w tym 20 nowych przypadków regresji.
+`bash infra/evaluation/check-synthetic.sh` przeszło, a oba raporty
+syntetyczne zachowały podane wyżej sumy SHA-256.
+
+#### Drugi pomiar CALIBRATION
+
+Wykonałem lokalny pomiar `report-calibration-05d4b-r2.json` na
+`5a85f071758a6263be76f1944ba31a89b5e4de70` (`structured-v4`, `pl-en-v3`),
+na tych samych 35 ofertach.
+
+| Miara | Drugi pomiar 05D.4b |
+| --- | ---: |
+| Zastosowano profil | 22/35 |
+| Profil zastosowany wśród `RELEVANT` | 8/8 |
+| Dopuszczone do raportu | 1/35 |
+| Recall routingu (`ELIGIBLE + RELEVANT`) | 0/1 |
+| Niejednoznaczne fragmenty | 112 |
+| Oferty z przekroczonymi limitami tekstu | 2/35 |
+
+Decyzje o kwalifikowalności, zastosowaniu profili i routingu były
+identyczne jak w pierwszym pomiarze 05D.4b. Sprawdziłem rozpoznawanie
+opcjonalnych technologii, usuwanie powtórzonych gałęzi alternatyw
+oraz równoważne doświadczenie praktyczne.
+
+#### Granice sekcji i alternatyw po drugim pomiarze
+
+`structured-v5` rozpoznaje polskie nagłówki zakresu realizowanych i
+świadczonych usług, modelu współpracy i oferty w ramach współpracy.
+Rozpoznaje również zwrot `w testowaniu API` jako sygnał testowania API.
+
+Po kompletnej, płaskiej alternatywie zakończonej nazwą technologii
+przecinek ze spójnikiem może wydzielić niezależny warunek. Przy zapisie
+`Python and/or C#, and solid engineering practices (Git, testing, CI/CD)`
+tylko Python i C# tworzą gałęzie alternatywy. Git i CI/CD są osobnymi
+wymaganiami. Konstrukcje z niejasnym grupowaniem pozostają
+nierozstrzygnięte. Słownik `pl-en-v3` i format raportu pozostają zgodne
+z poprzednim pomiarem.
+
+Na JDK 21 wykonałem `gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`.
+Przeszło 514 testów, w tym 13 nowych przypadków regresji. Kontrola
+`bash infra/evaluation/check-synthetic.sh` przeszła, a oba raporty
+syntetyczne zachowały podane wyżej sumy SHA-256.
+
+Kolejny pomiar na JDK 21 zapisuję do nowego pliku. Ustawiam `eval_dir`
+na bezwzględną ścieżkę do istniejącego katalogu poza repozytorium i
+używam tych samych zatwierdzonych danych, etykiet, profili i przypiętego
+`evaluatedAt`.
+
+```bash
+umask 077
+(cd backend && \
+  WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json" \
+  WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
+  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4b-r3.json" \
+  WORKDONE_MATCHING_SUBSET=CALIBRATION \
+  bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
+```
+
+Porównuję z drugim pomiarem 05D.4b te same 35 identyfikatorów,
+pokrycie profili, przyczyny przeglądu, wyekstrahowane wymagania, błędy
+twardych reguł i routing. `HOLDOUT` pozostaje zamrożony.
+
 ### Odczyt QNAP
 
 Na komputerze lokalnym, w Bashu i z katalogu głównego repozytorium,
@@ -758,10 +922,12 @@ cp "$eval_dir/observations-draft.json" "$eval_dir/observations-approved.json"
 ```
 
 Raport zachowuje wyłącznie identyfikatory próbki, wersje, etykiety,
-kody, znormalizowane wymagania i wyniki. `textLimits` wskazuje długie
-opisy i wiersze istotne przy istniejących granicach ekstrakcji silnika
-(24 tys. znaków, 180 wierszy, 800 znaków na wiersz oraz limity
-liczby wymagań według typu). Surowe opisy pozostają całe. Wejście ma limit
+kody, znormalizowane wymagania i wyniki. `textLimits` używa tych samych
+granic co parser opisu. `DESCRIPTION_LENGTH` sygnalizuje ograniczenie
+surowego opisu do 24 000 znaków, `LINE_COUNT` pominięcie jednostek po
+180. jednostce znormalizowanego tekstu, a `LINE_LENGTH` pominiętą
+jednostkę powyżej 800 znaków. Limity liczby wymagań według typu
+obowiązują osobno. Surowe opisy pozostają całe. Wejście ma limit
 150 wpisów, 8 MiB na plik i 100 tys. znaków na opis. Przy odmowie
 sprawdzam schemat, flagi, daty, mapę wersji i dozwolone wartości.
 Komunikat celowo pomija prywatną treść.

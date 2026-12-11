@@ -57,10 +57,13 @@ final class RoleRecognition {
     private static final Pattern INCIDENTAL = phrase("other (?:jobs|openings|vacancies|roles|teams|positions|projects)|"
             + "(?:inne|pozostale) (?:oferty|stanowiska|projekty)|across (?:the |our )company|company wide|"
             + "our (?:company|organisation|organization) (?:uses|works with)|w calej firmie");
-    private static final Pattern AGENT_INSTRUCTION = phrase("ignore (?:all |the )?(?:previous |prior |above )?instructions|"
-            + "(?:reveal|override|print) (?:your|the) (?:system|developer) (?:prompt|message)|"
-            + "(?:if you are|you are) (?:an? )?(?:ai|language model|llm) (?:agent|assistant)|"
-            + "(?:zignoruj|ignoruj) (?:poprzednie |wszystkie )?instrukcje");
+    private static final Pattern GENERIC_LISTING = Pattern.compile(
+            "(?:job |new |career |employment )?opportunity|job opening|hiring now|job offer|vacancy|"
+            + "project|technical project|software project|oferta(?: pracy)?|ogloszenie(?: o prace)?|"
+            + "rekrutacja|stanowisko|projekt|zlecenie|specjalista");
+    private static final Pattern ROLE_FIELD = Pattern.compile("^(?:role|job title|stanowisko)\\s*:\\s*(.+)$");
+    private static final Pattern RECRUITING = Pattern.compile("^(?:poszukujemy|szukamy|zatrudnimy) "
+            + "((?:specjalisty|specjaliste|specjalistki|specjalistke) ds[.]? .+)$");
     private static final Pattern MANUAL = phrase("manual|manualn\\p{L}*");
 
     record Result(List<Role> roles, boolean otherBackend, boolean allowsCriteriaFallback) {}
@@ -93,9 +96,34 @@ final class RoleRecognition {
         duties.addAll(deliveryRoles(part));
     }
 
-    Result recognize(JobOfferRecord offer) {
+    Result recognize(JobOfferRecord offer, List<String> statedRoles) {
         addListingSignals(offer);
-        return recognize(fold(offer.title()), isFreelance(offer));
+        String title = fold(offer.title());
+        boolean project = isFreelance(offer);
+        var original = recognize(title, project);
+        if (statedRoles.isEmpty()) return original;
+        boolean emptyListing = original.allowsCriteriaFallback() && GENERIC_LISTING.matcher(title).matches();
+        boolean genericDeveloper = original.roles().equals(List.of(SOFTWARE_DEVELOPER)) && !original.otherBackend();
+        if (!emptyListing && !genericDeveloper) return original;
+        var declared = statedRoles.stream().map(field -> recognize(field, project)).distinct().toList();
+        if (declared.size() != 1 || declared.getFirst().roles().size() != 1) return original;
+        var role = declared.getFirst().roles().getFirst();
+        return emptyListing || Set.of(BACKEND_DEVELOPER, FRONTEND_DEVELOPER, FULL_STACK_DEVELOPER).contains(role)
+                ? declared.getFirst() : original;
+    }
+
+    static boolean roleField(String text) {
+        return ROLE_FIELD.matcher(text).matches();
+    }
+
+    static String statedRole(String text) {
+        var field = ROLE_FIELD.matcher(text);
+        var intro = RECRUITING.matcher(text);
+        if (field.matches()) {
+            String title = field.group(1).replaceFirst("[.!]$", "");
+            return explicitRoleLabel(title) ? title : "";
+        }
+        return intro.matches() && intro.group(1).length() <= 120 ? intro.group(1) : "";
     }
 
     static List<Role> approvedRoles(Employment employment, List<Role> titleRoles) {
@@ -162,11 +190,15 @@ final class RoleRecognition {
                 || work.contains(Signal.SERVER) || title.containsAll(Set.of(Signal.JAVA, Signal.CLIENT)));
     }
 
+    void listingTechnology(String text) {
+        if (!unrelatedText(text)) addSignals(work, text);
+    }
+
     private void addListingSignals(JobOfferRecord offer) {
         var metadata = offer.sourceMetadata();
         if (metadata == null) return;
         if (metadata.listing() != null && metadata.listing().skills() != null && !Boolean.TRUE.equals(metadata.technologyInferred()))
-            metadata.listing().skills().stream().limit(40).forEach(skill -> addSignals(work, fold(skill.name())));
+            metadata.listing().skills().stream().limit(40).filter(skill -> !skill.preferred()).forEach(skill -> listingTechnology(fold(skill.name())));
         if (metadata.categories() != null && !Boolean.TRUE.equals(metadata.technologyInferred()))
             metadata.categories().stream().limit(16).map(MatchingVocabulary::fold)
                     .filter(label -> BACKEND.matcher(label).matches()).forEach(label -> work.add(Signal.SERVER));
@@ -181,8 +213,9 @@ final class RoleRecognition {
 
     void projectScope(JobOfferRecord offer) {
         if (!isFreelance(offer) || offer.opportunity() == null || offer.opportunity().project() == null) return;
-        OfferText.text(offer.opportunity().project().scope()).lines().limit(180)
-                .forEach(line -> duty(fold(line.substring(0, Math.min(800, line.length())))));
+        for (var line : OfferText.requirements(offer.opportunity().project().scope()).lines()) {
+            if (!line.omitted() && !line.heading()) duty(fold(line.text()));
+        }
     }
 
     private static List<Role> deliveryRoles(String text) {
@@ -219,12 +252,8 @@ final class RoleRecognition {
         return signals.contains(Signal.OTHER_BACKEND) && !java(signals);
     }
 
-    static boolean agentInstruction(String text) {
-        return AGENT_INSTRUCTION.matcher(text).find();
-    }
-
     private static boolean unrelatedText(String text) {
-        return INCIDENTAL.matcher(text).find() || agentInstruction(text);
+        return INCIDENTAL.matcher(text).find() || com.workdone.backend.joboffer.eligibility.RequirementSections.agentInstruction(text);
     }
 
     private static boolean generalAiTitle(String title) {

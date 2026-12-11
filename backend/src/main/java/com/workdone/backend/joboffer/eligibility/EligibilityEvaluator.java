@@ -38,7 +38,7 @@ public final class EligibilityEvaluator {
             exclusions.stream().filter(term -> OfferText.contains(title, OfferText.fold(term))).findFirst()
                     .ifPresent(term -> findings.add(confirmed(Dimension.PROFILE, EXCLUDED, TITLE_EXCLUDED, term)));
         }
-        var requirements = RequirementEvidence.extract(offer, description, preferences.experience());
+        var requirements = RequirementEvidence.extract(offer, preferences.experience());
         findings.add(RequirementEvidence.evaluate(requirements, preferences.experience()));
 
         var remuneration = RemunerationParser.parse(offer, description);

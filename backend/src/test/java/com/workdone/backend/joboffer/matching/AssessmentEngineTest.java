@@ -75,7 +75,7 @@ class AssessmentEngineTest {
                 About us:
                 Our whole infrastructure uses Kafka, PostgreSQL and Docker.
                 Wymagania konieczne:
-                Java lub Kotlin i Spring Boot
+                Java lub Kotlin, plus Spring Boot
                 Co najmniej 3 lata doświadczenia komercyjnego z Java.
                 Angielski B2.
                 Bachelor's degree or equivalent experience.

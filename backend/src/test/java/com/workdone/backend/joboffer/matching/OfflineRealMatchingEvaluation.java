@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,7 +31,6 @@ import static com.workdone.backend.joboffer.matching.OfflineRealInputs.*;
 public final class OfflineRealMatchingEvaluation {
     enum RetrievalEvidence { PROVIDER_OBSERVED_KNOWN_QUERY, PROVIDER_OBSERVED_UNKNOWN_QUERY,
         LEGACY_STORED_UNKNOWN_RETRIEVAL, STORED_MANUAL, INDEPENDENT }
-    enum TextLimit { DESCRIPTION_LENGTH, LINE_COUNT, LINE_LENGTH }
 
     record Report(String schema, String evaluatedAt, String algorithm, String vocabulary, String exchangeRates,
                   Selection selection, ActiveConfiguration activeConfiguration, int configurationRevision,
@@ -50,7 +48,7 @@ public final class OfflineRealMatchingEvaluation {
                Subset subset, Labels manualLabels, RetrievalEvidence retrievalEvidence, List<String> historicalQueryRefs,
                AssessmentBatch.Status assessmentStatus, List<MatchingVocabulary.Role> recognizedRoles,
                MandatoryRequirements mandatoryRequirements, SearchProfile.Key primaryProfile, List<Profile> applicableProfiles,
-               Eligibility.Outcome primaryEligibility, Set<ReviewReason> reviewReasons, Set<TextLimit> textLimits,
+               Eligibility.Outcome primaryEligibility, Set<ReviewReason> reviewReasons, Set<OfferText.TextLimit> textLimits,
                boolean reportable, Integer globalRank) {}
     record Profile(SearchProfile.Key profile, Eligibility.Outcome eligibility, List<AssessmentBatch.Rule> eligibilityFindings,
                    QualificationSummary qualification, Double matchingScore, Double priorityScore, MatchingBand band,
@@ -178,16 +176,6 @@ public final class OfflineRealMatchingEvaluation {
                 reportedType, subset, observation.labels(), evidence(observation),
                 observation.historicalQueryRefs() == null ? null : observation.historicalQueryRefs().stream().sorted().toList(),
                 batch.status(), batch.requirements().roles(), mandatory, batch.primaryProfile(), profiles,
-                result.prediction().eligibility(), reviews, textLimits(observation.offer().description()), result.reportable(), rank);
-    }
-
-    private static Set<TextLimit> textLimits(String description) {
-        if (description == null) return Set.of();
-        var limits = EnumSet.noneOf(TextLimit.class);
-        if (description.length() > 24_000) limits.add(TextLimit.DESCRIPTION_LENGTH);
-        var lines = OfferText.text(description).split("\\R|;");
-        if (lines.length > 180) limits.add(TextLimit.LINE_COUNT);
-        for (String line : lines) if (line.length() > 800) limits.add(TextLimit.LINE_LENGTH);
-        return limits;
+                result.prediction().eligibility(), reviews, OfferText.requirements(observation.offer().description()).limits(), result.reportable(), rank);
     }
 }

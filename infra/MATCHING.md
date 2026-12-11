@@ -29,7 +29,7 @@ czeka na zatwierdzenie. Metryki są dostępne w
 
 ## Wymagania i dowody
 
-Słownik `pl-en-v2` grupuje pełne frazy po normalizacji Unicode, wielkości
+Słownik `pl-en-v3` grupuje pełne frazy po normalizacji Unicode, wielkości
 liter, polskich znaków i łączników. Dłuższy alias ma pierwszeństwo. Typowe
 pary to Developer i Programista oraz Software Engineer i Inżynier
 oprogramowania. Java, JavaScript i wymagania dotyczące konkretnych wersji
@@ -40,24 +40,70 @@ Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
 jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
 programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
 freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
-Wersja algorytmu zapisanej oceny to `structured-v2`. Wartość
+Wersja algorytmu zapisanej oceny to `structured-v5`. Wartość
 `STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
 [Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 
-Ekstrakcja korzysta z nagłówków i jawnych sformułowań. Rozróżnia wymagane
-i preferowane umiejętności, alternatywy, staż, poziom, język, dyplom,
-równoważne doświadczenie i obowiązki. Sprzeczne, niejednoznaczne lub
-nierozpoznane wymagania obowiązkowe są oznaczane do przeglądu. Pozycje w ocenie odnoszą się do
-rewizji oferty i indeksów wpisów w zatwierdzonej wersji kandydata.
+Ekstrakcja analizuje do 24 000 znaków wejścia i 180 jednostek tekstu po
+normalizacji, po maksymalnie 800 znaków każda. Jednostką jest nagłówek,
+pozycja listy, wiersz tabeli lub zdanie. HTML zachowuje granice bloków,
+nagłówków i komórek. Komentarze oraz treść skryptów, szablonów i stylów
+są pomijane. Limit surowego wejścia i pominięte jednostki są widoczne w
+`textLimits` raportu offline. Nadmiarowo długi fragment nie jest
+interpretowany na podstawie urwanego początku.
 
-Ocena używa wyłącznie zaakceptowanych faktów. Staż zawodowy i komercyjny
-jest powiązany z udokumentowanymi stanowiskami lub umiejętnościami.
-Nakładające się okresy są scalane. Daty z dokładnością do miesiąca lub
-roku wyznaczają dolną i górną granicę stażu. Jawny udokumentowany staż
-może zwiększyć dolną granicę bez doliczania go do tych samych okresów.
-Projekt własny, kurs, edukacja i deklaracja właściciela dają osobne rodzaje
-dowodu. Stopień wymaga zakończenia i jawnego oznaczenia, a poziom języka
-pochodzi z odrębnego faktu językowego.
+Nagłówki PL/EN określają siłę wymagań i zamykają poprzednią sekcję.
+Rozpoznawanie uwzględnia końcową interpunkcję, w tym wielokropek.
+Rozpoznane nagłówki modelu pracy, lokalizacji biura, zakresu projektu,
+benefitów i informacji o ofercie zamykają wcześniejsze wymagania.
+Polskie warianty obejmują `Zakres realizowanych usług`, `Zakres
+świadczonych usług`, `Model współpracy` i `Co oferujemy w ramach
+współpracy`. Samodzielne poziomy technologii, np. `Junior` lub `Regular`, są etykietami
+listingu. Zakres pracy oraz jawny stos technologiczny mogą dostarczyć
+kontekstu roli.
+Umiejętności z listingu z poziomem typu `advanced` mają znaczenie
+kontekstowe, a etykieta `NiceToHave` oznacza preferencję. Wymóg językowy
+może mieć poziom z tej samej komórki lub następnego wiersza. Powtórzenie
+języka z takim samym lub słabszym poziomem i siłą scala się z mocniejszym
+wymaganiem. Metadane oznaczone jako wywnioskowane są pomijane przy
+wydobywaniu umiejętności i języków z listingu.
+
+Koniunkcja jest listą oddzielnych wymagań. W pojedynczej grupie `OR` lub
+`AND/OR` wystarcza dowolny wariant. Jawne `plus` wydziela niezależną
+koniunkcję, np. `Python and/or TypeScript, plus SQL`. Przecinek ze
+spójnikiem `and` lub `oraz` wydziela osobny warunek po kompletnej,
+płaskiej alternatywie. Zapis `Python and/or C#, and solid engineering
+practices (Git, testing, CI/CD)` daje alternatywę Python lub C# oraz
+oddzielne wymagania Git i CI/CD. Mieszane `OR` i `AND` o niepewnym grupowaniu, ukośnik o nieustalonym znaczeniu oraz
+nierozpoznany wariant obowiązkowy trafiają do `ambiguous` jako odwołanie
+do jednostki tekstu. Płaski wiersz technologii powtarzający gałąź jawnej
+obowiązkowej alternatywy nie staje się osobnym wymaganiem. Jawne
+niezależne wymagania pozostają w ocenie. Złożone preferencje są
+pomijane, gdy płaski model nie pozwala zachować ich znaczenia.
+
+Staż przechowuje dolną i górną granicę oraz kontekst komercyjny,
+zawodowy, projektowy, edukacyjny, przenoszalny lub nieokreślony. Parser
+może powiązać jedno wymaganie stażu z bezpośrednio następującą, jawną
+deklaracją równoważności w tej samej sekcji. Sformułowanie `typically`
+pozostawia siłę stażu nieokreśloną przy braku jawnego minimum.
+Jeśli oferta dopuszcza równoważne doświadczenie bez kryteriów i podstawowy
+wariant stażu pozostaje niespełniony lub nieznany, wynik wymaga
+weryfikacji. Ocena używa wyłącznie zaakceptowanych faktów. Nakładające się
+okresy zgodnego wariantu są scalane. Daty z dokładnością do miesiąca lub
+roku wyznaczają dolną i górną granicę stażu. Udokumentowany staż w
+umiejętności może zwiększyć dolną granicę bez doliczania go do tych
+samych okresów. Staż projektowy wymaga zatwierdzonego faktu o czasie
+używania umiejętności w projekcie. Zapis projektu bez dat i lista
+technologii nie potwierdzają miesięcy. Brak progu CEFR w ofercie pozwala
+sprawdzić sam zaakceptowany fakt znajomości języka. Jawny próg wymaga
+porównywalnego poziomu. Stopień wymaga zakończenia i jawnego oznaczenia.
+
+Pole `Role:`, `Job title:` lub `Stanowisko:` na początku opisu może
+rozstrzygnąć ogólny tytuł ogłoszenia lub doprecyzować ogólną rolę
+programistyczną. Polskie sformułowanie rekrutacyjne, np. `poszukujemy
+specjalisty ds. automatyzacji`, może dostarczyć jawnej roli przy ogólnym
+tytule. Sprzeczne pola i instrukcje dla agentów blokują ten sygnał.
+[Weryfikacja 05D.4b](MATCHING-QUALITY.md#odbiór-05d4b)
 
 ## Oceny i rekomendacje
 
