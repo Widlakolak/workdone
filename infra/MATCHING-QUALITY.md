@@ -487,8 +487,8 @@ punktacji i routingu opieram na kolejnych wynikach `CALIBRATION`.
 
 Nowe oceny zapisują `structured-v2` i `pl-en-v2`. Schematy wejścia
 `real-matching-context-v1` i `real-matching-observations-v1` oraz raportu
-`real-opportunity-evaluation-v1` pozostają zgodne. Po sprawdzeniu PR
-na JDK 21 uruchamiam tylko `CALIBRATION`. Używam tych samych zatwierdzonych
+`real-opportunity-evaluation-v1` pozostają zgodne. Aby odtworzyć pomiar
+na JDK 21, uruchamiam tylko `CALIBRATION`. Używam tych samych zatwierdzonych
 plików, etykiet, profili i przypiętego `evaluatedAt`. `eval_dir` wskazuje
 istniejący katalog prywatny z bezwzględną ścieżką poza checkoutem.
 Raport zapisuję pod nową nazwą.
@@ -505,8 +505,8 @@ umask 077
 
 Porównuję zastosowanie profili, pierwszą przyczynę pominięcia,
 kwalifikację, błędy twardych reguł i routing z raportem bazowym dla tych
-samych 35 ofert. Odbiór na rzeczywistych danych czeka na ten pomiar.
-`HOLDOUT` pozostaje zamrożony do końca kalibracji.
+samych 35 ofert. Lokalny pomiar `CALIBRATION` został wykonany i zaakceptowany
+w zakresie 05D.4a. `HOLDOUT` pozostaje zamrożony do końca kalibracji.
 
 Na `quality-v1` z kontekstem `quality-context-v1` oba raporty syntetyczne
 mają ten sam SHA-256 co na `2a0ea0c`. Zastosowanie profilu wynosi 19/20,
