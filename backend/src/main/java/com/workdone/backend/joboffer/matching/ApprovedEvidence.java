@@ -77,10 +77,10 @@ final class ApprovedEvidence {
                 || value.collaboration() == Collaboration.CONTRACT || value.collaboration() == Collaboration.INTERNSHIP;
         boolean commercial = (value.collaboration() == Collaboration.EMPLOYMENT || value.collaboration() == Collaboration.CONTRACT)
                 && evidence.stream().anyMatch(reason -> reason.origin() == CandidateReview.Origin.DOCUMENT);
-        var recognizedRoles = MatchingVocabulary.roles(value.position());
+        var titleRoles = MatchingVocabulary.roles(value.position());
         var linked = value.skills().stream().flatMap(skill -> MatchingVocabulary.skills(skill).stream()).distinct().toList();
-        work.add(new Work(value, recognizedRoles, linked, professional, commercial, index));
-        recognizedRoles.forEach(role -> roles.add(new RoleEvidence(role, index)));
+        work.add(new Work(value, titleRoles, linked, professional, commercial, index));
+        RoleRecognition.approvedRoles(value, titleRoles).forEach(role -> roles.add(new RoleEvidence(role, index)));
         addSkills(value.skills(), commercial ? SkillContext.COMMERCIAL : professional ? SkillContext.PROFESSIONAL : SkillContext.PRACTICAL,
                 null, index);
         addTransfer(value.responsibilities(), index);

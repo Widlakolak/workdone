@@ -69,6 +69,32 @@ class OfflineRealMatchingEvaluationTest {
     }
 
     @Test
+    void acceptsFrozenInputSchemasAndWritesTheExistingCalibrationReportShape() throws Exception {
+        var checkout = Files.createDirectory(temp.resolve("repo"));
+        var contextFile = temp.resolve("context.json");
+        var observationsFile = temp.resolve("observations-approved.json");
+        var mapper = JSON.rebuild().addModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+        mapper.writeValue(contextFile.toFile(), contextFile(true, CandidateReview.Decision.ACCEPTED));
+        var entry = new Observation("obs-0001", Language.EN, Stratum.JAVA_BACKEND_FULL_STACK, Completeness.COMPLETE,
+                POSITIVE, Acquisition.INDEPENDENT, null, null,
+                offer("Software Developer – Spring Boot", "PL", null));
+        mapper.writeValue(observationsFile.toFile(), approved(entry));
+        var input = context(contextFile, checkout);
+        var assessment = input.assessmentContext();
+        var report = evaluate(input, assessment, observations(observationsFile, checkout, AT), Subset.CALIBRATION);
+        var json = JSON.readTree(JSON.writeValueAsBytes(report));
+
+        assertThat(json.path("schema").asText()).isEqualTo("real-opportunity-evaluation-v1");
+        assertThat(json.path("algorithm").asText()).isEqualTo("structured-v2");
+        assertThat(json.path("vocabulary").asText()).isEqualTo("pl-en-v2");
+        assertThat(json.path("subset").asText()).isEqualTo("CALIBRATION");
+        assertThat(json.path("samples").asInt()).isEqualTo(1);
+        assertThat(json.path("rows").get(0).path("primaryProfile").asText()).isEqualTo("JAVA_BACKEND");
+        assertThat(json.path("rows").get(0).path("recognizedRoles").get(0).asText()).isEqualTo("BACKEND_DEVELOPER");
+        assertThat(json.toString()).doesNotContain(PRIVATE_FACT, PRIVATE_BODY);
+    }
+
+    @Test
     void requiresAnonymizationAndValidManualLabelsAndRejectsDuplicateInputs() throws Exception {
         var entry = observation(1, "Backend Developer", Acquisition.STORED, null, null, POSITIVE);
         assertThatIllegalArgumentException().isThrownBy(() -> validate(new Observations(

@@ -1,15 +1,12 @@
 package com.workdone.backend.joboffer.matching;
 
 import com.workdone.backend.common.model.JobOfferRecord;
-import com.workdone.backend.common.model.Opportunity;
 import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.eligibility.EligibilityEvaluator;
 import com.workdone.backend.joboffer.eligibility.ExchangeRates;
-import com.workdone.backend.joboffer.ingestion.SearchContext;
-import com.workdone.backend.joboffer.ingestion.SearchPlanner;
 import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
 import com.workdone.backend.profile.storage.CandidateStore;
 
@@ -19,29 +16,17 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static com.workdone.backend.joboffer.eligibility.Eligibility.Outcome.*;
 import static com.workdone.backend.joboffer.matching.AssessmentBatch.*;
-import static com.workdone.backend.joboffer.matching.MatchingVocabulary.*;
 
 public final class AssessmentEngine {
-    public static final String VERSION = "structured-v1";
+    public static final String VERSION = "structured-v2";
     private static final List<String> ORDER = List.of("ELIGIBILITY", "PERMITTED_BAND", "PRIORITY_SCORE",
             "MATCHING_SCORE", "EVIDENCE_COVERAGE", "PROFILE_PRIORITY", "PROFILE_KEY");
     private static final Set<Eligibility.Dimension> LOCATION = Set.of(Eligibility.Dimension.WORK_MODE, Eligibility.Dimension.GEOGRAPHY,
             Eligibility.Dimension.OFFICE, Eligibility.Dimension.RELOCATION, Eligibility.Dimension.TIME_ZONE);
-    private static final Map<SearchProfile.Key, Set<Role>> PROFILE_ROLES = Map.of(
-            SearchProfile.Key.JAVA_BACKEND, Set.of(Role.BACKEND_DEVELOPER),
-            SearchProfile.Key.FULL_STACK, Set.of(Role.FULL_STACK_DEVELOPER, Role.FRONTEND_DEVELOPER),
-            SearchProfile.Key.INTEGRATION_AUTOMATION, Set.of(Role.INTEGRATION_SPECIALIST, Role.AUTOMATION_SPECIALIST, Role.IMPLEMENTATION_SPECIALIST),
-            SearchProfile.Key.QA_TESTING, Set.of(Role.QA_TESTER, Role.QA_AUTOMATION),
-            SearchProfile.Key.DATA_ANALYST, Set.of(Role.DATA_ANALYST),
-            SearchProfile.Key.TECHNICAL_SUPPORT, Set.of(Role.TECHNICAL_SUPPORT, Role.IMPLEMENTATION_SPECIALIST),
-            SearchProfile.Key.FREELANCE_DEVELOPER, Set.of(Role.BACKEND_DEVELOPER, Role.FULL_STACK_DEVELOPER, Role.SOFTWARE_DEVELOPER,
-                    Role.INTEGRATION_SPECIALIST, Role.FRONTEND_DEVELOPER, Role.AUTOMATION_SPECIALIST),
-            SearchProfile.Key.AI_TRAINING_EVALUATION, Set.of(Role.AI_EVALUATION));
     private static final Comparator<Assessment> PRIMARY = Comparator
             .comparing((Assessment value) -> value.eligibility() != EXCLUDED).reversed()
             .thenComparing(Comparator.comparingInt(AssessmentEngine::bandRank).reversed())
@@ -64,22 +49,23 @@ public final class AssessmentEngine {
     }
 
     public AssessmentBatch evaluate(JobOfferRecord offer, Context context) {
-        var requirements = OfferRequirements.extract(offer);
+        var analysis = OfferRequirements.analyze(offer);
+        var requirements = analysis.requirements();
         var asOf = context.evaluatedAt().atOffset(ZoneOffset.UTC).toLocalDate();
         var eligibilityContext = new EligibilityEvaluator.Context(asOf, context.rates(), 7);
         ApprovedEvidence candidate = null;
         var assessments = new ArrayList<Assessment>();
         for (var profile : context.profiles()) {
-            if (!profile.settings().enabled() || !applicable(offer, requirements, profile)) continue;
+            var roles = ProfileApplicability.match(offer, analysis, profile);
+            if (roles.isEmpty()) continue;
             var eligibility = EligibilityEvaluator.evaluate(offer, profile.settings(), eligibilityContext);
             if (!eligibility.matchingAllowed()) {
                 assessments.add(excluded(profile, eligibility, null));
                 continue;
             }
             if (candidate == null) candidate = new ApprovedEvidence(context.candidate().entries());
-            var orderedRoles = requirements.roles().stream().filter(roles(profile.settings())::contains).toList();
             var qualifications = Qualification.evaluate(requirements, candidate, eligibility, profile.settings().preferences().experience(),
-                    orderedRoles.isEmpty() ? requirements.roles() : orderedRoles, asOf);
+                    roles.orElseThrow(), asOf);
             if (qualifications.confirmedIncompatibility()) assessments.add(excluded(profile, eligibility, qualifications));
             else assessments.add(score(offer, context, profile, eligibility, qualifications));
         }
@@ -94,38 +80,6 @@ public final class AssessmentEngine {
 
     public AssessmentBatch enrich(JobOfferRecord offer, AssessmentBatch deterministic, SemanticSignal semantic) {
         return deterministic.withSemantic(semantic.diagnostic(offer, deterministic));
-    }
-
-    static boolean applicable(JobOfferRecord offer, OfferRequirements evidence, Profile profile) {
-        var key = profile.revision().key();
-        var settings = profile.settings();
-        var target = SearchPlanner.target(key, settings);
-        var type = offer.opportunityType();
-        boolean freelance = type.freelance() || type == Opportunity.Type.UNKNOWN
-                && offer.sourceMetadata() != null && offer.sourceMetadata().employmentTypes() != null
-                && offer.sourceMetadata().employmentTypes().stream().map(MatchingVocabulary::fold).anyMatch("freelance"::equals);
-        if (target == null || freelance && target == SearchContext.Target.EMPLOYMENT
-                || !freelance && target == SearchContext.Target.FREELANCE) return false;
-
-        String title = fold(offer.title());
-        var knownSkills = evidence.skills().stream().flatMap(req -> req.alternatives().stream()).distinct().toList();
-        var criteria = settings.criteria();
-        boolean constrained = matches(criteria.required(), title, knownSkills) || matches(criteria.preferred(), title, knownSkills);
-        if (key == SearchProfile.Key.OTHER_INCOME) {
-            return criteria.required() != null && !criteria.required().isEmpty()
-                    ? criteria.required().stream().allMatch(label -> matches(List.of(label), title, knownSkills)) : constrained;
-        }
-        return evidence.roles().stream().anyMatch(roles(settings)::contains) || constrained || matches(criteria.keywords(), title, knownSkills);
-    }
-
-    private static List<Role> roles(SearchProfile.Settings settings) {
-        return settings.roles().stream().flatMap(selected -> PROFILE_ROLES.getOrDefault(selected, Set.of()).stream()).distinct().toList();
-    }
-
-    private static boolean matches(List<String> labels, String title, List<String> requirements) {
-        if (labels == null) return false;
-        return labels.stream().anyMatch(label -> contains(title, fold(label))
-                || MatchingVocabulary.skills(label).stream().anyMatch(requirements::contains));
     }
 
     private static Assessment excluded(Profile profile, Eligibility.Result eligibility, Qualification.Result qualifications) {

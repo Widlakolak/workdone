@@ -428,11 +428,94 @@ pomiaru na sprzęcie docelowym. [Protokół E5](EMBEDDINGS.md#pomiary)
 ## Realne oferty 05D.3
 
 Przygotowałem pomiar deterministycznego `STRUCTURED_V1` na własnych
-zatwierdzonych faktach, profilach i ofertach. Pomiar produkcyjnej próbki
-czeka na dane z QNAP, odrębne oferty, przegląd etykiet i zatwierdzenie
-kontekstu. Testy backendu w CI porównują pełne raporty syntetyczne po
+zatwierdzonych faktach, profilach i ofertach. W 05D.3b wykonałem lokalny
+pomiar bazowy na 50 rzeczywistych ofertach i dziewięciu profilach.
+Testy backendu w CI porównują pełne raporty syntetyczne po
 SHA-256. Zapisane projekcje mogę sprawdzić przez `bash infra/evaluation/check-synthetic.sh`
 po uruchomieniu `offlineMatchingEvaluation`.
+
+### Wynik bazowy 05D.3b
+
+Punkt odniesienia to `2a0ea0c38411b25f1ca2550e8fc6cf4f02e399d3`,
+`structured-v1` i `pl-en-v1`. Podział obejmuje 35 ofert `CALIBRATION`
+i 15 `HOLDOUT`. Poniższe wyniki dotyczą wyłącznie `CALIBRATION`.
+
+| Miara | CALIBRATION |
+| --- | ---: |
+| Liczba ocenianych ofert | 35 |
+| Zastosowano profil | 12/35 |
+| `NO_APPLICABLE_PROFILE` | 23/35 |
+| `REVIEW_REQUIRED` | 11/35 |
+| `EXCLUDED` | 1/35 |
+| Dopuszczone do raportu | 0/35 |
+| Recall routingu (`ELIGIBLE + RELEVANT`) | 0/1 |
+| Zadeklarowana przydatność `RELEVANT` | 8/35 |
+| Przydatne oferty pominięte przed oceną | 5/8 |
+| Błędne twarde włączenia według ewaluatora | 5/6 |
+| Błędne twarde wykluczenia według ewaluatora | 0/0, niezdefiniowane |
+| Precyzja | niezdefiniowana przy pustym rankingu |
+
+To próba diagnostyczna. Jej dobór i liczebność ograniczają wnioski do
+analizowanych ofert. Baza wskazała, że ogólna rola `SOFTWARE_DEVELOPER`
+może zatrzymać ofertę dotyczącą aplikacji Java przed oceną kwalifikacji.
+Zamrożone dane, etykiety, profil i pełne raporty trzymam lokalnie poza Gitem.
+
+### Odbiór 05D.4a
+
+Rozpoznanie roli poprzedza zastosowanie profilu. Dla ogólnego stanowiska
+programistycznego łączę sygnały z tytułu, jawnych wymagań, obowiązków
+i strukturalnego listingu. Java z sygnałem pracy backendowej może dać
+`BACKEND_DEVELOPER`, a zakres po stronie serwera i klienta może dać również
+`FULL_STACK_DEVELOPER`. Jawny backend z innym głównym stosem zachowuje
+swoją rolę. Warianty PL–EN korzystają ze wspólnego słownika z oceną roli
+kandydata. Ogólny `AI Engineer`, `GTM AI Engineer` i niejednoznaczny
+`Test Engineer` wymagają potwierdzenia zakresem pracy lub, dla testowania,
+dowodem kontekstu oprogramowania. Zatwierdzony zakres pracy kandydata może
+potwierdzić taką rolę w ocenie roli. Pomiar stażu nadal korzysta z osobnych
+dowodów i dotychczasowych reguł.
+
+W projekcie jawny zakres integracji, automatyzacji lub budowy aplikacji
+może wystarczyć do rozpoznania technicznego zlecenia. Typ okazji i cel
+`SearchPlanner.target` nadal ograniczają ocenę. Kryteria wyszukiwania
+nie nadpisują rozpoznanej roli. Profil `OTHER_INCOME` zachowuje swoje
+jawne reguły kryteriów. Dodałem nagłówki zakresu prac i innych ofert oraz
+ograniczoną analizę fraz opisujących obowiązki. Sygnały roli nie stają
+się wymaganiami obowiązkowymi, dowodami o kandydacie ani potwierdzeniem
+dostępności projektu. Dokładniejsze rozpoznanie sekcji i wymagań
+`REQUIRED`/`PREFERRED` zostawiam do 05D.4b. Dalsze decyzje o kwalifikacji,
+punktacji i routingu opieram na kolejnych wynikach `CALIBRATION`.
+
+Nowe oceny zapisują `structured-v2` i `pl-en-v2`. Schematy wejścia
+`real-matching-context-v1` i `real-matching-observations-v1` oraz raportu
+`real-opportunity-evaluation-v1` pozostają zgodne. Po sprawdzeniu PR
+na JDK 21 uruchamiam tylko `CALIBRATION`. Używam tych samych zatwierdzonych
+plików, etykiet, profili i przypiętego `evaluatedAt`. `eval_dir` wskazuje
+istniejący katalog prywatny z bezwzględną ścieżką poza checkoutem.
+Raport zapisuję pod nową nazwą.
+
+```bash
+umask 077
+(cd backend && \
+  WORKDONE_MATCHING_CONTEXT="$eval_dir/context.json" \
+  WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
+  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-05d4a-calibration.json" \
+  WORKDONE_MATCHING_SUBSET=CALIBRATION \
+  bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
+```
+
+Porównuję zastosowanie profili, pierwszą przyczynę pominięcia,
+kwalifikację, błędy twardych reguł i routing z raportem bazowym dla tych
+samych 35 ofert. Odbiór na rzeczywistych danych czeka na ten pomiar.
+`HOLDOUT` pozostaje zamrożony do końca kalibracji.
+
+Na `quality-v1` z kontekstem `quality-context-v1` oba raporty syntetyczne
+mają ten sam SHA-256 co na `2a0ea0c`. Zastosowanie profilu wynosi 19/20,
+recall routingu 7/11, a do raportu można dopuścić 11/20 okazji objętych
+planem. Przypadek ręcznego scalania zestawień pozostaje bez profilu
+technicznego. Nowe scenariusze obejmują tytuły ogólne, dowody z listingu,
+zakresy technicznych zleceń i przypadki błędnego przypisania. Na bazowej
+rewizji 57 z 90 tych przypadków kończy się błędem asercji. Po zmianie
+przechodzi wszystkich 90 oraz test zgodności formatu `CALIBRATION`.
 
 ### Odczyt QNAP
 

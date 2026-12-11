@@ -192,9 +192,12 @@ rozliczenia. W [imporcie ręcznym](infra/MANUAL-IMPORT.md) można określić
 zakres prac, godziny, oba terminy i sposób rozliczenia.
 
 W trybie strukturalnym kwalifikowalność poprzedza ocenę dowodów dla
-każdego profilu. Wynik dopasowania, priorytet i pokrycie dowodami mają
-osobne pola. Podgląd i historia są dostępne właścicielowi według
-konkretnej rewizji oferty. [API i historia ocen](infra/MATCHING.md#api-i-historia)
+każdego zastosowanego profilu. W 05D.4a ogólny tytuł programistyczny
+można doprecyzować na podstawie stosu i zakresu pracy. Profil freelance
+obsługuje też techniczne zlecenia opisane jako zadanie. Wynik dopasowania,
+priorytet i pokrycie dowodami mają osobne pola. Podgląd i historia są
+dostępne właścicielowi według konkretnej rewizji oferty.
+[Reguły, API i historia ocen](infra/MATCHING.md)
 
 ## ⚙️ Jak działa pipeline ofert
 
@@ -348,7 +351,9 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [ ] **05D** Kalibracja punktacji, ocena na realnych ofertach i dostrojenie progów. Odbiór produkcyjny pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
   - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).
-  - **05D.3 — procedura i ewaluator gotowe do zebrania próbki.** Eksport z QNAP, zatwierdzenie profilu i etykiet oraz właściwy pomiar pozostają do wykonania. Kalibracja należy do 05D.4. [Procedura i ograniczenia](infra/MATCHING-QUALITY.md#realne-oferty-05d3).
+  - **05D.3b — lokalny pomiar bazowy zakończony.** Z 35 ofert `CALIBRATION` profil zastosował się do 12. Do raportu nie weszła żadna oferta. Podział 35/15 i zatwierdzone dane są zamrożone do dalszych porównań. [Wyniki i ograniczenia](infra/MATCHING-QUALITY.md#wynik-bazowy-05d3b).
+  - **05D.4a — rozpoznawanie ról i zastosowanie profili zaimplementowane.** Zakres obejmuje ogólne stanowiska programistyczne, warianty PL–EN i techniczne zlecenia. Odbiór czeka na ponowny lokalny pomiar `CALIBRATION`. [Reguły i komenda odbioru](infra/MATCHING-QUALITY.md#odbiór-05d4a).
+  - **05D.4b — planowane.** Dokładniejsza ekstrakcja wymagań obowiązkowych, preferencji i obowiązków. Dalsza kalibracja kwalifikacji, punktacji i routingu zależy od wyników `CALIBRATION`. `HOLDOUT` służy do sprawdzenia zamrożonych decyzji.
 - [ ] **06A** Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
