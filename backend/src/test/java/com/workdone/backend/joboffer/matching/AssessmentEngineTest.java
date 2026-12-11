@@ -9,6 +9,7 @@ import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.matching.semantic.Embedding;
 import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.eligibility.ExchangeRates;
 import com.workdone.backend.joboffer.eligibility.RequirementEvidence;
 import com.workdone.backend.profile.domain.CandidateFact;
 import com.workdone.backend.profile.domain.CandidateReview;
@@ -18,10 +19,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.workdone.backend.configuration.Preferences.*;
@@ -315,6 +318,116 @@ class AssessmentEngineTest {
                 null, null, null, null, null, new Opportunity(Opportunity.Type.FREELANCE_PROJECT, Opportunity.Origin.OWNER_DECLARED, null)));
         assertThat(engine.evaluate(project, context(List.of(backend(true, List.of()), freelance), candidate())).primaryProfile())
                 .isEqualTo(SearchProfile.Key.FREELANCE_DEVELOPER);
+    }
+
+    @Test
+    void assessesScopeBeforeQualificationAndPreservesUnknownScope() {
+        var context = context(List.of(backend(true, List.of())), candidate());
+        var offer = job("Senior Java Backend Developer", "Requirements:\nJava.").withSourceMetadata(null);
+        var excluded = engine.evaluate(offer.withRawDescription("Candidates must be based in Ireland.\nRequirements:\nJava."), context).primary();
+        assertThat(excluded.eligibility()).isEqualTo(Eligibility.Outcome.EXCLUDED);
+        assertThat(excluded.findings()).extracting(AssessmentBatch.Rule::reason)
+                .contains(Eligibility.Reason.SCOPE_EXCLUDED, Eligibility.Reason.MODE_UNKNOWN);
+        assertThat(excluded.qualification()).isNull();
+        var unknown = engine.evaluate(offer.withRawDescription("Fully remote.\nRequirements:\nJava."), context).primary();
+        assertThat(unknown.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(unknown.findings()).extracting(AssessmentBatch.Rule::reason).contains(Eligibility.Reason.SCOPE_UNKNOWN);
+        var allowed = engine.evaluate(offer.withRawDescription("""
+                Remote within the EEA.
+                Requirements:
+                Java and Spring Boot.
+                3 years of commercial experience with Java.
+                """), context).primary();
+        assertThat(allowed.eligibility()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
+        assertThat(allowed.restrictions().instant()).isTrue();
+    }
+
+    @Test
+    void selectsProvenWorkAndSalaryAlternativesWithPinnedExchangeRates() {
+        var base = backend(true, List.of());
+        var employment = new Money(new BigDecimal("8000"), "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT);
+        var invoice = new Money(new BigDecimal("10000"), "PLN", Period.MONTHLY, Basis.INVOICE, Contract.BUSINESS_TO_BUSINESS);
+        var remuneration = new Remuneration(null, null, null, null, List.of(
+                new SalaryRule(employment, null, null, false, null, null, null, false),
+                new SalaryRule(invoice, null, Vat.EXCLUDED, false, null, null, null, false)));
+        var settings = base.settings();
+        var profile = new AssessmentEngine.Profile(base.revision(), new SearchProfile.Settings(settings.schemaVersion(),
+                settings.displayName(), settings.enabled(), settings.priority(), settings.roles(), settings.criteria(),
+                new Preferences(settings.preferences().location(), remuneration, settings.preferences().experience(), settings.preferences().operations())));
+        var offer = job("Senior Java Backend Developer", """
+                Remote or hybrid
+                For the hybrid option: 3 days per week onsite.
+                Office location: Berlin
+                Requirements:
+                Java and Spring Boot.
+                """).withSalaryRange("10 000 - 13 000 PLN Net per month - B2B; 2 000 - 2 500 EUR Gross per month - Permanent");
+        var rates = new ExchangeRates("synthetic snapshot", LocalDate.of(2026, 11, 24), "PLN", Map.of("EUR", new BigDecimal("4.25")));
+        var context = new AssessmentEngine.Context(1, 1L, candidate(), 1L, NOW, List.of(profile), rates);
+        var result = engine.evaluate(offer, context);
+        assertThat(engine.evaluate(offer, context)).isEqualTo(result);
+        assertThat(result.primary().eligibility()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
+        assertThat(result.primary().rates()).containsExactly(new AssessmentBatch.ExchangeProvenance(rates.source(), rates.effectiveDate()));
+        assertThat(result.primary().priority().location()).isEqualTo(100);
+        var stale = new AssessmentEngine.Context(1, 1L, candidate(), 1L, NOW.plus(Duration.ofDays(1)), List.of(profile), rates);
+        assertThat(engine.evaluate(offer, stale).primary().eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(engine.evaluate(offer, stale).primary().findings()).extracting(AssessmentBatch.Rule::reason)
+                .contains(Eligibility.Reason.SALARY_RATE_STALE);
+        var offline = engine.evaluate(offer, context(List.of(profile), candidate())).primary();
+        assertThat(offline.findings()).extracting(AssessmentBatch.Rule::reason).contains(Eligibility.Reason.SALARY_RATE_UNAVAILABLE);
+    }
+
+    @Test
+    void scoresTheConfirmedHybridOptionWhenRemoteScopeExcludesHome() {
+        var base = backend(true, List.of());
+        var settings = base.settings();
+        var location = new Location(List.of(WorkMode.REMOTE, WorkMode.HYBRID), List.of("PL"), null, null,
+                List.of(new City("Warsaw", "PL", List.of(WorkMode.HYBRID), 1, false)), null, null,
+                null, null, null, null, "PL", null);
+        var profile = new AssessmentEngine.Profile(base.revision(), new SearchProfile.Settings(settings.schemaVersion(),
+                settings.displayName(), settings.enabled(), settings.priority(), settings.roles(), settings.criteria(),
+                new Preferences(location, null, settings.preferences().experience(), settings.preferences().operations())));
+        var offer = job("Senior Java Backend Developer", """
+                Remote or hybrid.
+                Remote from Ireland.
+                Hybrid option:
+                Office location:
+                Warsaw
+                1 day per week onsite.
+                Requirements:
+                Java and Spring Boot.
+                """).withSourceMetadata(null);
+        var result = engine.evaluate(offer, context(List.of(profile), candidate())).primary();
+        assertThat(result.eligibility()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
+        assertThat(result.priority().location()).isEqualTo(85);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"OPEN,false,false,2026-12-01T10:00:01Z,ELIGIBLE",
+            "OPEN,false,false,2026-12-01T10:00:00Z,EXCLUDED", "UNAVAILABLE,false,false,,EXCLUDED",
+            "UNKNOWN,false,false,,REVIEW_REQUIRED", ",false,false,,REVIEW_REQUIRED", "OPEN,,false,,REVIEW_REQUIRED",
+            "OPEN,true,false,,REVIEW_REQUIRED", "OPEN,false,true,,REVIEW_REQUIRED", "OPEN,false,false,invalid,REVIEW_REQUIRED"})
+    void checksMarketplaceAccessAtEvaluationTime(Opportunity.Availability availability, Boolean plusOnly, Boolean personal,
+                                                 String deadline, Eligibility.Outcome outcome) {
+        var project = new Opportunity.Project(null, null, null, "2026-11-30T00:00:00Z", deadline, null,
+                availability, null, null, null, plusOnly, personal, true);
+        var opportunity = new Opportunity(Opportunity.Type.FREELANCE_PROJECT, Opportunity.Origin.MARKETPLACE_CLASSIFIED, project);
+        var offer = job("Senior Java Backend Developer", "Requirements:\nJava and Spring Boot.")
+                .withSourceMetadata(new SourceMetadata("Poland", null, "REMOTE", List.of("freelance"),
+                        null, null, null, null, null, opportunity));
+        var freelance = profile(SearchProfile.Key.FREELANCE_DEVELOPER, true, Priority.MAIN, List.of(), List.of("java"), null);
+        var context = context(List.of(freelance), candidate());
+        var assessment = engine.evaluate(offer, context).primary();
+        assertThat(assessment.eligibility()).isEqualTo(outcome);
+        if (outcome == Eligibility.Outcome.ELIGIBLE) {
+            assertThat(assessment.restrictions().digest()).isTrue();
+        } else {
+            assertThat(assessment.restrictions().instant()).isFalse();
+            assertThat(assessment.restrictions().digest()).isFalse();
+        }
+        var missingProject = new Opportunity(opportunity.type(), opportunity.origin(), null);
+        var missing = offer.withSourceMetadata(new SourceMetadata("Poland", null, "REMOTE", null,
+                null, null, null, null, null, missingProject));
+        assertThat(engine.evaluate(missing, context).primary().restrictions().digest()).isFalse();
     }
 
     static JobOfferRecord job(String title, String body) {

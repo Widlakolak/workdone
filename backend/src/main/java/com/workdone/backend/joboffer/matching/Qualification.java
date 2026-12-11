@@ -247,7 +247,8 @@ public final class Qualification {
     }
 
     private static List<Rated> seniority(Eligibility.Result eligibility, OfferRequirements requirements) {
-        if (requirements.seniority() == Preferences.Seniority.UNKNOWN && !requirements.seniorityConflict()) return List.of();
+        if (requirements.seniority() == Preferences.Seniority.UNKNOWN && !requirements.seniorityConflict()
+                && eligibility.requirements().seniorityAlternatives() == null) return List.of();
         return eligibility.findings().stream().filter(f -> f.dimension() == Eligibility.Dimension.SENIORITY)
                 .findFirst().map(f -> List.of(new Rated(finding("seniority", f.reason().name(),
                         switch (f.reason()) {

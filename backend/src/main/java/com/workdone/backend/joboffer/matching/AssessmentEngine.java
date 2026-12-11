@@ -22,7 +22,7 @@ import static com.workdone.backend.joboffer.eligibility.Eligibility.Outcome.*;
 import static com.workdone.backend.joboffer.matching.AssessmentBatch.*;
 
 public final class AssessmentEngine {
-    public static final String VERSION = "structured-v5";
+    public static final String VERSION = "structured-v6";
     private static final List<String> ORDER = List.of("ELIGIBILITY", "PERMITTED_BAND", "PRIORITY_SCORE",
             "MATCHING_SCORE", "EVIDENCE_COVERAGE", "PROFILE_PRIORITY", "PROFILE_KEY");
     private static final Set<Eligibility.Dimension> LOCATION = Set.of(Eligibility.Dimension.WORK_MODE, Eligibility.Dimension.GEOGRAPHY,
@@ -52,7 +52,7 @@ public final class AssessmentEngine {
         var analysis = OfferRequirements.analyze(offer);
         var requirements = analysis.requirements();
         var asOf = context.evaluatedAt().atOffset(ZoneOffset.UTC).toLocalDate();
-        var eligibilityContext = new EligibilityEvaluator.Context(asOf, context.rates(), 7);
+        var eligibilityContext = new EligibilityEvaluator.Context(asOf, context.rates(), 7, context.evaluatedAt());
         ApprovedEvidence candidate = null;
         var assessments = new ArrayList<Assessment>();
         for (var profile : context.profiles()) {
@@ -96,7 +96,7 @@ public final class AssessmentEngine {
         var outcome = eligibility.outcome() == ELIGIBLE && qualification.mandatoryUncertainty() ? REVIEW_REQUIRED : eligibility.outcome();
         var routes = profile.settings().preferences().operations() == null ? null : profile.settings().preferences().operations().notificationRoutes();
         boolean sourceAllows = offer.provenance() != JobOfferRecord.Provenance.MANUAL
-                && (offer.opportunity() == null || !offer.opportunity().restrictsNotification())
+                && (offer.opportunity() == null || !offer.opportunity().restrictsNotification(context.evaluatedAt()))
                 && (eligibility.employerPosting() == null || !Boolean.FALSE.equals(eligibility.employerPosting().publiclyListed()));
         boolean instantAllowed = outcome == ELIGIBLE && eligibility.instantAllowed() && allowed(routes, Preferences.Route.INSTANT) && sourceAllows;
         var band = band(priority.score(), matching, qualification.coverage(), instantAllowed, qualification.mandatoryUncertainty());
@@ -151,9 +151,10 @@ public final class AssessmentEngine {
         if (findings.stream().anyMatch(f -> f.outcome() == EMERGENCY_ONLY)) return 25;
         if (findings.isEmpty() || findings.stream().anyMatch(f -> f.outcome() == REVIEW_REQUIRED
                 || f.status() != Eligibility.EvidenceStatus.CONFIRMED)) return 50;
-        var modes = result.work().modes();
-        if (modes.contains(Preferences.WorkMode.REMOTE)) return 100;
-        if (modes.contains(Preferences.WorkMode.HYBRID) && policy != null
+        var mode = findings.stream().filter(f -> f.reason() == Eligibility.Reason.MODE_ALLOWED)
+                .map(Eligibility.Finding::evidence).findFirst().orElse(null);
+        if (Preferences.WorkMode.REMOTE.name().equals(mode)) return 100;
+        if (Preferences.WorkMode.HYBRID.name().equals(mode) && policy != null
                 && (policy.workModes() != null && policy.workModes().contains(Preferences.WorkMode.HYBRID)
                 || policy.cities() != null && policy.cities().stream().anyMatch(city -> city.modes() != null
                     && city.modes().contains(Preferences.WorkMode.HYBRID)))) return 85;

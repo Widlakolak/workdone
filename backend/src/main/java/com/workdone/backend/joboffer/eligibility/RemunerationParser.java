@@ -16,6 +16,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -31,13 +32,28 @@ public final class RemunerationParser {
         }
     }
     public record Range(BigDecimal minimum, BigDecimal maximum, String currency, Period period, Basis basis,
-                        Contract contract, Vat vat, Workload workload, Source source, String original) {}
+                        Contract contract, Vat vat, Workload workload, Source source, String original,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean estimated) {
+        Range(BigDecimal minimum, BigDecimal maximum, String currency, Period period, Basis basis, Contract contract,
+              Vat vat, Workload workload, Source source, String original) {
+            this(minimum, maximum, currency, period, basis, contract, vat, workload, source, original, null);
+        }
+    }
     public record Parsed(Status status, List<Range> alternatives) {}
 
-    private static final Pattern DESCRIPTION = Pattern.compile("(?imU)^\\h*(?:salary(?: range)?|compensation|wynagrodzenie|"
-            + "stawka|fixed budget|budżet projektu)\\h*:\\h*[^\\n]{1,320}");
-    private static final Pattern MONEY_LABEL = Pattern.compile("(?iu)\\b(?:salary(?: range)?|compensation|wynagrodzenie|stawka|"
-            + "fixed budget|budzet projektu|budget)\\s*:");
+    private static final String LABEL = "salary(?: range)?|compensation|wynagrodzenie|stawka|fixed budget|budżet projektu|"
+            + "planowany budżet na całość wdrożenia|project budget|budżet|budget";
+    private static final Pattern DESCRIPTION = Pattern.compile("(?imU)^\\h*(?:" + LABEL
+            + ")\\h*[:\\t]\\h*(?:\\R\\h*)?[^\\n]{1,320}\\h*$");
+    private static final Pattern MONEY_LABEL = Pattern.compile("(?iuU)^\\h*(?:" + LABEL + "|budzet projektu|"
+            + "planowany budzet na calosc wdrozenia|budzet)\\h*[:\\t]\\h*");
+    private static final Pattern MISSING = Pattern.compile("(?iuU)(?:(?:wynagrodzenie|budżet|salary|budget)\\h+)?"
+            + "(?:n/?a|not disclosed|undisclosed|nieujawnion[ey]|nie podano|do uzgodnienia|do negocjacji|"
+            + "competitive(?: salary)?|negotiable|depending on experience|doe)[.!]?");
+    private static final Pattern ESTIMATED = term("approx(?:imately)?\\.?|around|estimated|okolo|orientacyjnie|szacunkowo");
+    private static final Pattern PROJECT_LABEL = term("fixed budget|project budget|budzet projektu|budzet na calosc wdrozenia");
+    private static final Pattern PLN_SYMBOL = Pattern.compile("(?iuU)(?<!\\p{L})zł(?!\\p{L})");
+    private static final Pattern AMOUNT_LINE = Pattern.compile("(?iu)^\\h*(?:\\d|(?:od|do|from|up to)\\h+\\d|[€£$]).*");
     private static final Pattern CURRENCY = Pattern.compile("(?<![\\p{L}\\p{N}])([A-Z]{3})(?![\\p{L}\\p{N}])");
     private static final Pattern VAT_EXCLUDED = Pattern.compile("(?iu)(?:\\+\\s*VAT|\\b(?:excluding|excl\\.?|without|bez)\\s+VAT\\b)");
     private static final Pattern VAT_INCLUDED = Pattern.compile("(?iu)\\b(?:including|incl\\.?|with|z)\\s+VAT\\b");
@@ -45,9 +61,9 @@ public final class RemunerationParser {
     private static final Pattern NET = Pattern.compile("(?iu)\\b(?:net|netto|take.home)\\b");
     private static final Pattern INVOICE = Pattern.compile("(?iu)\\b(?:invoice|faktura|fakture|fakturze)\\b");
     private static final Map<Contract, Pattern> CONTRACTS = Map.of(
-            Contract.EMPLOYMENT, term("uop|umowa o prace|employment contract"),
+            Contract.EMPLOYMENT, term("uop|umowa o prace|employment contract|permanent(?: employment| contract)?"),
             Contract.BUSINESS_TO_BUSINESS, term("b2b|business.to.business|self.employed"),
-            Contract.CIVIL_CONTRACT, term("umowa zlecenie|umowa o dzielo|civil contract"),
+            Contract.CIVIL_CONTRACT, term("umowa[- ]zlecenie|umowa o dzielo|civil(?: law)? contract|contract of mandate|uz|uod"),
             Contract.FREELANCE, term("freelance|freelancer|freelancing"));
     private static final Map<Period, Pattern> PERIODS = Map.of(
             Period.HOURLY, term("hourly|per hour|an hour|za godzine|godzinowo"),
@@ -68,11 +84,11 @@ public final class RemunerationParser {
 
     private RemunerationParser() {}
 
-    public static Parsed parse(JobOfferRecord offer) { return parse(offer, OfferText.text(offer.rawDescription())); }
+    public static Parsed parse(JobOfferRecord offer) { return parse(offer, OfferText.eligibilityText(offer.rawDescription())); }
 
     static Parsed parse(JobOfferRecord offer, String description) {
         var reportedContracts = contracts(offer);
-        var work = workload(offer, description);
+        var work = workload(offer, DESCRIPTION.matcher(description).replaceAll(""));
         var metadata = offer.sourceMetadata();
         if (metadata != null && metadata.listing() != null && metadata.listing().remuneration() != null) {
             var listed = listingRemuneration(metadata.listing().remuneration(), work);
@@ -84,11 +100,12 @@ public final class RemunerationParser {
         if (opportunity != null && opportunity.project() != null
                 && opportunity.origin() == Opportunity.Origin.MARKETPLACE_CLASSIFIED) {
             var budget = opportunity.project().advertisedBudget();
-            if (budget == null || budget.minimum() == null && budget.maximum() == null)
-                return new Parsed(Status.MISSING, List.of());
-            return finish(List.of(new Range(budget.minimum(), budget.maximum(), currency(budget.currency()),
-                    structuredPeriod(budget.period()), null, Contract.FREELANCE, null, work,
-                    Source.ADVERTISED_PROJECT_BUDGET, null)), false);
+            if (budget != null && (budget.minimum() != null || budget.maximum() != null)) {
+                var range = new Range(budget.minimum(), budget.maximum(), currency(budget.currency()),
+                        structuredPeriod(budget.period()), null, Contract.FREELANCE, null, work,
+                        Source.ADVERTISED_PROJECT_BUDGET, null);
+                return finish(List.of(range), inverted(range.minimum(), range.maximum()));
+            }
         }
         var raw = offer.rawSalary();
         if (raw != null && offer.provenance() == JobOfferRecord.Provenance.MANUAL) {
@@ -99,36 +116,53 @@ public final class RemunerationParser {
                     field(raw, "salaryVat", Vat.class), work, Source.MANUAL_FIELDS,
                     OfferText.bounded(offer.salaryRange(), 240))), false);
         }
+        var salaryText = OfferText.bounded(offer.salaryRange(), 960);
+        var salaryClauses = split(salaryText);
         if (raw != null && (present(raw.get("salaryMin")) || present(raw.get("salaryMax")))
-                && parseContracts(offer.salaryRange()).size() < 2) {
+                && salaryClauses.size() <= 1) {
             return structured(raw, offer.salaryRange(), single(reportedContracts), work);
         }
         var clauses = new ArrayList<String>();
         Source source;
-        if (present(offer.salaryRange()) && !offer.salaryRange().strip().matches("(?iu)n/?a|not disclosed|undisclosed|do uzgodnienia|"
-                + "competitive(?: salary)?|negotiable|depending on experience|doe|wynagrodzenie do uzgodnienia")) {
+        if (present(salaryText) && !missing(salaryText)) {
+            if (offer.salaryRange().length() > 960) return new Parsed(Status.INVALID, List.of());
             source = Source.SALARY_TEXT;
-            clauses.addAll(split(OfferText.bounded(offer.salaryRange(), 960)));
+            clauses.addAll(salaryClauses);
         } else {
             source = Source.LABELED_DESCRIPTION;
             var matcher = DESCRIPTION.matcher(description);
-            while (matcher.find() && clauses.size() < 4) {
-                clauses.addAll(split(matcher.group()));
+            while (matcher.find() && clauses.size() <= 4) {
+                clauses.addAll(split(matcher.group().replaceFirst("[:\\t]\\h*\\R\\h*", ": ")));
+                // Other amount lines can follow a label, each with its own explicit contract.
+                int start = matcher.end() + 1;
+                while (start < description.length() && clauses.size() <= 4) {
+                    int end = description.indexOf('\n', start);
+                    if (end < 0) end = description.length();
+                    var continuation = description.substring(start, end);
+                    if (!AMOUNT_LINE.matcher(continuation).matches() || parseContracts(continuation).isEmpty()) break;
+                    clauses.add(continuation);
+                    start = end + 1;
+                }
+            }
+            if (clauses.isEmpty() && offer.opportunityType().freelance()) {
+                // In a project description, accept a standalone amount only when it explicitly has a currency and a rate.
+                description.lines().filter(line -> line.length() <= 100 && line.matches("(?iu)^\\d.*(?:/h|za godzinę)[.]?$"))
+                        .limit(5).forEach(clauses::add);
             }
         }
-        if (clauses.isEmpty()) return new Parsed(Status.MISSING, List.of());
         var ranges = new ArrayList<Range>();
         boolean invalid = clauses.size() > 4;
         for (var clause : clauses.stream().limit(4).toList()) {
+            if (missing(clause)) continue;
             var range = textRange(clause, source, single(reportedContracts), work);
             if (range == null) invalid = true;
             else ranges.add(range);
         }
-        boolean conflict = ranges.stream().filter(r -> r.contract != null).anyMatch(a -> ranges.stream()
-                .anyMatch(b -> a != b && a.contract == b.contract && a.basis == b.basis && a.period == b.period
-                        && java.util.Objects.equals(a.currency, b.currency)
-                        && (!java.util.Objects.equals(a.minimum, b.minimum) || !java.util.Objects.equals(a.maximum, b.maximum))));
-        return finish(ranges, invalid || conflict);
+        return ranges.isEmpty() && !invalid ? new Parsed(Status.MISSING, List.of()) : finish(ranges, invalid);
+    }
+
+    private static boolean missing(String text) {
+        return !present(text) || MISSING.matcher(MONEY_LABEL.matcher(text).replaceFirst("").strip()).matches();
     }
 
     private static Parsed listingRemuneration(List<SourceMetadata.Pay> pay, Workload workload) {
@@ -170,23 +204,36 @@ public final class RemunerationParser {
         var max = amount(fields.get("salaryMax"));
         if (present(fields.get("salaryMin")) && min == null || present(fields.get("salaryMax")) && max == null
                 || inverted(min, max)) return new Parsed(Status.INVALID, List.of());
-        var contract = single(parseContracts(fields.get("salaryContract")));
-        var folded = OfferText.fold(OfferText.bounded(original, 240));
-        if (contract == null) contract = single(parseContracts(original));
+        var reportedContract = single(parseContracts(fields.get("salaryContract")));
+        var period = structuredPeriod(fields.get("salaryPeriod"));
+        var currency = currency(fields.get("salaryCurrency"));
+        var text = present(original) ? textRange(original, Source.SALARY_TEXT, null, work) : null;
+        boolean disagreement = text != null && (currency != null && text.currency != null && !currency.equals(text.currency)
+                || period != null && text.period != null && period != text.period
+                || min != null && text.minimum != null && !equal(min, text.minimum)
+                || max != null && text.maximum != null && !equal(max, text.maximum));
+        if (reportedContract != null && text != null && text.contract != null
+                && (disagreement || text.contract != reportedContract)) {
+            return new Parsed(Status.INVALID, List.of());
+        }
+        // A display label that describes a different amount cannot supply its tax basis or VAT.
+        var folded = disagreement ? "" : OfferText.fold(OfferText.bounded(original, 240));
+        var contract = reportedContract == null ? single(parseContracts(folded)) : reportedContract;
         if (contract == null) contract = fallbackContract;
         var structuredVat = vat(OfferText.fold(OfferText.bounded(fields.get("salaryVat"), 40)));
         var textVat = vat(folded);
         if (structuredVat != null && textVat != null && structuredVat != textVat) return new Parsed(Status.INVALID, List.of());
         var vat = structuredVat == null ? textVat : structuredVat;
-        var basis = basis(OfferText.fold(OfferText.bounded(fields.get("salaryBasis"), 40)) + " " + folded, contract, vat);
-        var period = structuredPeriod(fields.get("salaryPeriod"));
-        // A provider label can supply missing basis and VAT only for a single structured range.
+        var structuredBasis = basis(OfferText.fold(OfferText.bounded(fields.get("salaryBasis"), 40)), contract, vat);
+        var textBasis = basis(folded, contract, textVat);
+        if (structuredBasis != null && textBasis != null && structuredBasis != textBasis) return new Parsed(Status.INVALID, List.of());
         if (folded.contains(";") || parseContracts(original).size() > 1
                 || VAT_INCLUDED.matcher(folded).find() && VAT_EXCLUDED.matcher(folded).find()
                 || GROSS.matcher(folded).find() && (NET.matcher(folded).find() || vat != null))
             return new Parsed(Status.INVALID, List.of());
-        return finish(List.of(new Range(min, max, currency(fields.get("salaryCurrency")), period, basis,
-                contract, vat, work, Source.PROVIDER_FIELDS, OfferText.bounded(original, 240))), false);
+        return finish(List.of(new Range(min, max, currency, period, structuredBasis == null ? textBasis : structuredBasis,
+                contract, vat, text == null || disagreement ? work : text.workload, Source.PROVIDER_FIELDS,
+                OfferText.bounded(original, 240), text == null || disagreement ? null : text.estimated)), false);
     }
 
     private static Period structuredPeriod(String value) {
@@ -202,10 +249,22 @@ public final class RemunerationParser {
     }
 
     private static Parsed finish(List<Range> ranges, boolean invalid) {
-        if (ranges.isEmpty() || invalid) return new Parsed(Status.INVALID, List.copyOf(ranges));
+        var distinct = ranges.stream().distinct().toList();
+        if (distinct.isEmpty() || invalid || conflicting(distinct)) return new Parsed(Status.INVALID, distinct);
         boolean incomplete = ranges.stream().anyMatch(r -> r.currency == null || r.period == null || r.basis == null
                 || r.contract == null || r.minimum == null || r.maximum == null);
-        return new Parsed(incomplete ? Status.PARTIAL : Status.PARSED, List.copyOf(ranges));
+        return new Parsed(incomplete ? Status.PARTIAL : Status.PARSED, distinct);
+    }
+
+    private static boolean conflicting(List<Range> ranges) {
+        return ranges.stream().anyMatch(a -> ranges.stream().anyMatch(b -> a != b && a.contract == b.contract
+                && a.basis == b.basis && a.period == b.period && a.vat == b.vat
+                && Objects.equals(a.currency, b.currency) && a.workload.equals(b.workload)
+                && (!equal(a.minimum, b.minimum) || !equal(a.maximum, b.maximum))));
+    }
+
+    private static boolean equal(BigDecimal first, BigDecimal second) {
+        return first == null ? second == null : second != null && first.compareTo(second) == 0;
     }
 
     private static Range textRange(String original, Source source, Contract fallback, Workload work) {
@@ -232,16 +291,25 @@ public final class RemunerationParser {
                 default -> Period.FIXED_PROJECT;
             });
         }
+        if (PROJECT_LABEL.matcher(folded).find()) periods.add(Period.FIXED_PROJECT);
         if (periods.size() > 1) return null;
+        boolean estimated = ESTIMATED.matcher(folded).find() || folded.startsWith("planowany budzet");
+        var localWork = workload(original, work.estimatedProjectHours());
+        if (localWork.kind() != WorkloadKind.UNKNOWN || localWork.fraction() != null || localWork.hoursPerWeek() != null) {
+            work = localWork;
+        }
 
-        var text = MONEY_LABEL.matcher(original.replace('\u00a0', ' ').replace('\u202f', ' ')).replaceAll(" ");
+        var text = MONEY_LABEL.matcher(PLN_SYMBOL.matcher(original).replaceAll("PLN").replace('\u00a0', ' ').replace('\u202f', ' ')).replaceAll(" ");
         var majorCurrencies = Pattern.compile("(?iU)\\b(?:pln|eur|usd|gbp)\\b").matcher(text);
         text = majorCurrencies.replaceAll(match -> match.group().toUpperCase(Locale.ROOT));
         for (var pattern : List.of(VAT_EXCLUDED, VAT_INCLUDED, GROSS, NET, INVOICE, SLASH)) text = pattern.matcher(text).replaceAll(" ");
         for (var pattern : PERIODS.values()) text = pattern.matcher(text).replaceAll(" ");
         for (var pattern : CONTRACTS.values()) text = pattern.matcher(text).replaceAll(" ");
         // Match Polish diacritics after preserving uppercase currency tokens.
-        text = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        text = java.text.Normalizer.normalize(text.replace('ł', 'l').replace('Ł', 'L'), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+        text = ESTIMATED.matcher(text).replaceAll(" ");
+        for (var pattern : List.of(FRACTION, HOURS, PART_TIME, FULL_TIME)) text = pattern.matcher(text).replaceAll(" ");
         for (var pattern : PERIODS.values()) text = pattern.matcher(text).replaceAll(" ");
         for (var pattern : CONTRACTS.values()) text = pattern.matcher(text).replaceAll(" ");
         text = MONEY_LABEL.matcher(SLASH.matcher(text).replaceAll(" ")).replaceAll(" ");
@@ -256,6 +324,9 @@ public final class RemunerationParser {
         var currency = currencies.stream().findFirst().map(RemunerationParser::currency).orElse(null);
         var bare = CURRENCY.matcher(text).replaceAll(" ").replaceAll("[€£$()]", " ")
                 .replaceFirst("^[\\s:,]+", "").replaceFirst("[\\s:,.]+$", "").strip();
+        if (!contracts.isEmpty()) bare = bare.replaceFirst("^(?:[-–—,:]+\\h+)", "")
+                .replaceFirst("\\h+[-–—]+$", "").strip();
+        bare = bare.replaceFirst("/\\h*$", "").strip();
         var values = AMOUNTS.matcher(bare);
         if (!values.matches()) return null;
         var left = amount(values.group(2));
@@ -272,7 +343,7 @@ public final class RemunerationParser {
             }
         }
         return new Range(min, max, currency, single(periods), basis, contract, vat, work, source,
-                OfferText.bounded(original, 240));
+                OfferText.bounded(original, 240), estimated ? Boolean.TRUE : null);
     }
 
     private static BigDecimal amount(String value) {
@@ -326,7 +397,13 @@ public final class RemunerationParser {
                 : String.join(" ", offer.sourceMetadata().employmentTypes());
         var meta = offer.sourceMetadata();
         String listed = meta == null || meta.listing() == null ? "" : OfferText.bounded(meta.listing().workload(), 40);
-        String text = OfferText.fold(OfferText.bounded(declared, 320) + "\n" + listed + "\n" + description);
+        var opportunity = offer.opportunity();
+        BigDecimal projectHours = opportunity == null || opportunity.project() == null ? null : opportunity.project().estimatedHours();
+        return workload(OfferText.bounded(declared, 320) + "\n" + listed + "\n" + description, projectHours);
+    }
+
+    private static Workload workload(String original, BigDecimal projectHours) {
+        String text = OfferText.fold(original);
         var fraction = FRACTION.matcher(text);
         BigDecimal scale = null;
         if (fraction.find()) {
@@ -342,9 +419,7 @@ public final class RemunerationParser {
             if (!hours.find() && value.signum() > 0 && value.compareTo(BigDecimal.valueOf(168)) <= 0) hoursPerWeek = value;
         }
         boolean part = PART_TIME.matcher(text).find() || scale != null && scale.compareTo(BigDecimal.ONE) < 0;
-        boolean full = FULL_TIME.matcher(text).find();
-        var opportunity = offer.opportunity();
-        BigDecimal projectHours = opportunity == null || opportunity.project() == null ? null : opportunity.project().estimatedHours();
+        boolean full = FULL_TIME.matcher(text).find() || BigDecimal.ONE.equals(scale);
         return new Workload(part == full ? WorkloadKind.UNKNOWN : part ? WorkloadKind.PART_TIME : WorkloadKind.FULL_TIME,
                 scale, hoursPerWeek, projectHours);
     }
@@ -357,9 +432,10 @@ public final class RemunerationParser {
 
     private static Basis basis(String value, Contract contract, Vat vat) {
         if (GROSS.matcher(value).find()) return Basis.GROSS;
-        if (INVOICE.matcher(value).find() || vat != null && (contract == Contract.BUSINESS_TO_BUSINESS || contract == Contract.FREELANCE))
-            return Basis.INVOICE;
-        return NET.matcher(value).find() ? Basis.NET : null;
+        boolean net = NET.matcher(value).find();
+        if (INVOICE.matcher(value).find() || (vat != null || net) && contract == Contract.BUSINESS_TO_BUSINESS
+                || vat != null && contract == Contract.FREELANCE) return Basis.INVOICE;
+        return net ? Basis.NET : null;
     }
 
     static String currency(String value) {

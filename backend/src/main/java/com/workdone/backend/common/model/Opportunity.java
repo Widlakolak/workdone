@@ -3,6 +3,10 @@ package com.workdone.backend.common.model;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 
 import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 
@@ -23,9 +27,30 @@ public record Opportunity(Type type, Origin origin, Project project) {
     }
 
     public boolean restrictsNotification() {
-        return origin == Origin.MARKETPLACE_CLASSIFIED && project != null
-                && (project.availability() != Availability.OPEN || !Boolean.FALSE.equals(project.plusOnly())
+        return origin == Origin.MARKETPLACE_CLASSIFIED && (project == null
+                || project.availability() != Availability.OPEN || !Boolean.FALSE.equals(project.plusOnly())
                 || !Boolean.FALSE.equals(project.personal()));
+    }
+
+    public boolean restrictsNotification(Instant evaluatedAt) {
+        return restrictsNotification() || origin == Origin.MARKETPLACE_CLASSIFIED && availabilityAt(evaluatedAt) != Availability.OPEN;
+    }
+
+    public Availability availabilityAt(Instant evaluatedAt) {
+        if (project == null) return Availability.UNKNOWN;
+        if (project.availability() == Availability.UNAVAILABLE) return Availability.UNAVAILABLE;
+        var applicationDeadline = project.applicationDeadline();
+        if (applicationDeadline != null) {
+            try {
+                var expires = origin == Origin.OWNER_DECLARED && applicationDeadline.length() == 10
+                        ? LocalDate.parse(applicationDeadline).plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+                        : Instant.parse(applicationDeadline);
+                if (!evaluatedAt.isBefore(expires)) return Availability.UNAVAILABLE;
+            } catch (DateTimeParseException invalidDeadline) {
+                return Availability.UNKNOWN;
+            }
+        }
+        return project.availability() == null ? Availability.UNKNOWN : project.availability();
     }
 
     @JsonInclude(NON_NULL)

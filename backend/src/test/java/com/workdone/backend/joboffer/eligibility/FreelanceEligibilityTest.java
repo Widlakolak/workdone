@@ -11,6 +11,7 @@ import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -100,6 +101,45 @@ class FreelanceEligibilityTest {
             assertThat(range.period()).isNull();
             assertThat(range.workload().estimatedProjectHours()).isNull();
         });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Budżet projektu: 20 000 zł netto | FIXED_PROJECT | 20000 | false",
+            "Planowany budżet na całość wdrożenia: około 20 000 zł | FIXED_PROJECT | 20000 | true",
+            "120 zł/h | HOURLY | 120 | false"
+    })
+    void parsesAdvertisedProjectBudgetAndHourlyRates(String description, Period period, String amount, boolean estimated) {
+        var offer = manual("""
+                {"opportunityType":"FREELANCE_PROJECT","title":"Integracja","description":"%s"}
+                """.formatted(description));
+        var range = RemunerationParser.parse(offer).alternatives().getFirst();
+        assertThat(range.period()).isEqualTo(period);
+        assertThat(range.minimum()).isEqualByComparingTo(amount);
+        assertThat(range.currency()).isEqualTo("PLN");
+        assertThat(Boolean.TRUE.equals(range.estimated())).isEqualTo(estimated);
+        assertThat(range.workload().hoursPerWeek()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Budżet do negocjacji", "Budżet: do negocjacji",
+            "Projekt rozliczany za wykonanie określonego zakresu prac."})
+    void missingProjectAmountIsNotInvalid(String description) {
+        var offer = manual("""
+                {"opportunityType":"FREELANCE_PROJECT","title":"Integracja","description":"%s"}
+                """.formatted(description));
+        assertThat(RemunerationParser.parse(offer).status()).isEqualTo(RemunerationParser.Status.MISSING);
+    }
+
+    @Test
+    void estimatedBudgetCannotSatisfyProjectMinimum() {
+        var offer = manual("""
+                {"opportunityType":"FREELANCE_PROJECT","title":"Integracja",
+                 "description":"Planowany budżet na całość wdrożenia: około 20 000 zł netto"}
+                """);
+        var minimum = new Money(new BigDecimal("10000"), "PLN", Period.FIXED_PROJECT, Basis.NET, Contract.FREELANCE);
+        assertThat(evaluate(offer, minimum).comparisons()).singleElement()
+                .satisfies(comparison -> assertThat(comparison.finding().reason()).isEqualTo(SALARY_INCOMPARABLE));
     }
 
     @Test

@@ -50,6 +50,18 @@ public final class OfferText {
                 .replace('\u00a0', ' ').replace('\u202f', ' ');
     }
 
+    static String eligibilityText(String input) {
+        var result = new ArrayList<String>();
+        var document = requirements(input);
+        for (var line : document.lines()) {
+            var statement = RequirementSections.unlabel(line.text());
+            if (RequirementSections.agentInstruction(fold(statement))) break;
+            // Preserve the boundary of an omitted line so adjacent facts cannot be joined.
+            result.add(line.omitted() ? "\uFFFD" : statement);
+        }
+        return String.join("\n", result);
+    }
+
     /** Bounded text for role and requirement extraction. HTML heading boundaries survive normalization. */
     public static Document requirements(String input) {
         var limits = EnumSet.noneOf(TextLimit.class);

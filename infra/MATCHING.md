@@ -40,7 +40,7 @@ Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
 jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
 programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
 freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
-Wersja algorytmu zapisanej oceny to `structured-v5`. Wartość
+Wersja algorytmu zapisanej oceny to `structured-v6`. Wartość
 `STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
 [Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 
@@ -111,6 +111,13 @@ Kwalifikowalność jest oceniana dla każdego pasującego aktywnego profilu
 przed oceną dowodów. Twarde wykluczenie daje wynik `EXCLUDED` bez
 punktacji. Niezależnie zachowywane są `REVIEW_REQUIRED`,
 `EMERGENCY_ONLY` i `ELIGIBLE`.
+
+W 05D.4c warunek dotyczący kraju kandydata jest oceniany także przy
+nieznanym trybie pracy. Zakres pracy zdalnej i warunki biurowe są
+przypisane do odpowiednich wariantów. Składnik lokalizacji korzysta
+z wariantu wybranego w kwalifikowalności. Dostępność projektu jest
+sprawdzana względem czasu oceny, także przy powtórzeniu pomiaru offline.
+[Szczegóły reguł i ograniczeń](ELIGIBILITY.md)
 
 `M = (35 × kompetencje + 25 × doświadczenie + 20 × rola + 10 × poziom + 10 × kompetencje przenoszalne) / 100`
 

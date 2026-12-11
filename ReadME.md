@@ -197,10 +197,13 @@ można doprecyzować na podstawie stosu i zakresu pracy. Profil freelance
 obsługuje też techniczne zlecenia opisane jako zadanie. W 05D.4b parser
 PL/EN porządkuje HTML i tekst, rozpoznaje sekcje oraz zapisuje staż,
 wykształcenie i języki z poziomami CEFR. Złożone warunki, których nie
-da się jednoznacznie zapisać, kieruję do przeglądu. Wynik dopasowania,
+da się jednoznacznie zapisać, kieruję do przeglądu. W 05D.4c sprawdzam
+wymagany kraj kandydata niezależnie od trybu pracy i oceniam jawne warianty
+obecności w biurze, wynagrodzenia i poziomu stanowiska według efektywnych
+preferencji profilu. Wynik dopasowania,
 priorytet i pokrycie dowodami mają osobne pola. Podgląd i historia są
 dostępne właścicielowi według konkretnej rewizji oferty.
-[Reguły, API i historia ocen](infra/MATCHING.md)
+[Reguły, API i historia ocen](infra/MATCHING.md) · [Kwalifikowalność](infra/ELIGIBILITY.md)
 
 ## ⚙️ Jak działa pipeline ofert
 
@@ -356,7 +359,8 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).
   - **05D.3b — lokalny pomiar bazowy zakończony.** Z 35 ofert `CALIBRATION` profil zastosował się do 12. Do raportu nie weszła żadna oferta. Podział 35/15 i zatwierdzone dane są zamrożone do dalszych porównań. [Wyniki i ograniczenia](infra/MATCHING-QUALITY.md#wynik-bazowy-05d3b).
   - **05D.4a - scalone i zweryfikowane na `CALIBRATION`.** Profil zastosowano dla 21/35 ofert wobec 12/35 wcześniej i dla wszystkich 8 ofert przydatnych wobec 3/8 wcześniej. Recall routingu wyniósł 0/1 w obu pomiarach. [Wynik 05D.4a](infra/MATCHING-QUALITY.md#odbiór-05d4a).
-  - **05D.4b - drugi pomiar wykonany, kolejne poprawki czekają na pomiar.** Profil zastosowano dla 22/35 ofert `CALIBRATION`, w tym dla wszystkich 8 ofert przydatnych. Do raportu dopuszczono 1/35 ofert, a recall routingu wyniósł 0/1. Kolejne poprawki doprecyzowują polskie granice sekcji i zakres alternatyw. [Wyniki i instrukcja następnego pomiaru](infra/MATCHING-QUALITY.md#drugi-pomiar-calibration)
+  - **05D.4b - scalone w PR #25, lokalny odbiór zakończony.** W końcowym `CALIBRATION` profil zastosowano dla 22/35 ofert, w tym 8/8 przydatnych. Do raportu dopuszczono 1/35 ofert, recall routingu wyniósł 0/1, a parser zgłosił 103 niejednoznaczne fragmenty. [Końcowy pomiar 05D.4b](infra/MATCHING-QUALITY.md#końcowy-pomiar-calibration-05d4b)
+  - **05D.4c - implementacja w przeglądzie.** Reguły geografii, obecności w biurze, wynagrodzeń, dostępności projektów i seniority mają testy syntetyczne. Odbiór na tych samych 35 ofertach czeka na lokalny pomiar. [Weryfikacja i instrukcja pomiaru](infra/MATCHING-QUALITY.md#odbiór-05d4c)
 - [ ] **06A** Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.

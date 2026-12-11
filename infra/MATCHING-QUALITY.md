@@ -662,24 +662,107 @@ Przeszło 514 testów, w tym 13 nowych przypadków regresji. Kontrola
 `bash infra/evaluation/check-synthetic.sh` przeszła, a oba raporty
 syntetyczne zachowały podane wyżej sumy SHA-256.
 
-Kolejny pomiar na JDK 21 zapisuję do nowego pliku. Ustawiam `eval_dir`
-na bezwzględną ścieżkę do istniejącego katalogu poza repozytorium i
-używam tych samych zatwierdzonych danych, etykiet, profili i przypiętego
-`evaluatedAt`.
+#### Końcowy pomiar CALIBRATION 05D.4b
+
+Lokalny odbiór zakończyłem na
+`ab5e9c7694f72e933eaf541bc13d3b1728a092e7` (`structured-v5`, `pl-en-v3`).
+Ten commit jest częścią scalenia PR #25 na `main` (`e1022bd`).
+
+| Miara | Końcowy CALIBRATION 05D.4b |
+| --- | ---: |
+| Liczba ofert | 35 |
+| Zastosowano profil | 22/35 |
+| Profil zastosowany wśród `RELEVANT` | 8/8 |
+| `NO_APPLICABLE_PROFILE` | 13/35 |
+| `REVIEW_REQUIRED` | 21/35 |
+| `EXCLUDED` | 1/35 |
+| Dopuszczone do raportu | 1/35 |
+| Recall routingu (`ELIGIBLE + RELEVANT`) | 0/1 |
+| Błędne twarde włączenia | 6/7 |
+| Błędne twarde wykluczenia | 0/1 |
+| Niejednoznaczne fragmenty wymagań | 103 |
+| Oferty z przekroczonymi limitami tekstu | 2/35 |
+| Średnie pokrycie dowodów | 88,8% |
+
+Przed 05D.4b raport pokazywał 129 niejednoznacznych fragmentów i 17/35
+ofert z przekroczonymi limitami. Zmiana liczenia jednostek tekstu w 05D.4b
+ogranicza bezpośrednie porównanie diagnostyki limitów.
+
+Na koniec 05D.4b w 20 ofertach wystąpiło `GEOGRAPHICAL_UNCERTAINTY`,
+a w 6 `COMPENSATION_UNCERTAINTY`. W głównych profilach było 15 przypadków
+`SALARY_MISSING`, 5 `SALARY_INVALID` i 2 `SALARY_INCOMPARABLE`.
+Cztery oferty ręcznie odrzucone ze względu na geografię pozostały
+w `REVIEW_REQUIRED`. Dane i pełne raporty pozostają prywatne.
+
+### Odbiór 05D.4c
+
+Punktem odniesienia jest `e1022bd`. Wcześniejsza reguła pomijała ocenę
+kraju kandydata, gdy tryb pracy był nieznany. Separator przed nazwą
+umowy mógł zamienić poprawny przedział wynagrodzenia w `SALARY_INVALID`.
+W 05D.4c sprawdzam niezależne warunki geograficzne, zakresy pracy zdalnej
+i biura, alternatywy wynagrodzeń oraz dostępność projektu względem
+przypiętego czasu. Algorytm to `structured-v6`, a słownik to `pl-en-v3`.
+[Reguły i ograniczenia](ELIGIBILITY.md)
+
+Wizyty bez tygodniowego limitu, zasięg wyrażony niejednoznacznie,
+brak podstawy lub VAT oraz brak porównywalnego kursu mogą nadal wymagać
+przeglądu. Zamrożony format obserwacji nie zawiera identyfikatora platformy.
+Jeśli w takiej obserwacji pozostała tylko ogólna lista krajów, potrzebny
+jest jawny kontekst tekstowy lub pole zasięgu w zachowanych metadanych.
+Poprawę na realnych ofertach ocenię po pomiarze.
+
+#### Regresja syntetyczna
+
+Na Temurin 21.0.13 i Gradle 9.4.1 wykonałem
+`gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`
+oraz `bash infra/evaluation/check-synthetic.sh`. Przeszło 570 testów
+bez błędów i pominięć. Test zgodności prywatnego
+formatu używa wyłącznie danych syntetycznych. Potwierdza istniejący schemat
+raportu `CALIBRATION` i wersje `structured-v6` oraz `pl-en-v3`.
+Tę samą parę wersji sprawdza asercja w `infra/smoke-test.sh`.
+
+Na `quality-v1` z kontekstem `quality-context-v1` oba raporty
+przed i po zmianie są identyczne bajtowo.
+
+| Miara | `e1022bd` | `structured-v6` |
+| --- | ---: | ---: |
+| Zastosowano profil wśród zaplanowanych | 19/20 | 19/20 |
+| Dopuszczone do raportu wśród zaplanowanych | 11/20 | 11/20 |
+| Recall routingu | 7/11 | 7/11 |
+| Błędne twarde włączenia w diagnostyce pokrycia | 0/5 | 0/5 |
+| Błędne twarde wykluczenia w diagnostyce pokrycia | 0/10 | 0/10 |
+
+| Raport | SHA-256 przed i po 05D.4c |
+| --- | --- |
+| `matching-quality-v1.json` | `da85c8a315bcc4350ce318e6c46a7e461b67584a50037d33b75c6413ebc05bd4` |
+| `opportunity-coverage-v1.json` | `707ced5284d2d21520dc6935fb0fd7a3171e7af248db62d0beae014e8f4a3ddb` |
+
+Nowe testy jednostkowe i pełnego przepływu sprawdzają także przypadki
+spoza korpusu regresji, w tym wykluczenie przy nieznanym trybie,
+wybór zgodnego wariantu biura i wynagrodzenia, granicę wieku kursu
+oraz wygaśnięcie zgłoszeń w marketplace.
+
+#### Następny lokalny pomiar CALIBRATION
+
+Na JDK 21 ustawiam `eval_dir` na bezwzględną ścieżkę do istniejącego
+katalogu poza repozytorium. Używam tych samych plików zatwierdzonych
+w 05D.4b, z tymi samymi identyfikatorami, etykietami, efektywnymi
+profilami i `evaluatedAt`. Ewaluacja korzysta z `exchangeRates = NONE`.
 
 ```bash
 umask 077
 (cd backend && \
   WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json" \
   WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
-  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4b-r3.json" \
+  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4c.json" \
   WORKDONE_MATCHING_SUBSET=CALIBRATION \
   bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
 ```
 
-Porównuję z drugim pomiarem 05D.4b te same 35 identyfikatorów,
-pokrycie profili, przyczyny przeglądu, wyekstrahowane wymagania, błędy
-twardych reguł i routing. `HOLDOUT` pozostaje zamrożony.
+Porównuję z końcowym 05D.4b decyzje na tych samych 35 ofertach, w tym
+cztery ręczne wykluczenia geograficzne, kody wynagrodzenia, pokrycie
+profili, błędy twardych reguł i routing. Zachowuję zamrożony `HOLDOUT`
+i uruchamiam wyłącznie `CALIBRATION`.
 
 ### Odczyt QNAP
 

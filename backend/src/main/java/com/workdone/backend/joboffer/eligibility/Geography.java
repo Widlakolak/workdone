@@ -8,6 +8,7 @@ import com.workdone.backend.configuration.Preferences.WorkMode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +29,9 @@ public final class Geography {
     private static final Set<String> EEA = union(EU, codes("IS LI NO"));
     private static final Set<String> EUROPE = union(EEA, codes("AL AD BA BY CH GB GI GG IM JE MD MC ME MK RS RU SM UA VA XK").stream()
             .filter(ISO::contains).collect(java.util.stream.Collectors.toUnmodifiableSet()));
+    private static final Set<String> EMEA = union(EUROPE, codes("AE AO BH BI BJ BW BF CD CF CG CI CM CV DJ DZ EG ER ET GA GH GM "
+            + "GN GQ GW IL IQ IR JO KE KM KW LB LR LS LY MA MG ML MR MU MW MZ NA NE NG OM PS QA RE RW SA SC SD SH SL SN SO SS ST "
+            + "SY SZ TD TG TN TR TZ UG YE YT ZA ZM ZW"));
     private static final Map<String, String> COUNTRY_NAMES = countryNames();
     private static final Map<String, String> CITY_ALIASES = Map.ofEntries(
             Map.entry("warsaw", "warszawa"), Map.entry("cracow", "krakow"), Map.entry("krakau", "krakow"),
@@ -35,25 +39,43 @@ public final class Geography {
             Map.entry("danzig", "gdansk"), Map.entry("lodz", "lodz"));
     private static final Pattern NEGATIVE_REMOTE = Pattern.compile("(?iu)\\b(?:not remote|no remote work|remote work unavailable|"
             + "remote work (?:is )?not (?:available|offered)|bez pracy zdalnej|brak pracy zdalnej)\\b");
-    private static final Pattern EXPLICIT_MODE = Pattern.compile("(?imU)^\\s*(?:(?:work (?:mode|arrangement)|tryb pracy|model pracy)\\s*:\\s*)?"
-            + "(remote(?: work)?|zdaln[ae]|hybrid(?: working(?: arrangement)?)?|hybrydow[ae]|on[- ]?site|stacjonarn[ae])"
-            + "(?:\\s*(?:/|or |lub |albo |and |i )\\s*(remote|zdaln[ae]|hybrid|hybrydow[ae]|on[- ]?site|stacjonarn[ae]))?"
-            + "(?=[: .,;()\\n-]|$)");
+    private static final String MODE = "remote(?: work)?|zdaln[ae]|praca zdalna|hybrid(?: working(?: arrangement)?)?|"
+            + "hybrydow[aeo]|on[- ]?site|stacjonarn[ae]";
+    private static final String MODE_SEPARATOR = "(?:/|or\\b|lub\\b|albo\\b)";
+    private static final Pattern EXPLICIT_MODE = Pattern.compile("(?imU)^\\h*(?:(?:work (?:mode|arrangement|model)|"
+            + "tryb pracy|model pracy)\\h*[:\\t]\\h*(?:\\R\\h*)?)?"
+            + "(?:100%\\h+|fully\\h+)?(" + MODE + ")(?:\\h*" + MODE_SEPARATOR
+            + "\\h*(" + MODE + "))?(?=[: .,;()\\s-]|$)");
+    private static final Pattern FULLY_REMOTE = Pattern.compile("(?iu)(?:100%|\\bfully)\\h+remote\\b");
     private static final Pattern HYBRID_DECLARATION = Pattern.compile("(?iu)\\b(?:hybrid working arrangement|hybrid work model|hybrydowy tryb pracy)\\b");
     private static final Pattern ONSITE_DECLARATION = Pattern.compile("(?iu)\\b(?:on[- ]?site only|wyłącznie stacjonarnie)\\b");
     private static final Pattern INITIAL = Pattern.compile("(?iu)\\b(?:initially on[- ]?site|on[- ]?site initially|początkowo stacjonarnie)\\b");
     private static final Pattern RELOCATION = Pattern.compile("(?iu)\\b(?:relocation (?:is )?(?:required|mandatory)|must relocate|"
             + "wymagana relokacja|konieczna relokacja)(?:\\s+(?:to|do)\\s+[^.!;\\n]{1,60})?");
-    private static final Pattern TIME_ZONE = Pattern.compile("(?imu)\\b(?:must overlap|required overlap|wymagane pokrycie|"
+    private static final Pattern TIME_ZONE = Pattern.compile("(?imu)(?:^\\h*(?:time zone|strefa czasowa)\\h*[:\\t]|"
+            + "\\bmust overlap|\\brequired overlap|\\bwymagane pokrycie|"
             + "(?:must|wymagana praca) [^.!;\\n]{0,60}(?:working hours|time zone|strefie czasowej))[^.!;\\n]{0,60}");
-    private static final Pattern TEXT_SCOPE = Pattern.compile("(?imu)^\\h*(?:(?:candidate (?:location|eligibility)|remote (?:eligibility|scope)|"
-            + "lokalizacja kandydata|zasięg pracy zdalnej)\\h*:\\h*|(?:candidates?|applicants?) must be based in\\h+|"
-            + "(?:work\\h+)?remote (?:from|within)\\h+|remote\\h+(?=worldwide|anywhere|europe\\b|eu\\b|eea\\b|[^.;\\n]{1,45}\\bonly\\b)|"
-            + "praca zdalna\\h+(?:z|w)\\h+|remote\\h*\\(\\h*)([^.!;\\n)]{1,160})");
-    private static final Pattern OFFICE_LOCATION = Pattern.compile("(?imu)^\\h*(?:(?:office(?: location)?|biuro|lokalizacja biura)\\h*:\\h*|"
-            + "(?:hybrid|on[- ]?site) in\\h+|(?:hybrydowo|stacjonarnie)\\h+w\\h+)([^.;\\n]{1,100})");
+    private static final Pattern OTHER_LOCATION = Pattern.compile("(?imU)^\\h*(?:(?:employer|company|client|customer)"
+            + "\\h+(?:location|market|region)|(?:lokalizacja|rynek)\\h+(?:pracodawcy|klientów))"
+            + "\\h*[:\\t]\\h*(?:\\R\\h*)?[^\\n]{1,160}$");
+    private static final Pattern LISTED_LOCATIONS = Pattern.compile("(?i)(?:one of )?(?:the )?listed (?:countries|locations)[.]?");
+    private static final Pattern CANDIDATE_SCOPE = Pattern.compile("(?imU)^\\h*(?:(?:candidate (?:location|eligibility)|"
+            + "lokalizacja kandydata)\\h*[:\\t]\\h*(?:\\R\\h*)?|(?:candidates?|applicants?) must be based in\\h+|"
+            + "(?:only candidates|only applicants) based in\\h+)([^!;\\n]{1,160})$");
+    private static final Pattern CANDIDATE_ONLY = Pattern.compile("(?imU)^\\h*(.{1,140}?)(?:[- ]based (?:candidates?|applicants?))?"
+            + "\\h+only[.!]?\\h*$");
+    private static final Pattern REMOTE_SCOPE = Pattern.compile("(?imU)^\\h*(?:"
+            + "(?:remote (?:eligibility|scope)|zasięg pracy zdalnej)\\h*[:\\t]\\h*(?:\\R\\h*)?|"
+            + "(?:(?:work\\h+)?(?:fully\\h+|100%\\h+)?remote|praca zdalna|zdalnie)"
+            + "(?:\\h+(?:only|wyłącznie|tylko))?(?:\\h+(?:from|within|in|z|w)\\h+|\\h*[:(]\\h*|\\h+))"
+            + "([^!;\\n]{1,160})$");
+    private static final Pattern OFFICE_LOCATION = Pattern.compile("(?imu)^\\h*(?:(?:office(?: location)?|biuro|lokalizacja biura)"
+            + "\\h*(?:[:\\t]\\h*(?:\\R\\h*)?|\\R\\h*)|"
+            + "(?:hybrid|on[- ]?site) in\\h+|(?:hybrydowo|stacjonarnie)\\h+w\\h+)([^;\\n]{1,100})$");
+    private static final Pattern OFFICE_HEADER = Pattern.compile("(?iu)^(?:office location|lokalizacja biura)\\h*:?$");
+    private static final Pattern NAMED_OFFICE = Pattern.compile("(?u)\\b(?:in|at|from) (?:the |our )?(\\p{Lu}[\\p{L}-]{1,30}) office\\b");
     private static final String COUNT = "(\\d{1,2}|one|two|three|four|five|zero|jed(?:en|na|no)|dwa|trzy|cztery|pięć)";
-    private static final String OFFICE = "(?:(?:on[- ]?site|(?:at|in) (?:the |our )?office)|w biurze|stacjonarnie)";
+    private static final String OFFICE = "(?:(?:on[- ]?site|(?:at|in) (?:the |our )?(?:[\\p{L}-]{2,30} )?office)|w biurze|stacjonarnie)";
     private static final String FREQUENCY = "(?:(?:per |a |each )?(week|weekly|month|monthly|tydzień|tygodniu|tygodniowo|miesiąc|miesiącu|miesięcznie))";
     private static final String DAYS = COUNT + "(?:\\h*(?:[-–—]|to|do)\\h*" + COUNT + ")?\\h+(?:days?|dni|dzień)";
     private static final Pattern OFFICE_DAYS = Pattern.compile("(?iu)\\b" + DAYS + "\\h+" + OFFICE + "(?:\\h+(?:w\\h+)?" + FREQUENCY + ")?");
@@ -61,6 +83,22 @@ public final class Geography {
     private static final Pattern OFFICE_DAYS_PERIOD_FIRST = Pattern.compile("(?iu)\\b" + DAYS + "\\h+(?:w\\h+)?" + FREQUENCY + "\\h+" + OFFICE);
     private static final Pattern OCCASIONAL_OFFICE = Pattern.compile("(?iu)\\b(?:occasional office visits|occasional on[- ]site|"
             + "sporadyczne wizyty w biurze|okazjonalne wizyty w biurze)\\b");
+    private static final Pattern OFFICE_CONTEXT_DAYS = Pattern.compile("(?imu)^\\h*(?:minimum|at least|co najmniej)\\h+"
+            + DAYS + "\\h+(?:w\\h+)?" + FREQUENCY + "[.]?\\h*$");
+    private static final Pattern MINIMUM_DAYS = Pattern.compile("(?iu)(?:minimum|at least|co najmniej)\\h+$");
+    private static final Pattern HYBRID_OPTION = Pattern.compile("(?imU)^\\h*(?:for (?:the )?hybrid (?:option|mode)|"
+            + "wariant hybrydowy|hybrid(?: option)?|hybryda)\\h*[:\\t]");
+    private static final Pattern GLOBAL_ATTENDANCE = Pattern.compile("(?iu)\\b(?:for (?:everyone|all (?:employees|candidates|work modes))|"
+            + "regardless of (?:the )?(?:work )?mode|dla wszystkich (?:pracowników|kandydatów))\\b");
+    private static final Pattern OFFICE_REQUIRED = Pattern.compile("(?iu)\\b(?:must (?:work|be) (?:from|in) (?:the |our )?office|"
+            + "office attendance (?:is )?(?:mandatory|required)|mandatory (?:office attendance|on[- ]?site)|"
+            + "obowiązkow[ae] (?:obecność|praca) w biurze|wymagana obecność w biurze)\\b");
+    private static final Pattern TRAVEL = Pattern.compile("(?iu)\\b(?:business travel|business trips?|travel required|"
+            + "podróże służbowe|wyjazdy służbowe|delegacje)\\b");
+    private static final Pattern OPTIONAL = Pattern.compile("(?iu)\\b(?:optional|not required|non-mandatory|dobrowoln[ea]|niewymagan[ea])\\b");
+    private static final String OFFICE_ALTERNATIVE = "\\h+(?:or|lub|albo)\\h+|\\h+/\\h+";
+    private static final Pattern MULTIPLE_OFFICES = Pattern.compile("(?iu)\\b(?:and|oraz|both|i|obu)\\b|[/;]");
+    private static final int MAX_WEEKS_TOUCHED_BY_MONTH = 6;
 
     private Geography() {}
 
@@ -71,18 +109,33 @@ public final class Geography {
                         Attendance attendance, boolean initiallyOnsite, boolean relocationRequired, boolean timeZoneRestricted) {}
     private record Scope(Set<String> allowed, Set<String> excluded, boolean complete, String evidence) {}
     private record Attended(Attendance value, boolean conflict) {}
-    record Parsed(Facts facts, List<Scope> scopes, boolean modeConflict, boolean attendanceConflict) {}
+    record Parsed(Facts facts, List<Scope> candidateScopes, List<Scope> remoteScopes, List<String> offices,
+                  boolean modeConflict, boolean attendanceConflict, boolean travelRequired) {}
 
     static Parsed parse(JobOfferRecord offer, String description) {
         var meta = offer.sourceMetadata();
-        String candidate = meta == null ? null : meta.candidateLocation();
         String employer = meta == null ? null : meta.employerLocation();
+        String candidate = meta == null ? null : meta.candidateLocation();
+        String location = listingField(offer.location(), 200);
+        // These mappers map the same source field to both location and candidateLocation.
+        boolean remoteFeed = offer.provenance() != JobOfferRecord.Provenance.MANUAL
+                && ("REMOTIVE".equals(offer.sourcePlatform()) || "JOBICY".equals(offer.sourcePlatform()));
+        if (blank(candidate) && remoteFeed) {
+            candidate = location;
+        }
         var posting = meta == null ? null : meta.employerPosting();
-        var declared = modes(meta == null ? null : meta.workMode());
-        var textModes = EnumSet.noneOf(WorkMode.class);
-        var text = OfferText.bounded(offer.title(), 200) + "\n" + OfferText.bounded(offer.location(), 200) + "\n" + description;
+        var declared = modes(meta == null ? null : listingField(meta.workMode(), 100));
+        if (declared.isEmpty() && posting != null) {
+            declared.addAll(modes(listingField(posting.workplaceType(), 100)));
+            if (declared.isEmpty() && Boolean.TRUE.equals(posting.remoteReported())) declared.add(REMOTE);
+        }
+        if (declared.isEmpty() && remoteFeed) declared.add(REMOTE);
+        var listingText = listingField(offer.title(), 240) + "\n" + (blank(employer)
+                || !location.equalsIgnoreCase(employer) ? location : "");
+        var text = listingText + "\n" + description;
         boolean noRemote = NEGATIVE_REMOTE.matcher(text).find();
         var withoutNegation = NEGATIVE_REMOTE.matcher(text).replaceAll(" ");
+        var textModes = EnumSet.noneOf(WorkMode.class);
         var mode = EXPLICIT_MODE.matcher(withoutNegation);
         boolean alternatives = declared.size() > 1;
         while (mode.find()) {
@@ -94,36 +147,112 @@ public final class Geography {
         }
         if (HYBRID_DECLARATION.matcher(withoutNegation).find()) textModes.add(HYBRID);
         if (ONSITE_DECLARATION.matcher(withoutNegation).find()) textModes.add(ONSITE);
+        var candidateScopes = new ArrayList<Scope>();
+        if (!blank(candidate)) candidateScopes.add(scope(candidate));
+        collectScopes(CANDIDATE_SCOPE, description, location, candidateScopes, false);
+        collectScopes(CANDIDATE_ONLY, OTHER_LOCATION.matcher(text).replaceAll("\n"), location, candidateScopes, true);
+        var remoteScopes = new ArrayList<Scope>();
+        collectScopes(REMOTE_SCOPE, text, location, remoteScopes, true);
+        if (!remoteScopes.isEmpty()) textModes.add(REMOTE);
         boolean initial = INITIAL.matcher(text).find();
+        var offices = offices(offer, description, candidate, employer, declared, textModes, initial);
+        var attended = attendance(description, !offices.isEmpty() || declared.contains(HYBRID) || textModes.contains(HYBRID));
+        boolean officeForHybridOption = alternatives && officeOnlyForHybridOption(description);
+        boolean mandatoryOffice = !officeForHybridOption && (attended.conflict || attended.value != null
+                && (attended.value.maximum == null || attended.value.maximum > 0) || OFFICE_REQUIRED.matcher(description).find());
         boolean conflict = !initial && ((noRemote && (declared.contains(REMOTE) || textModes.contains(REMOTE)))
-                || (!declared.isEmpty() && !textModes.isEmpty() && !declared.containsAll(textModes) && !alternatives)
+                || (!declared.isEmpty() && !textModes.isEmpty() && !declared.containsAll(textModes) && !alternatives
+                    && !(mandatoryOffice && (declared.contains(REMOTE) || textModes.contains(REMOTE))))
                 || (declared.size() > 1 && !textModes.isEmpty() && java.util.Collections.disjoint(declared, textModes))
-                || (declared.isEmpty() && textModes.size() > 1 && !alternatives));
+                || (declared.isEmpty() && textModes.size() > 1 && !alternatives && !mandatoryOffice));
         if (posting != null && posting.remoteReported() != null) {
             conflict |= posting.remoteReported() ? declared.contains(ONSITE) || declared.contains(HYBRID)
                     : declared.contains(REMOTE);
         }
         var effectiveModes = initial ? EnumSet.of(ONSITE) : declared.isEmpty() ? textModes : declared;
         if (!initial && alternatives) effectiveModes.addAll(textModes);
+        if (!initial && mandatoryOffice && effectiveModes.contains(REMOTE)) {
+            conflict |= FULLY_REMOTE.matcher(text).find();
+            effectiveModes.remove(REMOTE);
+            if (effectiveModes.isEmpty()) effectiveModes.add(HYBRID);
+        }
         if (noRemote) effectiveModes.remove(REMOTE);
         if (effectiveModes.isEmpty()) effectiveModes.add(UNKNOWN);
+        return new Parsed(new Facts(List.copyOf(effectiveModes), nullable(employer), nullable(candidate),
+                offices.isEmpty() ? null : String.join(" / ", offices), attended.value, initial,
+                RELOCATION.matcher(description).find(), TIME_ZONE.matcher(description).find()),
+                List.copyOf(candidateScopes), List.copyOf(remoteScopes), offices, conflict, attended.conflict,
+                description.lines().anyMatch(line -> TRAVEL.matcher(line).find()
+                        && !OfferText.fold(line).matches(".*\\b(?:no|without|bez|brak)\\b.*")));
+    }
 
-        var scopes = new ArrayList<Scope>();
-        if (candidate != null && !candidate.isBlank()) scopes.add(scope(candidate));
-        var scope = TEXT_SCOPE.matcher(description.replaceAll("(?iu)\\bU\\.S\\.(?:A\\.)?", "US"));
-        while (scope.find() && scopes.size() < 5) scopes.add(scope(scope.group(1)));
-        String office = null;
-        var officeMatcher = OFFICE_LOCATION.matcher(description);
-        if (officeMatcher.find()) office = OfferText.bounded(officeMatcher.group(1), 100);
-        else if (posting != null && posting.offices() != null && posting.offices().size() == 1) office = posting.offices().getFirst();
-        else if (!effectiveModes.contains(REMOTE) && !effectiveModes.contains(UNKNOWN) && candidate == null
-                && offer.location() != null && !offer.location().equalsIgnoreCase(employer)
-                && modes(offer.location()).isEmpty()) office = OfferText.bounded(offer.location(), 100);
+    private static boolean requiresOffice(String text, boolean officeContext) {
+        var attended = attendance(text, officeContext);
+        return attended.value != null || attended.conflict || OFFICE_REQUIRED.matcher(text).find();
+    }
 
-        var attendance = attendance(description);
-        return new Parsed(new Facts(List.copyOf(effectiveModes), nullable(employer), nullable(candidate), office,
-                attendance.value, initial, RELOCATION.matcher(description).find(), TIME_ZONE.matcher(description).find()),
-                List.copyOf(scopes), conflict, attendance.conflict);
+    private static boolean officeOnlyForHybridOption(String description) {
+        var hybrid = HYBRID_OPTION.matcher(description);
+        if (!hybrid.find() || requiresOffice(description.substring(0, hybrid.start()), true)
+                || GLOBAL_ATTENDANCE.matcher(description).find()) return false;
+        var lines = description.substring(hybrid.start()).split("\n");
+        int end = 1;
+        while (end < lines.length && (OFFICE_LOCATION.matcher(lines[end]).find() || OFFICE_HEADER.matcher(lines[end]).matches()
+                || RequirementSections.heading(new OfferText.Line(lines[end], false, false)) == null)) end++;
+        return requiresOffice(String.join("\n", Arrays.copyOfRange(lines, 0, end)), true)
+                && !requiresOffice(String.join("\n", Arrays.copyOfRange(lines, end, lines.length)), true);
+    }
+
+    private static String listingField(String value, int limit) {
+        if (value == null || value.length() > limit || RequirementSections.agentInstruction(OfferText.fold(value))) return "";
+        return OfferText.bounded(value, limit).replaceAll("\\R", " ");
+    }
+
+    private static void collectScopes(Pattern pattern, String text, String location, List<Scope> scopes, boolean requireKnownRegion) {
+        var matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            var captured = matcher.group(1).replaceFirst("\\)\\h*[.!]?$", "");
+            if (pattern == REMOTE_SCOPE) {
+                captured = captured.replaceFirst("(?iu)\\h+(?:(?:serving|supporting|for)\\h+[^.!]*\\b(?:clients|customers)"
+                        + "|(?:przy obsłudze|obsługując|dla)\\h+klientów\\b[^.!]*)[.]?$", "");
+            }
+            var scope = scope(LISTED_LOCATIONS.matcher(captured).matches() ? location : captured);
+            if (!requireKnownRegion || !scope.allowed.isEmpty()) {
+                if (scopes.size() >= 5) {
+                    scopes.add(new Scope(Set.of(), Set.of(), false, null));
+                    return;
+                }
+                scopes.add(scope);
+            }
+        }
+    }
+
+    private static List<String> offices(JobOfferRecord offer, String description, String candidate, String employer,
+                                         Set<WorkMode> declared, Set<WorkMode> textModes, boolean initial) {
+        var matcher = OFFICE_LOCATION.matcher(description);
+        var stated = matcher.results().limit(5).map(match -> match.group(1).strip().replaceFirst("[.!]$", ""))
+                .distinct().toList();
+        if (stated.size() == 1) return Arrays.stream(stated.getFirst().split(OFFICE_ALTERNATIVE)).map(String::strip).toList();
+        if (stated.size() > 1) return List.of(); // The relationship between these offices is unspecified.
+        var namedOffices = NAMED_OFFICE.matcher(description).results().limit(5).map(match -> match.group(1)).distinct().toList();
+        if (!namedOffices.isEmpty()) return namedOffices.size() == 1 ? namedOffices : List.of();
+        var metadata = offer.sourceMetadata();
+        var posting = metadata == null ? null : metadata.employerPosting();
+        if (posting != null && posting.offices() != null && !posting.offices().isEmpty()) {
+            return posting.offices().size() == 1 ? posting.offices() : List.of();
+        }
+        var listing = metadata == null ? null : metadata.listing();
+        boolean onsiteOption = initial || declared.contains(HYBRID) || declared.contains(ONSITE)
+                || textModes.contains(HYBRID) || textModes.contains(ONSITE);
+        if (onsiteOption && posting == null && listing != null && listing.locations() != null) {
+            return listing.locations().stream().limit(16).map(value -> OfferText.bounded(value, 100)).toList();
+        }
+        var location = listingField(offer.location(), 100);
+        if (onsiteOption && blank(candidate) && !blank(location) && !location.equalsIgnoreCase(employer)
+                && modes(location).isEmpty() && !EXPLICIT_MODE.matcher(location).find()) {
+            return Arrays.stream(OfferText.bounded(location, 100).split(OFFICE_ALTERNATIVE)).map(String::strip).toList();
+        }
+        return List.of();
     }
 
     static List<Finding> evaluate(Parsed parsed, Location policy) {
@@ -133,21 +262,38 @@ public final class Geography {
             result.add(confirmed(Dimension.RELOCATION, forbidden ? EXCLUDED : REVIEW_REQUIRED,
                     forbidden ? RELOCATION_EXCLUDED : RELOCATION_REVIEW, null));
         }
+        if (parsed.travelRequired) {
+            result.add(new Finding(Dimension.OFFICE, REVIEW_REQUIRED, EvidenceStatus.INCOMPARABLE, TRAVEL_REVIEW, null));
+        }
         if (parsed.facts.timeZoneRestricted) {
             result.add(confirmed(Dimension.TIME_ZONE, REVIEW_REQUIRED, TIME_ZONE_REVIEW, null));
         }
+        // A candidate requirement applies even when the working arrangement is uncertain.
+        boolean incompatibleScopes = parsed.facts.modes.equals(List.of(REMOTE))
+                && parsed.candidateScopes.stream().filter(Scope::complete).anyMatch(candidate -> parsed.remoteScopes.stream()
+                .filter(Scope::complete).anyMatch(remote -> java.util.Collections.disjoint(effectiveCountries(candidate), effectiveCountries(remote))));
         if (parsed.modeConflict) {
             result.add(new Finding(Dimension.WORK_MODE, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, MODE_CONFLICT, null));
-            if (!parsed.scopes.isEmpty()) remoteScope(parsed, policy, result);
-            return result;
+        } else {
+            var options = parsed.facts.modes.stream().map(mode -> evaluateMode(mode, parsed, policy, incompatibleScopes)).toList();
+            result.addAll(best(options));
         }
-        var options = parsed.facts.modes.stream().map(mode -> evaluateMode(mode, parsed, policy)).toList();
-        var best = options.stream().min(java.util.Comparator.comparing(Eligibility::outcome)).orElseThrow();
-        result.addAll(best);
+        if (incompatibleScopes) {
+            result.add(new Finding(Dimension.GEOGRAPHY, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, SCOPE_CONFLICT,
+                    parsed.candidateScopes.getFirst().evidence));
+        } else if (!parsed.candidateScopes.isEmpty()) {
+            evaluateScope(parsed.candidateScopes, policy, result);
+        }
         return result;
     }
 
-    private static List<Finding> evaluateMode(WorkMode mode, Parsed parsed, Location policy) {
+    private static List<Finding> best(List<List<Finding>> options) {
+        return options.stream().min(Comparator.comparing(Eligibility::outcome)
+                .thenComparing(findings -> findings.stream().anyMatch(finding -> finding.status() != EvidenceStatus.CONFIRMED)))
+                .orElseThrow();
+    }
+
+    private static List<Finding> evaluateMode(WorkMode mode, Parsed parsed, Location policy, boolean incompatibleScopes) {
         var result = new ArrayList<Finding>();
         if (mode == UNKNOWN) {
             result.add(unknown(Dimension.WORK_MODE, MODE_UNKNOWN, null, policy == null ? null : policy.unknownEligibility(), REVIEW_REQUIRED));
@@ -162,35 +308,42 @@ public final class Geography {
         } else {
             result.add(confirmed(Dimension.WORK_MODE, ELIGIBLE, MODE_ALLOWED, mode.name()));
         }
-        if (mode == REMOTE || !parsed.scopes.isEmpty()) remoteScope(parsed, policy, result);
-        if (mode == HYBRID || mode == ONSITE) office(mode, parsed, policy, result);
-        if (mode == REMOTE && parsed.facts.attendance != null) {
-            result.add(new Finding(Dimension.OFFICE, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, OFFICE_DAYS_CONFLICT, null));
+        if (mode == REMOTE && !incompatibleScopes && (!parsed.remoteScopes.isEmpty() || parsed.candidateScopes.isEmpty())) {
+            evaluateScope(parsed.remoteScopes, policy, result);
+        }
+        if (mode == HYBRID || mode == ONSITE) {
+            if (parsed.offices.isEmpty()) office(mode, parsed, null, policy, result);
+            else result.addAll(best(parsed.offices.stream().<List<Finding>>map(location -> {
+                var findings = new ArrayList<Finding>();
+                office(mode, parsed, location, policy, findings);
+                return findings;
+            }).toList()));
         }
         return result;
     }
 
-    private static void remoteScope(Parsed parsed, Location policy, List<Finding> result) {
+    private static void evaluateScope(List<Scope> scopes, Location policy, List<Finding> result) {
         var unknown = policy == null ? null : policy.unknownEligibility();
-        var first = parsed.scopes.isEmpty() ? null : parsed.scopes.getFirst();
-        if (first != null && parsed.scopes.stream().filter(Scope::complete).anyMatch(
-                other -> first.complete && (!first.allowed.equals(other.allowed) || !first.excluded.equals(other.excluded)))) {
-            result.add(new Finding(Dimension.GEOGRAPHY, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, SCOPE_CONFLICT, first.evidence));
+        var first = scopes.stream().filter(Scope::complete).findFirst().orElse(null);
+        String evidence = scopes.isEmpty() ? null : scopes.getFirst().evidence;
+        if (first != null && scopes.stream().filter(Scope::complete).anyMatch(
+                other -> !effectiveCountries(first).equals(effectiveCountries(other)))) {
+            result.add(new Finding(Dimension.GEOGRAPHY, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, SCOPE_CONFLICT, evidence));
             return;
         }
         String home = policy == null ? null : policy.homeCountry();
         if (home == null) {
-            if (first != null && first.complete && first.allowed.equals(ISO) && first.excluded.isEmpty()
+            if (first != null && first.allowed.equals(ISO) && first.excluded.isEmpty()
                     && (policy == null || policy.countriesAllowed() == null && policy.emergencyCountries() == null)) {
                 result.add(confirmed(Dimension.GEOGRAPHY, ELIGIBLE, SCOPE_ALLOWED, first.evidence));
             } else {
-                result.add(unknown(Dimension.GEOGRAPHY, HOME_COUNTRY_UNKNOWN, first == null ? null : first.evidence, unknown, REVIEW_REQUIRED));
+                result.add(unknown(Dimension.GEOGRAPHY, HOME_COUNTRY_UNKNOWN, evidence, unknown, REVIEW_REQUIRED));
             }
             return;
         }
         country(home, policy, result);
-        if (first == null || !first.complete) {
-            result.add(unknown(Dimension.GEOGRAPHY, SCOPE_UNKNOWN, first == null ? null : first.evidence, unknown, REVIEW_REQUIRED));
+        if (first == null || scopes.stream().anyMatch(scope -> !scope.complete)) {
+            result.add(unknown(Dimension.GEOGRAPHY, SCOPE_UNKNOWN, evidence, unknown, REVIEW_REQUIRED));
             return;
         }
         boolean allowed = first.allowed.contains(home) && !first.excluded.contains(home);
@@ -198,8 +351,13 @@ public final class Geography {
                 allowed ? SCOPE_ALLOWED : SCOPE_EXCLUDED, first.evidence));
     }
 
-    private static void office(WorkMode mode, Parsed parsed, Location policy, List<Finding> result) {
-        String office = parsed.facts.officeLocation;
+    private static Set<String> effectiveCountries(Scope scope) {
+        var countries = new HashSet<>(scope.allowed);
+        countries.removeAll(scope.excluded);
+        return countries;
+    }
+
+    private static void office(WorkMode mode, Parsed parsed, String office, Location policy, List<Finding> result) {
         if (office != null && isUnspecifiedCity(office, policy)) {
             String officeCountry = COUNTRY_NAMES.get(OfferText.fold(office));
             if (officeCountry != null) country(officeCountry, policy, result);
@@ -242,10 +400,11 @@ public final class Geography {
             result.add(new Finding(Dimension.OFFICE, REVIEW_REQUIRED, EvidenceStatus.CONTRADICTORY, OFFICE_DAYS_CONFLICT, null));
         } else if (attendance == null) {
             result.add(unknown(Dimension.OFFICE, OFFICE_DAYS_UNKNOWN, null, unknown, REVIEW_REQUIRED));
+        } else if (cap != null && (attendance.period == AttendancePeriod.WEEK && attendance.minimum > cap
+                || attendance.period == AttendancePeriod.MONTH && attendance.minimum > cap * MAX_WEEKS_TOUCHED_BY_MONTH)) {
+            result.add(confirmed(Dimension.OFFICE, EXCLUDED, OFFICE_DAYS_EXCEEDED, null));
         } else if (cap != null && attendance.period != AttendancePeriod.WEEK) {
             result.add(new Finding(Dimension.OFFICE, REVIEW_REQUIRED, EvidenceStatus.INCOMPARABLE, OFFICE_PERIOD_INCOMPARABLE, null));
-        } else if (cap != null && attendance.minimum > cap) {
-            result.add(confirmed(Dimension.OFFICE, EXCLUDED, OFFICE_DAYS_EXCEEDED, null));
         } else if (cap != null && attendance.maximum > cap) {
             result.add(confirmed(Dimension.OFFICE, REVIEW_REQUIRED, OFFICE_DAYS_CROSS_LIMIT, null));
         } else {
@@ -264,19 +423,21 @@ public final class Geography {
 
     private static Scope scope(String value) {
         String folded = OfferText.fold(OfferText.bounded(value, 160)).replaceAll("[.!]$", "");
-        String[] parts = folded.split("\\s+(?:except|excluding|poza|z wylaczeniem)\\s+", 2);
+        String[] parts = folded.split(",?\\s+(?:except|excluding|poza|z wylaczeniem)\\s+", 2);
         var allowed = new HashSet<String>();
         var excluded = new HashSet<String>();
-        boolean complete = region(parts[0], allowed);
+        boolean complete = region(parts[0], allowed) && value.length() <= 160;
         if (parts.length == 2) complete &= region(parts[1], excluded);
         return new Scope(Set.copyOf(allowed), Set.copyOf(excluded), complete, value);
     }
 
     private static boolean region(String value, Set<String> output) {
-        String normalized = value.replaceFirst("^(?:only |tylko )", "").replaceFirst("(?: only| jedynie)$", "").strip();
+        String normalized = value.replaceFirst("^(?:(?:only|tylko) )?(?:the )?", "")
+                .replaceFirst("(?: only| jedynie)$", "").strip();
         var regions = switch (normalized) {
             case "worldwide", "anywhere", "global", "globally", "caly swiat", "dowolny kraj" -> ISO;
             case "europe", "europa", "european countries" -> EUROPE;
+            case "emea", "europe middle east and africa", "europe, middle east and africa" -> EMEA;
             case "eu", "ue", "european union", "unia europejska", "eu countries" -> EU;
             case "eea", "eog", "european economic area", "europejski obszar gospodarczy" -> EEA;
             default -> Set.<String>of();
@@ -296,10 +457,13 @@ public final class Geography {
                 .map(term -> region(term, output)).reduce(true, (first, second) -> first && second);
     }
 
-    private static Attended attendance(String text) {
+    private static Attended attendance(String text, boolean officeContext) {
+        text = String.join("\n", text.lines().filter(line -> !OPTIONAL.matcher(line).find()).toList());
         var values = new HashSet<Attendance>();
         boolean invalid = false;
-        for (Pattern pattern : List.of(OFFICE_DAYS, OFFICE_DAYS_FIRST, OFFICE_DAYS_PERIOD_FIRST)) {
+        var patterns = officeContext ? List.of(OFFICE_DAYS, OFFICE_DAYS_FIRST, OFFICE_DAYS_PERIOD_FIRST, OFFICE_CONTEXT_DAYS)
+                : List.of(OFFICE_DAYS, OFFICE_DAYS_FIRST, OFFICE_DAYS_PERIOD_FIRST);
+        for (Pattern pattern : patterns) {
             var match = pattern.matcher(text);
             while (match.find()) {
                 int minimum = number(match.group(1));
@@ -310,7 +474,10 @@ public final class Geography {
                     case "month", "monthly", "miesiac", "miesiacu", "miesiecznie" -> AttendancePeriod.MONTH;
                     default -> AttendancePeriod.UNSPECIFIED;
                 };
-                if (minimum > maximum || maximum > (interval == AttendancePeriod.WEEK ? 7 : 31)) invalid = true;
+                int periodMaximum = interval == AttendancePeriod.WEEK ? 7 : 31;
+                if (match.group(2) == null && (pattern == OFFICE_CONTEXT_DAYS || MINIMUM_DAYS.matcher(
+                        text.substring(Math.max(0, match.start() - 24), match.start())).find())) maximum = periodMaximum;
+                if (minimum > maximum || maximum > periodMaximum) invalid = true;
                 else values.add(new Attendance(minimum, maximum, interval));
             }
         }
@@ -335,8 +502,8 @@ public final class Geography {
         if (value == null) return result;
         for (String token : OfferText.fold(value).split("\\s*(?:/|,|\\band\\b|\\bor\\b|\\blub\\b|\\bi\\b)\\s*")) {
             switch (token) {
-                case "remote", "remote work", "zdalna", "zdalne" -> result.add(REMOTE);
-                case "hybrid", "hybrid working", "hybrid working arrangement", "hybrydowa", "hybrydowe" -> result.add(HYBRID);
+                case "remote", "remote work", "fully remote", "100% remote", "praca zdalna", "zdalna", "zdalne" -> result.add(REMOTE);
+                case "hybrid", "hybrid working", "hybrid working arrangement", "hybrydowa", "hybrydowe", "hybrydowo" -> result.add(HYBRID);
                 case "onsite", "on-site", "on site", "stacjonarna", "stacjonarne" -> result.add(ONSITE);
                 default -> { }
             }
@@ -356,7 +523,8 @@ public final class Geography {
                 Map.entry("united states of america", "US"), Map.entry("stany zjednoczone", "US"),
                 Map.entry("uk", "GB"), Map.entry("u.k.", "GB"), Map.entry("wielka brytania", "GB"),
                 Map.entry("great britain", "GB"), Map.entry("czech republic", "CZ"),
-                Map.entry("polsce", "PL"), Map.entry("niemczech", "DE")));
+                Map.entry("polsce", "PL"), Map.entry("polski", "PL"), Map.entry("niemczech", "DE"),
+                Map.entry("niemiec", "DE"), Map.entry("irlandii", "IE")));
         return Map.copyOf(names);
     }
 
@@ -377,7 +545,10 @@ public final class Geography {
         return (COUNTRY_NAMES.containsKey(folded) && !configuredCity)
                 || folded.matches("(?iu)unknown|unspecified|not specified|tbd|flexible|multiple locations|several locations|"
                         + "do ustalenia|rozne lokalizacje|nieznane")
-                || folded.matches(".*(?:/|\\bor\\b|\\blub\\b).*");
+                || MULTIPLE_OFFICES.matcher(folded).find()
+                || value.split(",", -1).length > 2
+                || value.contains(",") && COUNTRY_NAMES.containsKey(OfferText.fold(value.split(",", 2)[0]))
+                || value.contains(",") && !COUNTRY_NAMES.containsKey(OfferText.fold(value.split(",", 2)[1]));
     }
 
     private static String canonicalCity(String city) {
@@ -385,5 +556,7 @@ public final class Geography {
         return CITY_ALIASES.getOrDefault(name, name);
     }
 
-    private static String nullable(String value) { return value == null ? null : OfferText.bounded(value, 160); }
+    private static boolean blank(String value) { return value == null || value.isBlank(); }
+
+    private static String nullable(String value) { return blank(value) ? null : OfferText.bounded(value, 160); }
 }
