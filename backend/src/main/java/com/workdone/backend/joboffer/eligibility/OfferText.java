@@ -18,12 +18,12 @@ public final class OfferText {
     private static final Pattern BREAK = Pattern.compile("(?i)<(?:br\\s*/?|/?(?:p|li|div|tr|h[1-6]))(?:\\s[^<>]{0,256})?>");
     private static final Pattern TAG = Pattern.compile("<[^<>]{1,256}>");
     private static final Pattern HTML = Pattern.compile(
-            "(?is)<!--.*?(?:-->|\\z)|<(script|style|template)\\b[^<>]*>.*?(?:</\\1\\s*>|\\z)"
+            "(?is)<!--.*?(?:-->|\\z)|<(script|style|template|footer)\\b[^<>]*>.*?(?:</\\1\\s*>|\\z)"
             + "|<(/?)([a-z][a-z0-9:-]*)(?=[\\s/>])(?:[^<>\"']++|\"[^\"]*+\"|'[^']*+')*+>");
     private static final Set<String> BLOCKS = Set.of("article", "aside", "blockquote", "br", "div", "dl", "dt", "dd",
-            "footer", "header", "hr", "li", "main", "ol", "p", "pre", "section", "table", "tbody", "thead", "tfoot", "tr", "ul");
+            "header", "hr", "li", "main", "ol", "p", "pre", "section", "table", "tbody", "thead", "tfoot", "tr", "ul");
     private static final Pattern SENTENCES = Pattern.compile(
-            "(?iu)(?<=[.!?])(?<!\\b(?:ds|np|nr|min|dr|mgr|e\\.g|i\\.e|m\\.in)[.])[\\p{Z}\\t ]+"
+            "(?iu)(?<=[.!?…])(?<!\\b(?:ds|np|nr|min|dr|mgr|e\\.g|i\\.e|m\\.in)[.])[\\p{Z}\\t ]+"
             + "|;\\s*(?!\\s|(?:or|and|lub|albo|oraz|i)\\b)");
     private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\t ]+");
     private static final Pattern CELL_SPACES = Pattern.compile("\\p{Z}+");
@@ -35,7 +35,7 @@ public final class OfferText {
 
     public enum TextLimit { DESCRIPTION_LENGTH, LINE_COUNT, LINE_LENGTH }
     public record Line(String text, boolean heading, boolean omitted) {}
-    public record Document(List<Line> lines, Set<TextLimit> limits) {}
+    public record Document(List<Line> lines, Set<TextLimit> limits, boolean footerAgentInstruction) {}
 
     private OfferText() {}
 
@@ -61,9 +61,15 @@ public final class OfferText {
         var plain = new StringBuilder();
         var tags = HTML.matcher(source);
         int cursor = 0;
+        boolean footerAgentInstruction = false;
         while (tags.find()) {
             plain.append(decoded(source.substring(cursor, tags.start())));
             cursor = tags.end();
+            if ("footer".equalsIgnoreCase(tags.group(1))) {
+                plain.append('\n').append(HTML_HEADING).append("Footer\n");
+                // Footer contents cannot become requirements, but visible instructions still invalidate a claimed body role.
+                footerAgentInstruction |= RequirementSections.agentInstruction(fold(text(tags.group())).replaceAll("\\s+", " "));
+            }
             if (tags.group(3) == null) continue;
             var tag = tags.group(3).toLowerCase(Locale.ROOT);
             if (tag.matches("h[1-6]")) plain.append(tags.group(2).isEmpty() ? "\n" + HTML_HEADING : "\n");
@@ -103,7 +109,7 @@ public final class OfferText {
             if (omitted) limits.add(TextLimit.LINE_LENGTH);
             lines.add(line);
         }
-        return new Document(List.copyOf(lines), Collections.unmodifiableSet(limits));
+        return new Document(List.copyOf(lines), Collections.unmodifiableSet(limits), footerAgentInstruction);
     }
 
     private static boolean continued(Line previous, Line next) {

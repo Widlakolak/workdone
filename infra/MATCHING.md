@@ -40,7 +40,7 @@ Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
 jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
 programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
 freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
-Wersja algorytmu zapisanej oceny to `structured-v3`. Wartość
+Wersja algorytmu zapisanej oceny to `structured-v4`. Wartość
 `STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
 [Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 
@@ -53,7 +53,12 @@ są pomijane. Limit surowego wejścia i pominięte jednostki są widoczne w
 interpretowany na podstawie urwanego początku.
 
 Nagłówki PL/EN określają siłę wymagań i zamykają poprzednią sekcję.
-Zakres pracy oraz jawny stos technologiczny mogą dostarczyć kontekstu roli.
+Rozpoznawanie uwzględnia końcową interpunkcję, w tym wielokropek.
+Rozpoznane nagłówki modelu pracy, lokalizacji biura, zakresu projektu,
+benefitów i informacji o ofercie zamykają wcześniejsze wymagania.
+Samodzielne poziomy technologii, np. `Junior` lub `Regular`, są etykietami
+listingu. Zakres pracy oraz jawny stos technologiczny mogą dostarczyć
+kontekstu roli.
 Umiejętności z listingu z poziomem typu `advanced` mają znaczenie
 kontekstowe, a etykieta `NiceToHave` oznacza preferencję. Wymóg językowy
 może mieć poziom z tej samej komórki lub następnego wiersza. Powtórzenie
@@ -66,12 +71,17 @@ Koniunkcja jest listą oddzielnych wymagań. W pojedynczej grupie `OR` lub
 koniunkcję, np. `Python and/or TypeScript, plus SQL`. Mieszane `OR` i
 `AND` o niepewnym grupowaniu, ukośnik o nieustalonym znaczeniu oraz
 nierozpoznany wariant obowiązkowy trafiają do `ambiguous` jako odwołanie
-do jednostki tekstu. Złożone preferencje są pomijane, gdy płaski model
-nie pozwala zachować ich znaczenia.
+do jednostki tekstu. Płaski wiersz technologii powtarzający gałąź jawnej
+obowiązkowej alternatywy nie staje się osobnym wymaganiem. Jawne
+niezależne wymagania pozostają w ocenie. Złożone preferencje są
+pomijane, gdy płaski model nie pozwala zachować ich znaczenia.
 
 Staż przechowuje dolną i górną granicę oraz kontekst komercyjny,
-zawodowy, projektowy, edukacyjny, przenoszalny lub nieokreślony. Jeśli
-oferta dopuszcza równoważne doświadczenie bez kryteriów i podstawowy
+zawodowy, projektowy, edukacyjny, przenoszalny lub nieokreślony. Parser
+może powiązać jedno wymaganie stażu z bezpośrednio następującą, jawną
+deklaracją równoważności w tej samej sekcji. Sformułowanie `typically`
+pozostawia siłę stażu nieokreśloną przy braku jawnego minimum.
+Jeśli oferta dopuszcza równoważne doświadczenie bez kryteriów i podstawowy
 wariant stażu pozostaje niespełniony lub nieznany, wynik wymaga
 weryfikacji. Ocena używa wyłącznie zaakceptowanych faktów. Nakładające się
 okresy zgodnego wariantu są scalane. Daty z dokładnością do miesiąca lub

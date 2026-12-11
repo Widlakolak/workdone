@@ -30,6 +30,11 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final Pattern CONJUNCTION = pattern("and|i|oraz");
     private static final Pattern PLUS = Pattern.compile("\\s*[,;]?\\s+(?:plus|do tego|dodatkowo)\\s+|\\s+\\+\\s+");
     private static final Pattern SLASH = Pattern.compile("(?<=[\\p{L}\\p{N}])\\s*/\\s*(?=[\\p{L}\\p{N}])");
+    private static final Pattern TECHNOLOGY_LEVEL = Pattern.compile(
+            "(?:(?:level|poziom)\\s*:?\\s*)?(?:beginner|basic|junior|regular|middle|mid|intermediate|senior|lead|"
+            + "advanced|expert|podstawowy|sredniozaawansowany|zaawansowany|ekspert)");
+    private static final Pattern LIST_SEPARATOR = Pattern.compile("[,|]\\s*$");
+    private static final Pattern ROW_PUNCTUATION = Pattern.compile("^[\\s:.(\\[]+|[\\s.!?…\\])]+$");
     private static final Pattern COMMERCIAL = pattern("commercial|komercyjn\\p{L}*");
     private static final Pattern YEAR_RANGE = Pattern.compile("(?<=\\d)[\\h]*[-–—−][\\h]*(?=\\d)");
     private static final Map<String, Pattern> TRANSFER = Map.of(
@@ -45,6 +50,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     public record Degree(String id, RequirementEvidence.DegreeRequirement requirement, Integer minimumLevel) {}
     public record Language(String id, String language, Proficiency minimum, RequirementEvidence.Strength strength) {}
     record Analysis(OfferRequirements requirements, RoleRecognition.Result recognition) {}
+    private record SkillMention(Skill skill, String listingLabel) {}
 
     public static OfferRequirements extract(JobOfferRecord offer) {
         return analyze(offer).requirements();
@@ -62,7 +68,8 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
 
     private static Analysis extract(JobOfferRecord offer, Consumer<String> semanticPhrase) {
         var seniority = RequirementEvidence.seniority(offer);
-        var skills = new LinkedHashMap<List<String>, Skill>();
+        var mentions = new ArrayList<SkillMention>();
+        var alternativeSkills = new HashSet<String>();
         var experience = new ArrayList<Experience>();
         var degrees = new ArrayList<Degree>();
         var languages = new ArrayList<Language>();
@@ -77,7 +84,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         var document = OfferText.requirements(offer.rawDescription());
         var lines = document.lines();
         var statedRoles = new ArrayList<String>();
-        boolean allowBodyRole = document.limits().isEmpty()
+        boolean allowBodyRole = document.limits().isEmpty() && !document.footerAgentInstruction()
                 && !agentInstruction(lines.stream().map(OfferText.Line::text).map(MatchingVocabulary::fold)
                         .collect(java.util.stream.Collectors.joining(" ")));
         boolean preamble = true;
@@ -111,7 +118,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 section = heading.section();
                 part = normalizedPart(phrase);
             }
-            if (part.isBlank()) continue;
+            if (part.isBlank() || technologyLevel(part)) continue;
             if (section == Section.PROJECT && freelance) recognition.duty(part);
             if (ignored(section)) continue;
             var strength = strength(part, section);
@@ -146,12 +153,20 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             }
             if (semanticPhrase != null && strength != UNSPECIFIED) semanticPhrase.accept(phrase);
             if (strength == UNSPECIFIED && section == Section.NONE) recognition.duty(part);
-            for (String clause : PLUS.split(part)) {
-                var extracted = RequirementEvidence.statement(clause, strength);
+            var clauses = PLUS.split(part);
+            var next = clauses.length == 1 && index + 1 < lines.size() ? lines.get(index + 1) : null;
+            for (String clause : clauses) {
+                var extracted = RequirementEvidence.statement(clause, strength, next);
+                var hits = skillHits(clause);
+                boolean alternative = ALTERNATIVE.matcher(clause).find();
+                boolean slash = !hits.isEmpty() && hasSlashOutsideAlias(clause, hits) && !alternative;
+                if (strength == REQUIRED && (alternative || slash)) {
+                    hits.forEach(hit -> alternativeSkills.add(hit.value()));
+                }
                 var language = LanguageRequirements.parse(clause, ref, strength);
                 if (section == Section.LANGUAGES || strength == UNSPECIFIED && LanguageRequirements.listingRow(clause)
                         || strength != UNSPECIFIED) {
-                    if (language.ambiguous() || ALTERNATIVE.matcher(clause).find() && !language.values().isEmpty()) {
+                    if (language.ambiguous() || alternative && !language.values().isEmpty()) {
                         if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
                         continue;
                     }
@@ -159,19 +174,26 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 }
                 if (section == Section.LANGUAGES) continue;
 
-                var groups = groups(clause, extracted);
+                var groups = groups(clause, hits, extracted, slash);
                 if (groups == null) {
                     if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
                     continue;
                 }
-                if (strength == REQUIRED && !ALTERNATIVE.matcher(clause).find()) recognition.requirement(clause, freelance);
+                boolean flatListing = strength == REQUIRED && !alternative && listingRow(clause, hits);
+                if (strength == REQUIRED && !alternative && !flatListing) recognition.requirement(clause, freelance);
                 if (strength != UNSPECIFIED) {
-                    for (var group : groups) addSkill(skills, group, strength, COMMERCIAL.matcher(clause).find(), ref);
+                    boolean commercial = COMMERCIAL.matcher(clause).find();
+                    for (var group : groups) {
+                        String label = flatListing ? hits.stream().filter(hit -> hit.value().equals(group.getFirst()))
+                                .findFirst().map(hit -> clause.substring(hit.start(), hit.end())).orElseThrow() : null;
+                        mentions.add(new SkillMention(skill(group, strength, commercial, ref), label));
+                    }
                     addBounded(transfers, transferTags(clause));
                 }
                 if (strength == REQUIRED && unresolved(clause, groups, extracted, !language.values().isEmpty())) {
                     addBounded(ambiguous, List.of(ref));
                 }
+                if (extracted.usedContinuation() && groups.size() <= 1) index++;
                 for (var req : extracted.experience()) {
                     if (groups.size() > 1 || extracted.experience().size() > 1) {
                         if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
@@ -195,6 +217,17 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         if (section == Section.REQUIRED && (document.limits().contains(OfferText.TextLimit.LINE_COUNT)
                 || document.limits().contains(OfferText.TextLimit.DESCRIPTION_LENGTH))) {
             addBounded(ambiguous, List.of("line-" + (lines.size() + 1)));
+        }
+        // Filter repeated listing rows after reading the alternatives, regardless of section order.
+        var skills = new LinkedHashMap<List<String>, Skill>();
+        for (var mention : mentions) {
+            var skill = mention.skill();
+            if (mention.listingLabel() != null) {
+                String technology = skill.alternatives().getFirst();
+                if (alternativeSkills.stream().anyMatch(arm -> exactSkill(technology, arm))) continue;
+                recognition.requirement(mention.listingLabel(), freelance);
+            }
+            addSkill(skills, skill);
         }
         addListing(offer, skills, languages);
         skills.values().removeIf(skill -> {
@@ -234,16 +267,19 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 String name = fold(entry.name());
                 var hits = skillHits(name);
                 if (hits.size() == 1 && hits.getFirst().start() == 0 && hits.getFirst().end() == name.length()) {
-                    addSkill(skills, List.of(hits.getFirst().value()), PREFERRED, false, ref);
+                    addSkill(skills, skill(List.of(hits.getFirst().value()), PREFERRED, false, ref));
                 }
             }
         }
     }
 
-    private static void addSkill(Map<List<String>, Skill> skills, List<String> group, RequirementEvidence.Strength strength,
-                                 boolean commercial, String ref) {
+    private static Skill skill(List<String> group, RequirementEvidence.Strength strength, boolean commercial, String ref) {
+        return new Skill(ref + "-skill-" + group.getFirst(), group, strength, commercial);
+    }
+
+    private static void addSkill(Map<List<String>, Skill> skills, Skill item) {
+        var group = item.alternatives();
         if (skills.size() >= MAX_ITEMS && !skills.containsKey(group)) return;
-        var item = new Skill(ref + "-skill-" + group.getFirst(), group, strength, commercial);
         skills.merge(group, item, (before, next) -> before.strength().compareTo(next.strength()) < 0
                 || before.strength() == next.strength() && !next.commercial() ? before : next);
     }
@@ -269,8 +305,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
 
     // The existing model can represent conjunctions of flat alternatives. A mixed or
     // incomplete clause stays unresolved so individual branches cannot become hard gates.
-    private static List<List<String>> groups(String part, RequirementEvidence.Statement evidence) {
-        var hits = skillHits(part);
+    private static List<List<String>> groups(String part, List<Hit<String>> hits, RequirementEvidence.Statement evidence, boolean slash) {
         var alternatives = ALTERNATIVE.matcher(part);
         if (alternatives.find()) {
             boolean equivalence = evidence.degrees().stream().anyMatch(value -> Boolean.TRUE.equals(value.equivalentExperienceAccepted()))
@@ -288,8 +323,30 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             }
             return List.of(values.stream().distinct().sorted().toList());
         }
-        if (!hits.isEmpty() && hasSlashOutsideAlias(part, hits)) return null;
+        if (slash) return null;
         return hits.stream().map(Hit::value).distinct().limit(MAX_ITEMS).map(List::of).toList();
+    }
+
+    private static boolean technologyLevel(String text) {
+        return TECHNOLOGY_LEVEL.matcher(ROW_PUNCTUATION.matcher(text).replaceAll("")).matches();
+    }
+
+    // A row is made of technology labels, optionally followed by levels, and list punctuation.
+    private static boolean listingRow(String text, List<Hit<String>> hits) {
+        if (hits.isEmpty() || hits.getFirst().start() != 0) return false;
+        int end = hits.getFirst().end();
+        for (var hit : hits.subList(1, hits.size())) {
+            String gap = text.substring(end, hit.start());
+            var separator = LIST_SEPARATOR.matcher(gap);
+            if (!separator.find() || !listingSuffix(gap.substring(0, separator.start()))) return false;
+            end = hit.end();
+        }
+        return listingSuffix(text.substring(end));
+    }
+
+    private static boolean listingSuffix(String text) {
+        String suffix = ROW_PUNCTUATION.matcher(text).replaceAll("");
+        return suffix.isEmpty() || TECHNOLOGY_LEVEL.matcher(suffix).matches();
     }
 
     private static boolean hasSlashOutsideAlias(String part, List<Hit<String>> hits) {

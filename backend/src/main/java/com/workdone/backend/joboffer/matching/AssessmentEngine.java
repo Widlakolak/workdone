@@ -22,7 +22,7 @@ import static com.workdone.backend.joboffer.eligibility.Eligibility.Outcome.*;
 import static com.workdone.backend.joboffer.matching.AssessmentBatch.*;
 
 public final class AssessmentEngine {
-    public static final String VERSION = "structured-v3";
+    public static final String VERSION = "structured-v4";
     private static final List<String> ORDER = List.of("ELIGIBILITY", "PERMITTED_BAND", "PRIORITY_SCORE",
             "MATCHING_SCORE", "EVIDENCE_COVERAGE", "PROFILE_PRIORITY", "PROFILE_KEY");
     private static final Set<Eligibility.Dimension> LOCATION = Set.of(Eligibility.Dimension.WORK_MODE, Eligibility.Dimension.GEOGRAPHY,
