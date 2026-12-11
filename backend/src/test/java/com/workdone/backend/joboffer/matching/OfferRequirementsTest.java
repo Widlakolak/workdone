@@ -308,6 +308,87 @@ class OfferRequirementsTest {
         assertThat(result.ambiguous()).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Zakres realizowanych usług", "Zakres świadczonych usług"})
+    void recognizesPolishServiceScopeAndBenefits(String heading) {
+        var result = requirements("""
+                Oczekiwane kompetencje
+                Doświadczenie w testowaniu API.
+                Znajomość SQL.
+
+                %s
+                Przygotowywanie dokumentacji.
+                Raportowanie defektów.
+
+                Co oferujemy w ramach współpracy
+                Szkolenia i certyfikaty.
+                Opieka medyczna.
+                Szkolenia z Kubernetes.
+                """.formatted(heading));
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("SQL"), REQUIRED));
+        assertThat(result.transfers()).containsExactly("API_TESTING");
+        assertThat(result.responsibilities()).containsExactly("line-5", "line-6");
+        assertThat(result.ambiguous()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Model współpracy", "Co oferujemy w ramach współpracy"})
+    void endsRequiredSectionAtPolishCooperationHeading(String heading) {
+        var result = requirements("Oczekiwane kompetencje\nZnajomość SQL.\n" + heading + """
+                :
+                Szkolenia z Kubernetes.
+                Dodatkowe informacje organizacyjne.
+                """);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives)
+                .containsExactly(List.of("SQL"));
+        assertThat(result.ambiguous()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Strong programming skills in Python and/or C#, and solid engineering practices (Git, testing, CI/CD).",
+            "Znajomość Python lub C#, oraz praktyki inżynierskie (Git, CI/CD)."
+    })
+    void keepsIndependentEngineeringSkillsAlongsideTheAlternative(String statement) {
+        var result = requirements("Qualifications:\n" + statement + "\nRequired skills:\nPython\nC#\nGit\nCI/CD");
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("C_SHARP", "PYTHON"), REQUIRED),
+                        tuple(List.of("GIT"), REQUIRED), tuple(List.of("CI_CD"), REQUIRED));
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::id)
+                .containsExactly("line-2-skill-C_SHARP", "line-2-skill-GIT", "line-2-skill-CI_CD");
+        assertThat(result.ambiguous()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"C#", "**C#**"})
+    void preservesTheHashInAStandaloneTechnologyName(String label) {
+        var result = requirements("Required skills:\n" + label);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives).containsExactly(List.of("C_SHARP"));
+        assertThat(result.ambiguous()).isEmpty();
+    }
+
+    @Test
+    void keepsAnExplicitConjunctEvenWhenItRepeatsAnAlternativeBranch() {
+        var result = requirements("Qualifications:\nPython or C#, and Python.\nRequired skills:\nC#");
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("C_SHARP", "PYTHON"), REQUIRED), tuple(List.of("PYTHON"), REQUIRED));
+        assertThat(result.ambiguous()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Python or C# and Git.",
+            "Python or (C#, and Git).",
+            "Python or C#, I use Git for builds.",
+            "Python or C#, and Git or CI/CD."
+    })
+    void preservesUncertaintyWhenTheScopeOfTheAlternativeIsUnclear(String statement) {
+        var result = requirements("Qualifications:\n" + statement + "\nExperience with Git is required for releases.");
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives).containsExactly(List.of("GIT"));
+        assertThat(result.ambiguous()).containsExactly("line-2");
+    }
+
     @Test
     void omitsTechnologyRowsThatRepeatAlternativeBranches() {
         var result = requirements("""

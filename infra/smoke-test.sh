@@ -794,7 +794,7 @@ preview = json.loads(Path(sys.argv[1]).read_text())
 assert preview.get("savedId") is None
 assessment = preview["assessment"]
 assert assessment["primaryProfile"] == "JAVA_BACKEND" and assessment["status"] == "RECOMMENDATION"
-expected_versions = {"algorithm": "structured-v4", "vocabulary": "pl-en-v3"}
+expected_versions = {"algorithm": "structured-v5", "vocabulary": "pl-en-v3"}
 actual_versions = {key: assessment.get(key) for key in expected_versions}
 assert actual_versions == expected_versions, f"Assessment preview versions: expected {expected_versions}, got {actual_versions}"
 assert len(assessment["assessments"]) == 2 and not assessment["semanticAvailable"]

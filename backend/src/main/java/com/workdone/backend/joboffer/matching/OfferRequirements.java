@@ -28,6 +28,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final String OR = "and\\s*/\\s*or|i\\s*/\\s*lub|or|lub|albo|badz";
     private static final Pattern ALTERNATIVE = pattern(OR);
     private static final Pattern CONJUNCTION = pattern("and|i|oraz");
+    private static final Pattern COORDINATED_REQUIREMENT = Pattern.compile(",\\s*(?:and|oraz)\\s+");
     private static final Pattern PLUS = Pattern.compile("\\s*[,;]?\\s+(?:plus|do tego|dodatkowo)\\s+|\\s+\\+\\s+");
     private static final Pattern SLASH = Pattern.compile("(?<=[\\p{L}\\p{N}])\\s*/\\s*(?=[\\p{L}\\p{N}])");
     private static final Pattern TECHNOLOGY_LEVEL = Pattern.compile(
@@ -38,7 +39,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final Pattern COMMERCIAL = pattern("commercial|komercyjn\\p{L}*");
     private static final Pattern YEAR_RANGE = Pattern.compile("(?<=\\d)[\\h]*[-–—−][\\h]*(?=\\d)");
     private static final Map<String, Pattern> TRANSFER = Map.of(
-            "API_TESTING", pattern("api testing|testy api|testowanie api|integration testing|testy integracyjne"),
+            "API_TESTING", pattern("api testing|testy api|testowani[eu] api|integration testing|testy integracyjne"),
             "DATA_TRANSFORMATION", pattern("(?:xml|json|data|danych) (?:transformation|transformacja)|transformacj\\p{L}* (?:xml|json|danych)"),
             "SQL_REPORTING", pattern("sql reporting|raportowani\\p{L}* sql|raport\\p{L}* w sql"),
             "REGRESSION_TESTING", pattern("regression testing|testy regresji|testy regresyjne"),
@@ -153,8 +154,8 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             }
             if (semanticPhrase != null && strength != UNSPECIFIED) semanticPhrase.accept(phrase);
             if (strength == UNSPECIFIED && section == Section.NONE) recognition.duty(part);
-            var clauses = PLUS.split(part);
-            var next = clauses.length == 1 && index + 1 < lines.size() ? lines.get(index + 1) : null;
+            var clauses = requirementClauses(part);
+            var next = clauses.size() == 1 && index + 1 < lines.size() ? lines.get(index + 1) : null;
             for (String clause : clauses) {
                 var extracted = RequirementEvidence.statement(clause, strength, next);
                 var hits = skillHits(clause);
@@ -179,7 +180,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                     if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
                     continue;
                 }
-                boolean flatListing = strength == REQUIRED && !alternative && listingRow(clause, hits);
+                boolean flatListing = clauses.size() == 1 && strength == REQUIRED && !alternative && listingRow(clause, hits);
                 if (strength == REQUIRED && !alternative && !flatListing) recognition.requirement(clause, freelance);
                 if (strength != UNSPECIFIED) {
                     boolean commercial = COMMERCIAL.matcher(clause).find();
@@ -303,6 +304,31 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 .anyMatch(value -> MatchingVocabulary.skills(value).isEmpty() && MatchingVocabulary.roles(value).isEmpty());
     }
 
+    private static List<String> requirementClauses(String part) {
+        var clauses = new ArrayList<String>();
+        for (String clause : PLUS.split(part)) {
+            var conjunction = COORDINATED_REQUIREMENT.matcher(clause);
+            if (conjunction.find()) {
+                String prefix = clause.substring(0, conjunction.start()).stripTrailing();
+                String suffix = clause.substring(conjunction.end());
+                if (endsWithFlatAlternative(prefix) && !ALTERNATIVE.matcher(suffix).find()) {
+                    clauses.add(prefix);
+                    clauses.add(suffix);
+                    continue;
+                }
+            }
+            clauses.add(clause);
+        }
+        return clauses;
+    }
+
+    // Only a completed, unparenthesized alternative can precede an independent comma-and clause.
+    private static boolean endsWithFlatAlternative(String prefix) {
+        if (!ALTERNATIVE.matcher(prefix).find() || prefix.contains("(") || prefix.contains(")")) return false;
+        var hits = skillHits(prefix);
+        return !hits.isEmpty() && hits.getLast().end() == prefix.length() && flatAlternative(prefix, hits) != null;
+    }
+
     // The existing model can represent conjunctions of flat alternatives. A mixed or
     // incomplete clause stays unresolved so individual branches cannot become hard gates.
     private static List<List<String>> groups(String part, List<Hit<String>> hits, RequirementEvidence.Statement evidence, boolean slash) {
@@ -312,19 +338,24 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                     || evidence.experience().stream().anyMatch(value -> Boolean.TRUE.equals(value.equivalentExperienceAccepted()));
             if (equivalence && hits.isEmpty() && !alternatives.find()) return List.of();
             if (!evidence.degrees().isEmpty() || !evidence.experience().isEmpty()) return null;
-            var branches = ALTERNATIVE.split(part, -1);
-            if (hits.size() != branches.length || CONJUNCTION.matcher(ALTERNATIVE.matcher(part).replaceAll(" ")).find()
-                    || branches[0].contains(",") || part.contains("(") && part.contains(")")) return null;
-            var values = new ArrayList<String>();
-            for (String branch : branches) {
-                var hit = skillHits(branch);
-                if (hit.size() != 1 || hasSlashOutsideAlias(branch, hit)) return null;
-                values.add(hit.getFirst().value());
-            }
-            return List.of(values.stream().distinct().sorted().toList());
+            var group = flatAlternative(part, hits);
+            return group == null ? null : List.of(group);
         }
         if (slash) return null;
         return hits.stream().map(Hit::value).distinct().limit(MAX_ITEMS).map(List::of).toList();
+    }
+
+    private static List<String> flatAlternative(String part, List<Hit<String>> hits) {
+        var branches = ALTERNATIVE.split(part, -1);
+        if (hits.size() != branches.length || CONJUNCTION.matcher(ALTERNATIVE.matcher(part).replaceAll(" ")).find()
+                || branches[0].contains(",") || part.contains("(") || part.contains(")")) return null;
+        var values = new ArrayList<String>();
+        for (String branch : branches) {
+            var hit = skillHits(branch);
+            if (hit.size() != 1 || hasSlashOutsideAlias(branch, hit)) return null;
+            values.add(hit.getFirst().value());
+        }
+        return values.stream().distinct().sorted().toList();
     }
 
     private static boolean technologyLevel(String text) {

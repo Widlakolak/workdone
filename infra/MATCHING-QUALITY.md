@@ -623,9 +623,48 @@ na JDK 21. Przeszło 501 testów, w tym 20 nowych przypadków regresji.
 `bash infra/evaluation/check-synthetic.sh` przeszło, a oba raporty
 syntetyczne zachowały podane wyżej sumy SHA-256.
 
-Powtórny pomiar na JDK 21 zapisuję w nowym pliku. Ustawiam `eval_dir` na
-bezwzględną ścieżkę do istniejącego katalogu poza repozytorium i używam
-tych samych zatwierdzonych danych, etykiet, profili i przypiętego
+#### Drugi pomiar CALIBRATION
+
+Wykonałem lokalny pomiar `report-calibration-05d4b-r2.json` na
+`5a85f071758a6263be76f1944ba31a89b5e4de70` (`structured-v4`, `pl-en-v3`),
+na tych samych 35 ofertach.
+
+| Miara | Drugi pomiar 05D.4b |
+| --- | ---: |
+| Zastosowano profil | 22/35 |
+| Profil zastosowany wśród `RELEVANT` | 8/8 |
+| Dopuszczone do raportu | 1/35 |
+| Recall routingu (`ELIGIBLE + RELEVANT`) | 0/1 |
+| Niejednoznaczne fragmenty | 112 |
+| Oferty z przekroczonymi limitami tekstu | 2/35 |
+
+Decyzje o kwalifikowalności, zastosowaniu profili i routingu były
+identyczne jak w pierwszym pomiarze 05D.4b. Sprawdziłem rozpoznawanie
+opcjonalnych technologii, usuwanie powtórzonych gałęzi alternatyw
+oraz równoważne doświadczenie praktyczne.
+
+#### Granice sekcji i alternatyw po drugim pomiarze
+
+`structured-v5` rozpoznaje polskie nagłówki zakresu realizowanych i
+świadczonych usług, modelu współpracy i oferty w ramach współpracy.
+Rozpoznaje również zwrot `w testowaniu API` jako sygnał testowania API.
+
+Po kompletnej, płaskiej alternatywie zakończonej nazwą technologii
+przecinek ze spójnikiem może wydzielić niezależny warunek. Przy zapisie
+`Python and/or C#, and solid engineering practices (Git, testing, CI/CD)`
+tylko Python i C# tworzą gałęzie alternatywy. Git i CI/CD są osobnymi
+wymaganiami. Konstrukcje z niejasnym grupowaniem pozostają
+nierozstrzygnięte. Słownik `pl-en-v3` i format raportu pozostają zgodne
+z poprzednim pomiarem.
+
+Na JDK 21 wykonałem `gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`.
+Przeszło 514 testów, w tym 13 nowych przypadków regresji. Kontrola
+`bash infra/evaluation/check-synthetic.sh` przeszła, a oba raporty
+syntetyczne zachowały podane wyżej sumy SHA-256.
+
+Kolejny pomiar na JDK 21 zapisuję do nowego pliku. Ustawiam `eval_dir`
+na bezwzględną ścieżkę do istniejącego katalogu poza repozytorium i
+używam tych samych zatwierdzonych danych, etykiet, profili i przypiętego
 `evaluatedAt`.
 
 ```bash
@@ -633,12 +672,12 @@ umask 077
 (cd backend && \
   WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json" \
   WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
-  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4b-r2.json" \
+  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4b-r3.json" \
   WORKDONE_MATCHING_SUBSET=CALIBRATION \
   bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
 ```
 
-Porównuję z pierwszym pomiarem 05D.4b te same 35 identyfikatorów,
+Porównuję z drugim pomiarem 05D.4b te same 35 identyfikatorów,
 pokrycie profili, przyczyny przeglądu, wyekstrahowane wymagania, błędy
 twardych reguł i routing. `HOLDOUT` pozostaje zamrożony.
 

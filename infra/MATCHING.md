@@ -40,7 +40,7 @@ Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
 jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
 programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
 freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
-Wersja algorytmu zapisanej oceny to `structured-v4`. Wartość
+Wersja algorytmu zapisanej oceny to `structured-v5`. Wartość
 `STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
 [Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 
@@ -56,7 +56,9 @@ Nagłówki PL/EN określają siłę wymagań i zamykają poprzednią sekcję.
 Rozpoznawanie uwzględnia końcową interpunkcję, w tym wielokropek.
 Rozpoznane nagłówki modelu pracy, lokalizacji biura, zakresu projektu,
 benefitów i informacji o ofercie zamykają wcześniejsze wymagania.
-Samodzielne poziomy technologii, np. `Junior` lub `Regular`, są etykietami
+Polskie warianty obejmują `Zakres realizowanych usług`, `Zakres
+świadczonych usług`, `Model współpracy` i `Co oferujemy w ramach
+współpracy`. Samodzielne poziomy technologii, np. `Junior` lub `Regular`, są etykietami
 listingu. Zakres pracy oraz jawny stos technologiczny mogą dostarczyć
 kontekstu roli.
 Umiejętności z listingu z poziomem typu `advanced` mają znaczenie
@@ -68,8 +70,11 @@ wydobywaniu umiejętności i języków z listingu.
 
 Koniunkcja jest listą oddzielnych wymagań. W pojedynczej grupie `OR` lub
 `AND/OR` wystarcza dowolny wariant. Jawne `plus` wydziela niezależną
-koniunkcję, np. `Python and/or TypeScript, plus SQL`. Mieszane `OR` i
-`AND` o niepewnym grupowaniu, ukośnik o nieustalonym znaczeniu oraz
+koniunkcję, np. `Python and/or TypeScript, plus SQL`. Przecinek ze
+spójnikiem `and` lub `oraz` wydziela osobny warunek po kompletnej,
+płaskiej alternatywie. Zapis `Python and/or C#, and solid engineering
+practices (Git, testing, CI/CD)` daje alternatywę Python lub C# oraz
+oddzielne wymagania Git i CI/CD. Mieszane `OR` i `AND` o niepewnym grupowaniu, ukośnik o nieustalonym znaczeniu oraz
 nierozpoznany wariant obowiązkowy trafiają do `ambiguous` jako odwołanie
 do jednostki tekstu. Płaski wiersz technologii powtarzający gałąź jawnej
 obowiązkowej alternatywy nie staje się osobnym wymaganiem. Jawne
