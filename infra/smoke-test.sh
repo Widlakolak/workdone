@@ -794,7 +794,9 @@ preview = json.loads(Path(sys.argv[1]).read_text())
 assert preview.get("savedId") is None
 assessment = preview["assessment"]
 assert assessment["primaryProfile"] == "JAVA_BACKEND" and assessment["status"] == "RECOMMENDATION"
-assert assessment["algorithm"] == "structured-v1" and assessment["vocabulary"] == "pl-en-v1"
+expected_versions = {"algorithm": "structured-v2", "vocabulary": "pl-en-v2"}
+actual_versions = {key: assessment.get(key) for key in expected_versions}
+assert actual_versions == expected_versions, f"Assessment preview versions: expected {expected_versions}, got {actual_versions}"
 assert len(assessment["assessments"]) == 2 and not assessment["semanticAvailable"]
 assert "Synthetic Engineering" not in json.dumps(preview)
 PYTEST

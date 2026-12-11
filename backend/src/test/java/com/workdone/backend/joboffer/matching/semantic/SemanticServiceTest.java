@@ -7,6 +7,7 @@ import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import com.workdone.backend.joboffer.matching.AssessmentEngine;
+import com.workdone.backend.joboffer.matching.MatchingVocabulary;
 import com.workdone.backend.joboffer.matching.OfferRequirements;
 import com.workdone.backend.profile.domain.CandidateFact;
 import com.workdone.backend.profile.domain.CandidateReview;
@@ -194,7 +195,7 @@ class SemanticServiceTest {
         var assessment = new AssessmentBatch.Assessment(profile, UUID.randomUUID(), 1, Preferences.Priority.HIGH,
                 Eligibility.Outcome.ELIGIBLE, List.of(), null, 65.0, null, 62.0, band,
                 new AssessmentBatch.Restrictions(false, false, false, List.of()), List.of());
-        return new AssessmentBatch(1, 1L, candidate, 1L, NOW, "structured-v1", "pl-en-v1", status,
+        return new AssessmentBatch(1, 1L, candidate, 1L, NOW, AssessmentEngine.VERSION, MatchingVocabulary.VERSION, status,
                 OfferRequirements.extract(offer), List.of(assessment), profile, List.of(), false);
     }
 

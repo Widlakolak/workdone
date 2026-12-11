@@ -23,8 +23,9 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final int MAX_LINES = 180;
     private static final Pattern HEAD = Pattern.compile("^[-*• #]*(requirements|must have|required skills|qualifications|"
             + "wymagania konieczne|wymagania|oczekiwania|nice to have|preferred qualifications|preferred skills|mile widziane|"
-            + "dodatkowe atuty|responsibilities|zakres obowiazkow|obowiazki|about us|about the company|about the product|"
-            + "o nas|o firmie|o produkcie|benefits|oferujemy|technology stack|technologie)\\s*(?::\\s*(.*))?$");
+            + "dodatkowe atuty|responsibilities|zakres obowiazkow|obowiazki|scope of work|project scope|zakres prac|"
+            + "about us|about the company|about the product|o nas|o firmie|o produkcie|benefits|oferujemy|technology stack|technologie|"
+            + "other (?:jobs|openings|vacancies|roles|positions|projects)|(?:inne|pozostale) (?:oferty|stanowiska|projekty))\\s*(?::\\s*(.*))?$");
     private static final Pattern ROLE = Pattern.compile("^(?:role|job title|stanowisko)\\s*:\\s*(.+)$");
     private static final Pattern PREFER = pattern("preferred|nice to have|desirable|mile widzian\\p{L}*|preferowan\\p{L}*|atut");
     private static final Pattern REQUIRE = pattern("required|must have|must know|at least|minimum|wymagan\\p{L}*|co najmniej");
@@ -48,8 +49,13 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     public record Experience(String id, List<String> skills, RequirementEvidence.ExperienceRequirement requirement) {}
     public record Degree(String id, RequirementEvidence.DegreeRequirement requirement, Integer minimumLevel) {}
     public record Language(String id, String language, Proficiency minimum, RequirementEvidence.Strength strength) {}
+    record Analysis(OfferRequirements requirements, RoleRecognition.Result recognition) {}
 
     public static OfferRequirements extract(JobOfferRecord offer) {
+        return analyze(offer).requirements();
+    }
+
+    static Analysis analyze(JobOfferRecord offer) {
         return extract(offer, null);
     }
 
@@ -59,7 +65,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         return List.copyOf(phrases);
     }
 
-    private static OfferRequirements extract(JobOfferRecord offer, java.util.function.Consumer<String> semanticPhrase) {
+    private static Analysis extract(JobOfferRecord offer, java.util.function.Consumer<String> semanticPhrase) {
         var seniority = RequirementEvidence.extract(offer, "", null);
         var skills = new LinkedHashMap<List<String>, Skill>();
         var experience = new ArrayList<Experience>();
@@ -69,8 +75,8 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         var transfers = new ArrayList<String>();
         var ambiguous = new ArrayList<String>();
         var excludedSkills = new java.util.HashSet<String>();
-        var roles = MatchingVocabulary.roles(offer.title());
-        var explicitRoles = java.util.EnumSet.noneOf(Role.class);
+        var recognition = new RoleRecognition();
+        boolean freelance = RoleRecognition.isFreelance(offer);
         boolean degreeNegated = false;
         Section section = Section.NONE;
         String description = OfferText.text(offer.rawDescription());
@@ -80,11 +86,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             String phrase = semanticPhrase == null ? "" : line;
             String normalized = fold(line.substring(0, Math.min(800, line.length())));
             if (normalized.isEmpty()) continue;
-            var role = ROLE.matcher(normalized);
-            if (role.matches() && section != Section.IGNORE) {
-                explicitRoles.addAll(MatchingVocabulary.roles(role.group(1)));
-                continue;
-            }
+            if (ROLE.matcher(normalized).matches()) continue;
             var header = HEAD.matcher(normalized);
             if (header.matches()) {
                 section = section(header.group(1));
@@ -98,10 +100,12 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                     || section == Section.PREFERRED || REQUIRE.matcher(normalized).find() || PREFER.matcher(normalized).find()))
                 semanticPhrase.accept(phrase);
             for (String part : normalized.split("(?<=[.!?])\\s+")) {
+                if (RoleRecognition.agentInstruction(part)) continue;
                 if (section == Section.RESPONSIBILITIES) {
                     addBounded(duties, List.of("line-" + index));
                     addBounded(duties, MatchingVocabulary.skills(part));
                     addBounded(transfers, transferTags(part));
+                    if (!NEGATION.matcher(part).find() && !PREFER.matcher(part).find()) recognition.duty(part);
                     continue;
                 }
                 var strength = PREFER.matcher(part).find() || section == Section.PREFERRED ? PREFERRED
@@ -113,7 +117,11 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                     if (REQUIRE.matcher(part).find() && (part.contains(" but ") || part.contains(" ale "))) addBounded(ambiguous, List.of(ref));
                     continue;
                 }
-                if (strength == UNSPECIFIED) continue;
+                if (strength == UNSPECIFIED) {
+                    recognition.duty(part);
+                    continue;
+                }
+                if (strength == REQUIRED && !ALTERNATIVE.matcher(part).find()) recognition.requirement(part, freelance);
                 var groups = groups(part);
                 for (var group : groups) {
                     if (skills.size() >= MAX_ITEMS && !skills.containsKey(group)) break;
@@ -176,10 +184,12 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
         var distinctSkills = skills.values().stream().filter(skill -> skill.alternatives().size() != 1
                 || !skill.alternatives().getFirst().equals("JAVA")
                 || !requiredSingles.stream().anyMatch(value -> value.startsWith("JAVA_"))).toList();
-        if (!explicitRoles.isEmpty() && roles.isEmpty()) roles = List.copyOf(explicitRoles);
-        return new OfferRequirements(roles, seniority.seniority(), seniority.seniorityConflict(),
+        recognition.projectScope(offer);
+        var recognized = recognition.recognize(offer);
+        var requirements = new OfferRequirements(recognized.roles(), seniority.seniority(), seniority.seniorityConflict(),
                 distinctSkills, List.copyOf(experience), List.copyOf(degrees), List.copyOf(languages),
                 List.copyOf(duties), List.copyOf(transfers), List.copyOf(ambiguous));
+        return new Analysis(requirements, recognized);
     }
 
     static List<String> transferTags(String text) {
@@ -229,7 +239,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             case "requirements", "must have", "required skills", "qualifications", "wymagania konieczne",
                  "wymagania", "oczekiwania" -> Section.REQUIRED;
             case "nice to have", "preferred qualifications", "preferred skills", "mile widziane", "dodatkowe atuty" -> Section.PREFERRED;
-            case "responsibilities", "zakres obowiazkow", "obowiazki" -> Section.RESPONSIBILITIES;
+            case "responsibilities", "zakres obowiazkow", "obowiazki", "scope of work", "project scope", "zakres prac" -> Section.RESPONSIBILITIES;
             default -> Section.IGNORE;
         };
     }

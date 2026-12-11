@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v1";
+    public static final String VERSION = "pl-en-v2";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
@@ -27,7 +27,15 @@ public final class MatchingVocabulary {
     private static final Pattern OTHER_ROLE = Pattern.compile(
             "\\b(?:engineering manager|software development manager|kierownik (?:zespolu|inzynierii)|"
                     + "property developer|real estate developer|deweloper nieruchomosci|industrial automation|automatyki przemyslowej|"
-                    + "data scientist|data engineer|inzynier danych|business analyst|analityk biznesowy|customer service|obsluga klienta)\\b");
+                    + "data scien(?:ce|tist)|data engineer|inzynier danych|business analyst|analityk biznesowy|customer service|obsluga klienta|"
+                    + "mlops|ml engineer|machine learning engineer|model training engineer|"
+                    + "graphic design(?:er)?|grafik komputerowy|sales (?:representative|manager|executive|specialist|associate|engineer)|"
+                    + "head of sales|account (?:executive|manager)|specjalista ds[.]? sprzedazy|sprzedawca|handlowiec|"
+                    + "(?:android|ios|mobile) (?:(?:application|software|java|kotlin|swift) )?(?:developer|engineer|programmer)|"
+                    + "(?:developer|programista|software engineer) (?:android|ios)\\b|"
+                    + "(?:hardware|mechanical|electrical|manufacturing|vehicle|materials) (?:qa|test|quality)|"
+                    + "(?:qa|test|quality) (?:engineer|analyst) (?:for |of )?(?:hardware|manufacturing)|"
+                    + "testow (?:sprzetu|materialow)|kontroli jakosci produkcji)\\b");
     private static final Pattern JAVA_VERSION = Pattern.compile(
             "(?<![\\p{L}\\p{N}_])(?:java|jdk) (?:se )?([1-9][0-9]?)(?:\\+)?(?![\\p{L}\\p{N}_])");
 
@@ -51,10 +59,14 @@ public final class MatchingVocabulary {
 
     public static List<Role> roles(String title) {
         String normalized = fold(title);
-        if (OTHER_ROLE.matcher(normalized).find()) return List.of();
+        if (otherRole(normalized)) return List.of();
         var values = new ArrayList<>(hits(normalized, ROLES).stream().map(Hit::value).distinct().toList());
         if (values.stream().anyMatch(role -> role != Role.SOFTWARE_DEVELOPER)) values.remove(Role.SOFTWARE_DEVELOPER);
         return List.copyOf(values);
+    }
+
+    static boolean otherRole(String title) {
+        return OTHER_ROLE.matcher(title).find();
     }
 
     public static List<String> skills(String text) {
@@ -129,16 +141,16 @@ public final class MatchingVocabulary {
 
     private static List<Alias<Role>> roleAliases() {
         return aliases(Map.ofEntries(
-                Map.entry(Role.SOFTWARE_DEVELOPER, "developer|software developer|software engineer|programmer|programista|programistka|inżynier oprogramowania|specjalista ds. rozwoju oprogramowania"),
+                Map.entry(Role.SOFTWARE_DEVELOPER, "developer|software developer|software engineer|application developer|application engineer|programmer|programista|programistka|inżynier oprogramowania|specjalista ds. rozwoju oprogramowania"),
                 Map.entry(Role.BACKEND_DEVELOPER, "backend developer|back-end developer|backend engineer|backend programmer|programista backend|programista back-end|inżynier backend|backend software engineer"),
-                Map.entry(Role.FULL_STACK_DEVELOPER, "full stack developer|full-stack developer|fullstack developer|full stack engineer|programista full stack"),
+                Map.entry(Role.FULL_STACK_DEVELOPER, "full stack developer|fullstack developer|full stack engineer|fullstack engineer|full stack software engineer|fullstack software engineer|full stack software developer|fullstack software developer|programista full stack"),
                 Map.entry(Role.FRONTEND_DEVELOPER, "frontend developer|front-end developer|frontend engineer|programista frontend"),
-                Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|specjalista ds. integracji|programista integracji|inżynier integracji"),
-                Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów"),
-                Map.entry(Role.QA_TESTER, "QA tester|software tester|quality assurance tester|manual tester|tester oprogramowania|tester manualny|tester aplikacji"),
-                Map.entry(Role.QA_AUTOMATION, "QA automation engineer|test automation engineer|automation tester|SDET|software development engineer in test|tester automatyzujący|inżynier automatyzacji testów"),
+                Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|API integration engineer|AI integration engineer|integration software engineer|specjalista ds. integracji|specjalista ds. integracji systemów|programista integracji|inżynier integracji"),
+                Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|AI automation engineer|AI automation specialist|workflow automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów"),
+                Map.entry(Role.QA_TESTER, "QA tester|QA engineer|general QA engineer|manual QA engineer|quality assurance engineer|software QA engineer|QA analyst|software test engineer|software tester|quality assurance tester|manual tester|tester oprogramowania|tester manualny|tester aplikacji"),
+                Map.entry(Role.QA_AUTOMATION, "QA automation engineer|test automation engineer|automation QA engineer|software QA automation engineer|automation tester|SDET|software development engineer in test|tester automatyzujący|inżynier automatyzacji testów"),
                 Map.entry(Role.DATA_ANALYST, "data analyst|reporting analyst|BI analyst|business intelligence analyst|analityk danych|analityk raportowania|analityk BI"),
-                Map.entry(Role.TECHNICAL_SUPPORT, "technical support|technical support specialist|application support specialist|application support engineer|IT support specialist|wsparcie techniczne|specjalista wsparcia technicznego|specjalista wsparcia aplikacji"),
+                Map.entry(Role.TECHNICAL_SUPPORT, "technical support|technical support specialist|technical support engineer|application support specialist|application support engineer|software support engineer|IT support engineer|support engineer|IT support specialist|wsparcie techniczne|specjalista wsparcia technicznego|specjalista wsparcia aplikacji"),
                 Map.entry(Role.IMPLEMENTATION_SPECIALIST, "implementation specialist|implementation consultant|implementation engineer|software implementation specialist|specjalista ds. wdrożeń|konsultant wdrożeniowy|specjalista wdrożeniowy"),
                 Map.entry(Role.AI_EVALUATION, "AI trainer|AI evaluator|AI training specialist|AI response evaluator|trener AI|specjalista ds. oceny AI")
         ));

@@ -29,12 +29,20 @@ czeka na zatwierdzenie. Metryki są dostępne w
 
 ## Wymagania i dowody
 
-Słownik `pl-en-v1` grupuje pełne frazy po normalizacji Unicode, wielkości
+Słownik `pl-en-v2` grupuje pełne frazy po normalizacji Unicode, wielkości
 liter, polskich znaków i łączników. Dłuższy alias ma pierwszeństwo. Typowe
 pary to Developer i Programista oraz Software Engineer i Inżynier
 oprogramowania. Java, JavaScript i wymagania dotyczące konkretnych wersji
 Javy pozostają odrębnymi dowodami. Jawna relacja między technologiami lub
 rolami ma mniejszą wagę niż równoważny alias.
+
+Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
+jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
+programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
+freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
+Wersja algorytmu zapisanej oceny to `structured-v2`. Wartość
+`STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
+[Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 
 Ekstrakcja korzysta z nagłówków i jawnych sformułowań. Rozróżnia wymagane
 i preferowane umiejętności, alternatywy, staż, poziom, język, dyplom,
