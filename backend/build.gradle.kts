@@ -51,6 +51,7 @@ dependencies {
 
     // === RSS PARSING ===
     implementation("com.rometools:rome:2.1.0")
+    implementation("org.jsoup:jsoup:1.22.1")
 
     // === SECURITY (Discord Interactions) ===
     implementation("org.bouncycastle:bcprov-jdk18on:1.81.1")
@@ -141,7 +142,7 @@ tasks.register<JavaExec>("validateIndependentInputs") {
 }
 
 tasks.register<Test>("aiBudgetPostgresTest") {
-    description = "Checks AI reservations against a disposable local PostgreSQL with pgvector"
+    description = "Checks AI reservations and cache against a disposable local PostgreSQL with pgvector"
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath

@@ -13,6 +13,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /** One row lock per provider/account. Never hold it across the HTTP exchange. */
@@ -112,8 +113,9 @@ public class OfferAiBudget {
         });
     }
 
-    boolean sending(Policy p, UUID id) {
-        return locked(p, now -> cooldown(p, now) == null && db.update("""
+    boolean sending(Policy p, UUID id, BooleanSupplier claimLease) {
+        // Link the cache owner and mark SENDING in the same short account transaction.
+        return locked(p, now -> cooldown(p, now) == null && claimLease.getAsBoolean() && db.update("""
                 UPDATE offer_ai_attempt SET state='SENDING', sent_at=?
                 WHERE id=? AND state='RESERVED' AND reserved_at > ?
                 """, Timestamp.from(now), id, Timestamp.from(now.minusSeconds(30))) == 1);

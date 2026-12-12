@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.workdone.backend.ai.model.OfferAiBudget.Policy;
 import com.workdone.backend.ai.model.OfferAiClient.Id;
+import com.workdone.backend.ai.storage.JdbcAiAnalysisCacheStore;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy;
 import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
@@ -86,7 +87,7 @@ class OfferAiBudgetPostgresTest {
         return DB.queryForObject("""
                 SELECT jsonb_build_array((SELECT jsonb_agg(a) FROM ai_analysis_cache a),
                   (SELECT jsonb_agg(s) FROM semantic_embedding_cache s),
-                  (SELECT jsonb_agg(h ORDER BY installed_rank) FROM flyway_schema_history h WHERE version <> '19'))::text
+                  (SELECT jsonb_agg(h ORDER BY installed_rank) FROM flyway_schema_history h WHERE version NOT IN ('19','20')))::text
                 """, String.class);
     }
 
@@ -99,6 +100,10 @@ class OfferAiBudgetPostgresTest {
     void migrationPreservesV18RowsAndHistory() {
         assertThat(baseline()).isEqualTo(before);
         assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isZero();
+    }
+
+    private static JdbcAiAnalysisCacheStore cache() {
+        return new JdbcAiAnalysisCacheStore(DB, new DataSourceTransactionManager(DB.getDataSource()), "168", "336");
     }
 
     private static OfferAiBudget store(int seconds) {
@@ -148,7 +153,7 @@ class OfferAiBudgetPostgresTest {
         var p = new Policy(Id.GROQ, "shared", "one", ACCOUNT, 10, 10, 10, 10, 200, 200);
         var other = new Policy(Id.GROQ, "shared", "two", ACCOUNT, 10, 10, 10, 10, 200, 200);
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store.sending(p, id)).isTrue();
+        assertThat(store.sending(p, id, () -> true)).isTrue();
         store.finish(p, id, new OfferAiClient.Result(80.0, null, 210, null, false, null));
         assertThat(store(0).reserve(other, runs.startManualRun(), 1).denial()).isEqualTo(Reason.TPM);
         assertThat(store(60).reserve(other, runs.startManualRun(), 1).denial()).isEqualTo(Reason.TPD);
@@ -161,8 +166,8 @@ class OfferAiBudgetPostgresTest {
     void tokenEdgesAndAbandonedSendStayCharged() {
         var p = new Policy(Id.GROQ, "tokens", "a", MODEL, 10, 10, 10, 10, 100, 150);
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store.sending(p, id)).isTrue();
-        assertThat(store.sending(p, id)).isFalse();
+        assertThat(store.sending(p, id, () -> true)).isTrue();
+        assertThat(store.sending(p, id, () -> true)).isFalse();
         assertThat(store(59).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.TPM);
         assertThat(DB.queryForObject("SELECT state FROM offer_ai_attempt WHERE id=?", String.class, id))
                 .isEqualTo("UNKNOWN");
@@ -197,7 +202,7 @@ class OfferAiBudgetPostgresTest {
     void dispatchAtSecond29GetsItsOwnRecoveryWindow() {
         var p = single("dispatch");
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store(29).sending(p, id)).isTrue();
+        assertThat(store(29).sending(p, id, () -> true)).isTrue();
         assertThat(store(58).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.RPM);
         assertThat(state(id)).isEqualTo("SENDING");
         assertThat(store(59).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.RPM);
@@ -210,7 +215,7 @@ class OfferAiBudgetPostgresTest {
         var p = single("unsent");
         var id = store.reserve(p, runs.startRun(), 100).id();
         assertThat(store(30).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.RPM);
-        assertThat(store(30).sending(p, id)).isFalse();
+        assertThat(store(30).sending(p, id, () -> true)).isFalse();
         store(31).finish(p, id, new OfferAiClient.Result(80.0, null, 5, null, false, null));
         assertThat(state(id)).isEqualTo("UNKNOWN");
         assertThat(store(31).inspect(p).reservedDaily()).isEqualTo(100);
@@ -220,7 +225,7 @@ class OfferAiBudgetPostgresTest {
     void concurrentRecoveryAndRepeatedSettlementKeepOneChargeAndLongestCooldown() throws Exception {
         var p = single("recovery");
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store.sending(p, id)).isTrue();
+        assertThat(store.sending(p, id, () -> true)).isTrue();
         var start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(8)) {
             var attempts = IntStream.range(0, 8).mapToObj(i -> pool.submit(() -> {
@@ -269,9 +274,9 @@ class OfferAiBudgetPostgresTest {
             }
         });
         server.start();
-        try (var transport = new OfferAiConfiguration(liveStore, clock).offerAiTransport()) {
+        try (var transport = new OfferAiConfiguration(liveStore, clock, cache()).offerAiTransport()) {
             var client = new OfferAiClient(p, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
-                    "fixture", transport, new ObjectMapper(), liveStore, clock);
+                    "fixture-credential", transport, new ObjectMapper(), liveStore, clock, cache());
             var result = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
             assertThat(observed.get(1, TimeUnit.SECONDS)).isEqualTo("UNKNOWN");
             assertThat(result.failure()).isEqualTo(OfferAiClient.Failure.RATE_LIMITED);
@@ -305,9 +310,9 @@ class OfferAiBudgetPostgresTest {
         });
         server.start();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        try (var transport = new OfferAiConfiguration(store, clock).offerAiTransport()) {
+        try (var transport = new OfferAiConfiguration(store, clock, cache()).offerAiTransport()) {
             var client = new OfferAiClient(p, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
-                    "fixture", transport, new ObjectMapper(), store, clock);
+                    "fixture-credential", transport, new ObjectMapper(), store, clock, cache());
             var result = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
             assertThat(result.unknown()).isTrue();
             assertThat(result.cooldownUntil()).isEqualTo(NOW.plusSeconds(14400));
@@ -339,8 +344,8 @@ class OfferAiBudgetPostgresTest {
                     "choices", List.of(Map.of("message", Map.of("content", "{\"score\":85,\"explanation\":\"ok\"}"))),
                     "usage", Map.of("total_tokens", 27))));
         });
-        var client = new OfferAiClient(p, URI.create("http://127.0.0.1"), "fixture", transport,
-                new ObjectMapper(), store, Clock.fixed(NOW, ZoneOffset.UTC));
+        var client = new OfferAiClient(p, URI.create("http://127.0.0.1"), "fixture-credential", transport,
+                new ObjectMapper(), store, Clock.fixed(NOW, ZoneOffset.UTC), cache());
         var task = new FutureTask<>(() -> client.analyze(JobOfferRecord.builder().title("fixture").build(),
                 runs.startRun()));
         var caller = Thread.ofVirtual().start(task);
@@ -362,6 +367,9 @@ class OfferAiBudgetPostgresTest {
             assertThat(settled.daily()).isOne();
             assertThat(settled.cooldownUntil()).isEqualTo(NOW.plusSeconds(3600));
         });
+        var late = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+        assertThat(late.skipped()).isEqualTo(Reason.CACHE_IN_FLIGHT);
+        assertThat(client.metrics().saved.sum()).isZero();
     }
 
     @Test
@@ -395,10 +403,10 @@ class OfferAiBudgetPostgresTest {
         server.start();
         URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         var offer = JobOfferRecord.builder().title("fixture").build();
-        var config = new OfferAiConfiguration(store, Clock.fixed(NOW, ZoneOffset.UTC));
+        var config = new OfferAiConfiguration(store, Clock.fixed(NOW, ZoneOffset.UTC), cache());
         try (var transport = config.offerAiTransport()) {
-            java.util.function.IntFunction<OfferAiClient> restart = seconds -> new OfferAiClient(p, uri, "fixture",
-                    transport, new ObjectMapper(), store(seconds), Clock.fixed(NOW.plusSeconds(seconds), ZoneOffset.UTC));
+            java.util.function.IntFunction<OfferAiClient> restart = seconds -> new OfferAiClient(p, uri, "fixture-credential",
+                    transport, new ObjectMapper(), store(seconds), Clock.fixed(NOW.plusSeconds(seconds), ZoneOffset.UTC), cache());
             var outer = new TransactionTemplate(new DataSourceTransactionManager(DB.getDataSource()));
             outer.executeWithoutResult(status -> assertThat(restart.apply(0).analyze(offer, runs.startRun()).skipped())
                     .isEqualTo(Reason.BUDGET_UNAVAILABLE));
@@ -412,9 +420,14 @@ class OfferAiBudgetPostgresTest {
             assertThat(client.analyze(offer, runs.startManualRun()).score()).isEqualTo(85);
             assertThat(client.snapshot().usedDaily()).isEqualTo(25);
             assertThat(client.snapshot().reservedDaily()).isEqualTo(held);
-            assertThat(client.analyze(offer, runs.startRun()).unknown()).isTrue();
+            var cachedRun = runs.startRun();
+            assertThat(restart.apply(7201).analyze(offer, cachedRun).cached()).isTrue();
+            assertThat(cachedRun.attempts()).isZero();
+            assertThat(client.analyze(offer.withTitle("another"), runs.startRun()).unknown()).isTrue();
+            assertThat(restart.apply(7210).analyze(offer.withTitle("another"), runs.startRun()).skipped())
+                    .isEqualTo(Reason.CACHE_IN_FLIGHT);
             assertThat(client.snapshot().reservedDaily()).isEqualTo(2 * held);
-            assertThat(restart.apply(7210).analyze(offer, runs.startRun()).skipped()).isEqualTo(Reason.RPD);
+            assertThat(restart.apply(7210).analyze(offer.withTitle("changed"), runs.startRun()).skipped()).isEqualTo(Reason.RPD);
             assertThat(calls.get()).isEqualTo(3);
         } finally {
             release.countDown();

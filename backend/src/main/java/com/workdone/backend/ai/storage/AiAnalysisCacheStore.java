@@ -1,10 +1,15 @@
 package com.workdone.backend.ai.storage;
 
-import java.util.Optional;
+import java.util.UUID;
 
 public interface AiAnalysisCacheStore {
-    void put(String fingerprint, double score, String reasoning, String modelName);
-    Optional<AiScoreEntry> get(String fingerprint);
+    record Key(String digest, String inputHash, String endpointHash, String contract, String previousDigest) {}
+    record Lease(String digest, UUID owner) {}
+    enum State { CACHE_HIT, CACHE_MISS, CACHE_EXPIRED, CACHE_IN_FLIGHT, CACHE_UNRESOLVED }
+    record Lookup(State state, Double score, Lease lease) {}
 
-    record AiScoreEntry(double score, String reasoning) {}
+    Lookup acquire(Key key);
+    boolean dispatch(Lease lease, UUID attempt);
+    boolean complete(Lease lease, double score);
+    void release(Lease lease);
 }

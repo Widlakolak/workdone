@@ -1,6 +1,7 @@
 package com.workdone.backend.ai.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workdone.backend.ai.storage.AiAnalysisCacheStore;
 import com.workdone.backend.joboffer.analysis.OfferScoringService;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
@@ -35,10 +36,12 @@ public class OfferAiConfiguration {
 
     private final OfferAiBudget budget;
     private final Clock clock;
+    private final AiAnalysisCacheStore cache;
 
-    OfferAiConfiguration(OfferAiBudget budget, Clock clock) {
+    OfferAiConfiguration(OfferAiBudget budget, Clock clock, AiAnalysisCacheStore cache) {
         this.budget = budget;
         this.clock = clock;
+        this.cache = cache;
     }
 
     @Bean(destroyMethod = "close")
@@ -112,13 +115,13 @@ public class OfferAiConfiguration {
         String modelPattern = id == GEMINI ? "[A-Za-z0-9._-]{1,120}" : "[A-Za-z0-9._:/-]{1,120}";
         if (base == null || config.model() == null || !config.model().matches(modelPattern)
                 || config.apiKey() == null || !config.apiKey().matches("[!-~]{1,1024}")
-                || config.model().equals(config.apiKey())) {
+                || config.model().equals(config.apiKey()) || base.getPath().contains(config.apiKey())) {
             log.warn("Offer AI provider {} disabled: incomplete or invalid configuration", id);
             return null;
         }
         try {
             var policy = OfferAiBudget.Policy.parse(id, config);
-            return new OfferAiClient(policy, base, config.apiKey(), transport, mapper, budget, clock);
+            return new OfferAiClient(policy, base, config.apiKey(), transport, mapper, budget, clock, cache);
         } catch (IllegalArgumentException invalid) {
             log.warn("Offer AI provider {} disabled: invalid budget or unconfirmed model", id);
             return null;

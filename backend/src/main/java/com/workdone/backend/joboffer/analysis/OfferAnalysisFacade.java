@@ -16,7 +16,6 @@ public class OfferAnalysisFacade {
     }
 
     public OfferScoringResult analyzeOffer(JobOfferRecord offer, RunBudget budget) {
-        // Historical fingerprint-only cache entries are not valid for this assessment.
         return scorer.map(service -> service.score(offer, budget)).orElseGet(OfferScoringResult::localOnly);
     }
 }
