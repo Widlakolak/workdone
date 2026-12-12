@@ -140,9 +140,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V18.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V19.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -678,3 +678,69 @@ Diagnoza jest opcjonalną częścią istniejącego `offer_assessment_batch.summa
 w polu `semantic`. Zapis korzysta z dotychczasowej transakcji zakończenia
 przetwarzania i kontroli dzierżawy. Usunięcie danych pochodnych w cache
 nie usuwa oceny ani jej skrótów. Starsze oceny zachowują oryginalny JSON.
+
+## Budżet AI od V19
+
+Migracja dodaje dwie tabele. Nie przepisuje ofert, wektorów, profili ani
+historycznego cache AI. W `offer_ai_account` kluczem jest dostawca i stały
+alias konta. Pierwsze użycie ustala tryb puli. W trybie `MODEL` liczę
+osobno każdy model, w `ACCOUNT` sumuję wszystkie modele i stosuję wspólny
+cooldown. Sprzeczny tryb blokuje wywołania. Wszystkie instancje muszą
+używać tej samej bazy, zsynchronizowanych zegarów, tych samych aliasów
+i limitów dla wspólnej puli. Zmiana aliasu tworzy nową pulę. Nie używaj
+klucza API ani danych osobowych jako aliasu.
+
+W `offer_ai_attempt` zapisuję UUID, dostawcę, alias, model, rodzaj skanu,
+czasy, stan, kod błędu, liczbę tokenów i termin końca przerwy.
+Nie zapisuję treści żądania ani odpowiedzi. Każda krótka transakcja
+blokuje wiersz konta przez `FOR UPDATE`. Przy izolacji `READ COMMITTED`
+kolejny odczyt widzi rezerwacje zatwierdzone podczas oczekiwania na blokadę.
+
+1. W jednej transakcji sprawdzam cooldown, limity i zapisuję `RESERVED`.
+   Liczę również próby w toku. Ruchome okna mają 60 i 86400 sekund.
+   Dokładnie na dolnej granicy próba wypada z okna. Północ i restart
+   nie zerują liczników. Limit przebiegu jest dodatkowy i pozostaje w pamięci.
+2. Przed POST ponownie sprawdzam przerwę i zmieniam stan na `SENDING`.
+   Okno liczę od tego momentu, a do tego czasu od rezerwacji.
+   Wysyłka następuje dopiero po zatwierdzeniu. Próba w otwartej transakcji
+   aplikacji jest odrzucana. Nie utrzymuję blokady ani transakcji podczas HTTP.
+3. Po odpowiedzi zapisuję `SUCCESS` albo `ERROR` i termin przerwy.
+   Timeout, zerwane połączenie lub przerwanie dają `UNKNOWN`. Przy kolejnej
+   rezerwacji na koncie oznaczam jako `UNKNOWN` również niedokończone wpisy
+   mające co najmniej 30 s od rezerwacji. Poprzedni stan pozostaje w polu
+   `failure`. Żaden z tych przypadków nie zwraca żądania ani nie wywołuje
+   ponownej wysyłki. Jeśli zapis wyniku zawiedzie, pozostaje pełne obciążenie.
+   Przerwa znana tylko z utraconej odpowiedzi nie może zostać odtworzona.
+
+Rezerwuję po jednym tokenie na bajt UTF-8 całego JSON, 128 na narzut
+szablonu i 256 na maksymalną odpowiedź. To zachowawczy szacunek.
+Dodatnia całkowita wartość `usage.total_tokens` (Groq, OpenAI) lub
+`usageMetadata.totalTokenCount` (Gemini) zastępuje szacunek w obu oknach,
+również gdy jest większa. Bez wiarygodnej wartości zostaje rezerwacja.
+Nie sumuję szacunku i rzeczywistego zużycia tej samej próby. Przekroczenie
+szacunku obciąża następne decyzje. Nie mogę cofnąć wysłanych żądań ani
+kontrolować innych aplikacji korzystających z konta.
+
+Wygaśnięcie okna nie usuwa wpisów. Nie ma automatycznego czyszczenia historii.
+Przed zmianą trybu puli wyłącz eksperyment we wszystkich instancjach,
+odczekaj pełną dobę od ostatniej próby i sprawdź, czy minęły wszystkie
+przerwy. Zmianę `pooling` w wierszu konta uzgodnij z konfiguracją instancji.
+Po odtworzeniu starszej kopii bazy pozostaw AI wyłączone do potwierdzenia
+pozostałych limitów i resetów u dostawcy.
+
+### Lokalny test budżetu
+
+Z katalogu głównego uruchom jednorazową bazę na wolnym porcie 55439.
+Zadanie tworzy losową bazę testową, migruje do V18, dodaje syntetyczne
+wiersze i sprawdza ich zachowanie oraz historię Flyway po V19.
+Po testach usuwa utworzoną bazę. Atrapa HTTP nasłuchuje na localhost.
+
+```sh
+docker run --rm -d --name workdone-budget-test -p 127.0.0.1:55439:5432 \
+  -e POSTGRES_PASSWORD=fixture \
+  ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+docker exec workdone-budget-test pg_isready -U postgres -h 127.0.0.1
+# Gdy serwer przyjmuje połączenia
+(cd backend && bash gradlew build aiBudgetPostgresTest)
+docker stop workdone-budget-test
+```

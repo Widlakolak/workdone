@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.RunBudget;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ContentType;
@@ -12,6 +14,9 @@ import org.apache.hc.core5.http.io.entity.StringEntity;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -21,6 +26,7 @@ import java.util.concurrent.TimeoutException;
 
 public final class OfferAiClient {
 
+    private static final int OUTPUT = 256;
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
     private static final int REQUEST_TIMEOUT_SECONDS = 6;
     private static final String SYSTEM_MESSAGE = """
@@ -43,9 +49,14 @@ public final class OfferAiClient {
 
     public enum Failure { PERMANENT, RATE_LIMITED, TRANSIENT, INVALID_PAYLOAD, INTERRUPTED }
 
-    public record Result(Double score, Failure failure, String retryAfter) {
+    public record Result(Double score, Failure failure, Integer tokens, Instant cooldownUntil,
+                         boolean unknown, Reason skipped) {
         public static Result failed(Failure failure) {
-            return new Result(null, failure, null);
+            return new Result(null, failure, null, null, false, null);
+        }
+
+        static Result skip(Reason reason) {
+            return new Result(null, null, null, null, false, reason);
         }
     }
 
@@ -56,10 +67,17 @@ public final class OfferAiClient {
     private final CloseableHttpClient transport;
     private final ObjectMapper mapper;
 
-    public OfferAiClient(Id id, URI base, String model, String apiKey,
-                         CloseableHttpClient transport, ObjectMapper mapper) {
-        this.id = id;
-        this.model = model;
+    private final OfferAiBudget.Policy policy;
+    private final OfferAiBudget budget;
+    private final Clock clock;
+
+    OfferAiClient(OfferAiBudget.Policy policy, URI base, String apiKey, CloseableHttpClient transport,
+                  ObjectMapper mapper, OfferAiBudget budget, Clock clock) {
+        this.policy = policy;
+        this.budget = budget;
+        this.clock = clock;
+        this.id = policy.provider();
+        this.model = policy.model();
         this.apiKey = apiKey;
         this.transport = transport;
         this.mapper = mapper;
@@ -75,10 +93,26 @@ public final class OfferAiClient {
         return model;
     }
 
-    public Result analyze(JobOfferRecord offer) {
+    public OfferAiBudget.Snapshot snapshot() {
+        return budget.inspect(policy);
+    }
+
+    public Result analyze(JobOfferRecord offer, RunBudget run) {
+        if (run == null) return Result.skip(Reason.NO_RUN);
+        if (run.exhausted()) return Result.skip(Reason.BUDGET_EXHAUSTED);
+        OfferAiBudget.Reservation reservation;
+        int estimate;
         HttpPost request = new HttpPost(endpoint);
         try {
-            request.setEntity(new StringEntity(requestBody(offer), ContentType.APPLICATION_JSON));
+            String body = requestBody(offer);
+            // Conservative estimate, including JSON framing and a margin for provider templates.
+            estimate = body.getBytes(StandardCharsets.UTF_8).length + 128 + OUTPUT;
+            request.setEntity(new StringEntity(body, ContentType.create("application/json", StandardCharsets.UTF_8)));
+            reservation = budget.reserve(policy, run, estimate);
+            if (reservation.denial() != null) return Result.skip(reservation.denial());
+            if (!budget.sending(policy, reservation.id())) return Result.skip(Reason.BUDGET_UNAVAILABLE);
+        } catch (RuntimeException unavailable) {
+            return Result.skip(Reason.BUDGET_UNAVAILABLE);
         } catch (IOException e) {
             return Result.failed(Failure.INVALID_PAYLOAD);
         }
@@ -88,8 +122,28 @@ public final class OfferAiClient {
             request.setHeader("Authorization", "Bearer " + apiKey);
         }
 
+        Result result;
+        try {
+            result = send(request, estimate);
+        } catch (RuntimeException transportFailure) {
+            result = uncertain(Failure.TRANSIENT);
+        }
+        try {
+            budget.finish(policy, reservation.id(), result);
+        } catch (RuntimeException unavailable) {
+            // The committed attempt still counts in full.
+            return Result.skip(Reason.BUDGET_UNAVAILABLE);
+        }
+        return result;
+    }
+
+    private Result uncertain(Failure failure) {
+        return new Result(null, failure, null, clock.instant().plusSeconds(10), true, null);
+    }
+
+    private Result send(HttpPost request, int estimate) {
         // Bound the wall time even if a server sends a slow trickle of bytes.
-        var exchange = new FutureTask<>(() -> execute(request));
+        var exchange = new FutureTask<>(() -> execute(request, estimate));
         Thread.ofVirtual().start(exchange);
         try {
             return exchange.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -97,36 +151,37 @@ public final class OfferAiClient {
             request.cancel();
             exchange.cancel(true);
             Thread.currentThread().interrupt();
-            return Result.failed(Failure.INTERRUPTED);
+            return uncertain(Failure.INTERRUPTED);
         } catch (ExecutionException | TimeoutException e) {
             request.cancel();
             exchange.cancel(true);
-            return Result.failed(Failure.TRANSIENT);
+            return uncertain(Failure.TRANSIENT);
         }
     }
 
-    private Result execute(HttpPost request) throws IOException {
+    private Result execute(HttpPost request, int estimate) throws IOException {
         var response = transport.executeOpen(null, request, null);
         try {
             int status = response.getCode();
-            if (status == 429) {
-                var retryAfter = response.getFirstHeader("Retry-After");
+            Instant until = OfferAiHeaders.cooldown(response, clock.instant(), status, estimate);
+            Result result;
+            if (status == 429 || status >= 400 && status < 500 && status != 408) {
                 request.cancel();
-                return new Result(null, Failure.RATE_LIMITED, retryAfter == null ? null : retryAfter.getValue());
+                result = Result.failed(status == 429 ? Failure.RATE_LIMITED : Failure.PERMANENT);
+            } else {
+                var entity = response.getEntity();
+                byte[] body = entity == null ? new byte[0] : entity.getContent().readNBytes(MAX_RESPONSE_BYTES + 1);
+                if (body.length > MAX_RESPONSE_BYTES) {
+                    request.cancel();
+                    result = Result.failed(status >= 200 && status < 300
+                            ? Failure.INVALID_PAYLOAD : Failure.TRANSIENT);
+                } else {
+                    result = interpret(status, body);
+                }
             }
-            if (status >= 400 && status < 500 && status != 408) {
-                request.cancel();
-                return Result.failed(Failure.PERMANENT);
-            }
-            var entity = response.getEntity();
-            if (entity == null) return interpret(status, new byte[0]);
-            byte[] body = entity.getContent().readNBytes(MAX_RESPONSE_BYTES + 1);
-            if (body.length > MAX_RESPONSE_BYTES) {
-                request.cancel();
-                return Result.failed(status >= 200 && status < 300
-                        ? Failure.INVALID_PAYLOAD : Failure.TRANSIENT);
-            }
-            return interpret(status, body);
+            if (result.failure == Failure.TRANSIENT || result.failure == Failure.INVALID_PAYLOAD)
+                until = OfferAiHeaders.later(until, clock.instant().plusSeconds(10));
+            return new Result(result.score, result.failure, status == 408 ? null : result.tokens, until, status == 408, null);
         } finally {
             try {
                 response.close();
@@ -143,9 +198,9 @@ public final class OfferAiClient {
             return mapper.writeValueAsString(Map.of(
                     "systemInstruction", Map.of("parts", List.of(Map.of("text", SYSTEM_MESSAGE))),
                     "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", listing)))),
-                    "generationConfig", Map.of("maxOutputTokens", 256, "responseMimeType", "application/json")));
+                    "generationConfig", Map.of("maxOutputTokens", OUTPUT, "responseMimeType", "application/json")));
         }
-        return mapper.writeValueAsString(Map.of("model", model, "max_completion_tokens", 256,
+        return mapper.writeValueAsString(Map.of("model", model, "max_completion_tokens", OUTPUT,
                 "messages", List.of(Map.of("role", "system", "content", SYSTEM_MESSAGE),
                         Map.of("role", "user", "content", listing))));
     }
@@ -162,13 +217,26 @@ public final class OfferAiClient {
             var reader = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
             JsonNode envelope = reader.readTree(body);
-            JsonNode error = envelope == null ? null : envelope.path("error");
-            if (error != null && ("model_not_found".equals(error.path("code").asText())
-                    || "model_not_found".equals(error.path("type").asText()))) {
+            if (envelope == null) return Result.failed(Failure.INVALID_PAYLOAD);
+            JsonNode usage = id == Id.GEMINI ? envelope.path("usageMetadata").path("totalTokenCount")
+                    : envelope.path("usage").path("total_tokens");
+            Integer tokens = usage.isIntegralNumber() && usage.canConvertToInt() && usage.intValue() > 0
+                    ? usage.intValue() : null;
+            Result result = score(status, envelope, reader);
+            return new Result(result.score, result.failure, tokens, null, false, null);
+        } catch (IOException e) {
+            return Result.failed(status < 200 || status >= 300 ? Failure.TRANSIENT : Failure.INVALID_PAYLOAD);
+        }
+    }
+
+    private Result score(int status, JsonNode envelope, com.fasterxml.jackson.databind.ObjectReader reader) {
+        try {
+            JsonNode error = envelope.path("error");
+            if ("model_not_found".equals(error.path("code").asText())
+                    || "model_not_found".equals(error.path("type").asText())) {
                 return Result.failed(Failure.PERMANENT);
             }
             if (status < 200 || status >= 300) return Result.failed(Failure.TRANSIENT);
-            if (envelope == null) return Result.failed(Failure.INVALID_PAYLOAD);
             JsonNode content = id == Id.GEMINI
                     ? envelope.path("candidates").path(0).path("content").path("parts").path(0).path("text")
                     : envelope.path("choices").path(0).path("message").path("content");
@@ -181,7 +249,7 @@ public final class OfferAiClient {
                     && score.doubleValue() >= 0 && score.doubleValue() <= 100
                     && explanation.isTextual() && !explanation.textValue().isBlank()
                     && explanation.textValue().length() <= 300) {
-                return new Result(score.doubleValue(), null, null);
+                return new Result(score.doubleValue(), null, null, null, false, null);
             }
         } catch (IOException e) {
             if (status < 200 || status >= 300) return Result.failed(Failure.TRANSIENT);

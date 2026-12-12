@@ -42,7 +42,7 @@ public class DiscordInteractionService {
             case "config|refresh_cv" -> {
                 return profileService.refreshProfile();
             }
-            case "config|run_ingestion" -> orchestrator.runIngestion();
+            case "config|run_ingestion" -> orchestrator.runManualIngestion();
             default -> throw new IllegalArgumentException("Unknown background action");
         }
         return true;
