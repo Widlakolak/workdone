@@ -1002,7 +1002,7 @@ nierozstrzygniętych. Pusty mianownik daje null.
   cztery. Przy K=10 sekcje pokazują o jedną więcej pozytywną ofertę
   kosztem jednej REVIEW + RELEVANT.
 - W próbie bez warunku M >= 75 dla rezerwacji miejsca przy braku
-  obowiązkowego dowodu oferta z M=53 i P=65 wypierała drugą pozycję
+  obowiązkowego dowodu oferta z M=53 i P=65 wypierała jedną pozycję
   REVIEW + RELEVANT z top 10 sekcji. Widoczność tej grupy wynosiła 0/3,
   a precyzja rozstrzygniętych 8/9. Ograniczam wyłącznie rezerwację.
   Oferta pozostaje w pełnej puli. Próg wykorzystuje poziom M z INSTANT.
