@@ -75,7 +75,8 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 `test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
 zadaniu opt-in `liveTest`. CI buduje jeden obraz. Pull requesty, push do
 `main` i harmonogram sprawdzają PostgreSQL 15.4 z pgvector 0.5.1.
-Zakres standardowy lub pełny zależy od zmian. W GitHub Actions opcja
+Każdy build w CI obejmuje [testy budżetu AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
+na izolowanym PostgreSQL 15.4. Zakres regresji Compose zależy od zmian. W GitHub Actions opcja
 `postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 17
 albo na obu wersjach. Ręczne uruchomienia służą weryfikacji. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
 

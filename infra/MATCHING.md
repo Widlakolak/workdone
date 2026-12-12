@@ -409,6 +409,10 @@ Reset może być liczbą sekund, datą HTTP lub czasem typu `1m2.5s`.
 Na odpowiedzi innej niż 429 zerowa pula żądań lub liczba tokenów poniżej
 ostatniej rezerwacji uruchamia przerwę do resetu, domyślnie 60 s.
 Nagłówki są wskazówką i nigdy nie zwiększają lokalnych limitów.
+Termin przerwy odczytuję przed treścią. Po przekroczeniu czasu, błędzie
+odczytu lub anulowaniu zachowuję późniejszy z terminów wynikających
+z nagłówków i domyślnej przerwy. Spóźniona odpowiedź może uzupełnić
+rozliczenie próby, ale nie zmienia zwróconego już wyniku lokalnego.
 Błąd przejściowy lub wadliwa odpowiedź powoduje co najmniej 10 s przerwy.
 Błąd trwały, np. 401 lub brak modelu, wyłącza klienta w procesie do restartu
 po korekcie konfiguracji. Skan nie czeka na reset.

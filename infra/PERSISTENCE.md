@@ -174,6 +174,12 @@ ręcznie, wybrać **Actions → Verify and publish WorkDone → Run workflow**.
 Pole `postgres` ma opcje `15.4` (domyślna), `17` i `both`.
 Ręczne i tygodniowe przebiegi kończą się na weryfikacji.
 
+W każdym przebiegu zadanie `build` uruchamia również `aiBudgetPostgresTest`
+na osobnym kontenerze PostgreSQL 15.4 z pgvector 0.5.1. Testy tworzą własną
+bazę i korzystają z lokalnych atrap HTTP. Wybór wersji w macierzy dotyczy
+regresji Compose. Nie wyłącza testów budżetu. Błąd startu kontenera lub
+testu budżetu przerywa build i blokuje pozytywny wynik kontroli `test`.
+
 Gradle buduje JAR i sondy raz. Każde wybrane zadanie PostgreSQL pobiera
 ten sam artefakt i sprawdza ID obrazu, SHA commita oraz sumę JAR-a sond.
 Kontrola `test` wymaga sukcesu buildu i wszystkich wybranych zadań.
@@ -706,11 +712,20 @@ kolejny odczyt widzi rezerwacje zatwierdzone podczas oczekiwania na blokadę.
    aplikacji jest odrzucana. Nie utrzymuję blokady ani transakcji podczas HTTP.
 3. Po odpowiedzi zapisuję `SUCCESS` albo `ERROR` i termin przerwy.
    Timeout, zerwane połączenie lub przerwanie dają `UNKNOWN`. Przy kolejnej
-   rezerwacji na koncie oznaczam jako `UNKNOWN` również niedokończone wpisy
-   mające co najmniej 30 s od rezerwacji. Poprzedni stan pozostaje w polu
-   `failure`. Żaden z tych przypadków nie zwraca żądania ani nie wywołuje
-   ponownej wysyłki. Jeśli zapis wyniku zawiedzie, pozostaje pełne obciążenie.
-   Przerwa znana tylko z utraconej odpowiedzi nie może zostać odtworzona.
+   rezerwacji na koncie odzyskuję porzucone próby pod tą samą blokadą.
+   Dla `RESERVED` odmierzam 30 s od `reserved_at`, dla `SENDING` pełne
+   30 s od `sent_at`. Jeśli wysyłka zaczęła się 29 s po rezerwacji,
+   próbę można uznać za porzuconą dopiero w 59. sekundzie. Odzyskanie
+   zmienia stan na `UNKNOWN` i zachowuje poprzedni stan w polu `failure`.
+4. Nierozstrzygnięta próba nadal obciąża oba okna. Nie ponawiam wysyłki.
+   Tylko wpis z `sent_at` może przyjąć spóźniony wynik. Pierwszy rozstrzygający
+   wynik ustala stan i rozliczenie tokenów. Kolejne rozliczenie tego samego
+   UUID może jedynie wydłużyć przerwę. Zapis wyniku i aktualizacja terminu
+   przerwy należą do jednej transakcji.
+
+Jeżeli proces zakończy się przed zapisem odpowiedzi lub zawiedzie zapis
+w bazie, pozostaje pełne obciążenie. Nie da się wtedy odtworzyć nagłówków,
+które były dostępne tylko w pamięci procesu.
 
 Rezerwuję po jednym tokenie na bajt UTF-8 całego JSON, 128 na narzut
 szablonu i 256 na maksymalną odpowiedź. To zachowawczy szacunek.

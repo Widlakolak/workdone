@@ -19,10 +19,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class OfferAiClient {
 
@@ -124,46 +126,65 @@ public final class OfferAiClient {
 
         Result result;
         try {
-            result = send(request, estimate);
+            result = send(request, estimate, reservation.id());
         } catch (RuntimeException transportFailure) {
-            result = uncertain(Failure.TRANSIENT);
+            result = uncertain(Failure.TRANSIENT, null);
         }
         try {
-            budget.finish(policy, reservation.id(), result);
+            return settle(reservation.id(), result);
+        } finally {
+            // Let JDBC acquire a connection before restoring the caller's interrupt.
+            if (result.failure() == Failure.INTERRUPTED) Thread.currentThread().interrupt();
+        }
+    }
+
+    private Result settle(UUID id, Result result) {
+        try {
+            budget.finish(policy, id, result);
+            return result;
         } catch (RuntimeException unavailable) {
             // The committed attempt still counts in full.
             return Result.skip(Reason.BUDGET_UNAVAILABLE);
         }
-        return result;
     }
 
-    private Result uncertain(Failure failure) {
-        return new Result(null, failure, null, clock.instant().plusSeconds(10), true, null);
+    private Result uncertain(Failure failure, Instant confirmed) {
+        Instant until = OfferAiHeaders.later(confirmed, clock.instant().plusSeconds(10));
+        return new Result(null, failure, null, until, true, null);
     }
 
-    private Result send(HttpPost request, int estimate) {
-        // Bound the wall time even if a server sends a slow trickle of bytes.
-        var exchange = new FutureTask<>(() -> execute(request, estimate));
-        Thread.ofVirtual().start(exchange);
+    private Result send(HttpPost request, int estimate, UUID id) {
+        var confirmed = new AtomicReference<Instant>();
+        var exchange = CompletableFuture.supplyAsync(() -> {
+            try {
+                return execute(request, estimate, confirmed);
+            } catch (IOException | RuntimeException readFailure) {
+                return uncertain(Failure.TRANSIENT, confirmed.get());
+            }
+        }, Thread::startVirtualThread);
+        Failure failure;
         try {
             return exchange.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
-            request.cancel();
-            exchange.cancel(true);
-            Thread.currentThread().interrupt();
-            return uncertain(Failure.INTERRUPTED);
+            failure = Failure.INTERRUPTED;
         } catch (ExecutionException | TimeoutException e) {
-            request.cancel();
-            exchange.cancel(true);
-            return uncertain(Failure.TRANSIENT);
+            failure = Failure.TRANSIENT;
         }
+        // Abort I/O, but keep the completion so a racing response can still settle this UUID.
+        request.cancel();
+        Result pending = uncertain(failure, confirmed.get());
+        exchange.thenAccept(late -> {
+            if (!late.unknown() || late.cooldownUntil().isAfter(pending.cooldownUntil())) settle(id, late);
+        });
+        return pending;
     }
 
-    private Result execute(HttpPost request, int estimate) throws IOException {
+    private Result execute(HttpPost request, int estimate, AtomicReference<Instant> confirmed) throws IOException {
         var response = transport.executeOpen(null, request, null);
         try {
             int status = response.getCode();
             Instant until = OfferAiHeaders.cooldown(response, clock.instant(), status, estimate);
+            confirmed.set(until);
             Result result;
             if (status == 429 || status >= 400 && status < 500 && status != 408) {
                 request.cancel();

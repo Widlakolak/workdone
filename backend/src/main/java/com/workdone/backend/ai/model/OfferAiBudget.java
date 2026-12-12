@@ -93,11 +93,13 @@ public class OfferAiBudget {
         if (TransactionSynchronizationManager.isActualTransactionActive() || tokens <= 0)
             return new Reservation(null, Reason.BUDGET_UNAVAILABLE);
         return locked(p, now -> {
-            // Recover abandoned attempts lazily. Neither state gives a refund.
+            // A late dispatch starts its own recovery interval.
+            Timestamp cutoff = Timestamp.from(now.minusSeconds(30));
             db.update("""
                     UPDATE offer_ai_attempt SET state='UNKNOWN', finished_at=?, failure=state
-                    WHERE provider=? AND account_scope=? AND state IN ('RESERVED','SENDING') AND reserved_at <= ?
-                    """, Timestamp.from(now), p.provider.name(), p.account, Timestamp.from(now.minusSeconds(30)));
+                    WHERE provider=? AND account_scope=?
+                      AND ((state='RESERVED' AND reserved_at <= ?) OR (state='SENDING' AND sent_at <= ?))
+                    """, Timestamp.from(now), p.provider.name(), p.account, cutoff, cutoff);
             Reason denied = snapshot(p, now).denial(run.manual(), tokens);
             if (denied != null) return new Reservation(null, denied);
             if (!run.tryReserve()) return new Reservation(null, Reason.BUDGET_EXHAUSTED);
@@ -120,12 +122,23 @@ public class OfferAiBudget {
     void finish(Policy p, UUID id, OfferAiClient.Result result) {
         locked(p, now -> {
             String state = result.unknown() ? "UNKNOWN" : result.failure() == null ? "SUCCESS" : "ERROR";
-            Instant until = result.cooldownUntil();
-            return db.update("""
-                    UPDATE offer_ai_attempt SET state=?, finished_at=?, failure=?, actual_tokens=?, cooldown_until=?
-                    WHERE id=? AND state='SENDING'
+            // Only a dispatched attempt can settle. The first definitive outcome wins.
+            int settled = db.update("""
+                    UPDATE offer_ai_attempt SET state=?, finished_at=?, failure=?, actual_tokens=?
+                    WHERE id=? AND provider=? AND account_scope=? AND model=? AND sent_at IS NOT NULL
+                      AND (state='SENDING' OR (state='UNKNOWN' AND ?))
                     """, state, Timestamp.from(now), result.failure() == null ? null : result.failure().name(),
-                    result.tokens(), until == null ? null : Timestamp.from(until), id);
+                    result.unknown() ? null : result.tokens(), id, p.provider.name(), p.account, p.model, !result.unknown());
+            // Cancellation and a late HTTP result can arrive in either order.
+            if (result.cooldownUntil() != null) {
+                Timestamp until = Timestamp.from(result.cooldownUntil());
+                db.update("""
+                        UPDATE offer_ai_attempt SET cooldown_until=?
+                        WHERE id=? AND provider=? AND account_scope=? AND model=? AND sent_at IS NOT NULL
+                          AND (cooldown_until IS NULL OR cooldown_until < ?)
+                        """, until, id, p.provider.name(), p.account, p.model, until);
+            }
+            return settled;
         });
     }
 
