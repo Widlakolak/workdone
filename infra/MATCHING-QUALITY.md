@@ -1147,6 +1147,130 @@ powody kontroli i straty przy kolejnych limitach.
 dotyczą końcowej walidacji po zamrożeniu decyzji. Dotychczasowy podział
 35/15 pozostaje bez zmian. W tym etapie sprawdziłem wyłącznie dane syntetyczne.
 
+### Podsumowanie walidacji 05D.4f.5
+
+Zakończyłem prace 05D. **Pełna walidacja jakości pozostaje nierozstrzygnięta.**
+HOLDOUT v2 nie spełnia warunku zera ofert `INELIGIBLE` w sekcjach Top 5.
+Wyniki nie dają podstaw do wdrożenia `STRUCTURED_V1`. Następny etap to
+05C - budżety i koszty AI.
+
+#### Warunki czterech pomiarów offline
+
+Punktem odniesienia jest `main` po PR #30
+(`491119ba89be2576181e45af573b6a30be0d66c8`). Porównuję profile v1 i v2
+osobno w każdej próbie. Zachowuję podział 35/15 i
+[kryteria ustalone przed pomiarami](evaluation/INDEPENDENT.md#dobór-i-kryteria-ustalone-przed-wynikami).
+Ani HOLDOUT, ani Independent nie służą do kalibracji silnika.
+
+- Wersje silnika i słownika to `structured-v8` i `pl-en-v4`, ranking R2.
+- W obu wariantach obowiązują `LOCAL_STRUCTURED`, rewizja konfiguracji 1,
+  rewizja każdego profilu 1 i `exchangeRates=NONE`.
+- HOLDOUT v1 i v2 mają `evaluatedAt=2026-12-10T19:35:53.080Z`.
+- Independent v1 i v2 mają `evaluatedAt=2026-12-12T02:17:46.960508300Z`.
+- [Procedura czterech pomiarów](evaluation/INDEPENDENT.md#cztery-końcowe-pomiary---dopiero-po-zamrożeniu)
+  opisuje wybór HOLDOUT i ALL (Independent) oraz uruchomienie
+  `bash ./gradlew --offline --no-daemon offlineRealMatchingEvaluation`.
+
+#### HOLDOUT - 15 ofert
+
+| Miara | v1 | v2 |
+| --- | ---: | ---: |
+| Zastosowano profil | 8/15 (53,33%) | 8/15 (53,33%) |
+| Pokrycie oceną | 7/7 (100%) | 7/7 (100%) |
+| Średnie pokrycie dowodami (7 ocen) | 53,0168% | 76,5016% |
+| REVIEW_REQUIRED | 7/15 (46,67%) | 7/15 (46,67%) |
+| EXCLUDED | 1/15 (6,67%) | 1/15 (6,67%) |
+| Brak pasującego profilu | 7/15 (46,67%) | 7/15 (46,67%) |
+| Dopuszczone do raportu (reportable) | 0/15 (0%) | 1/15 (6,67%) |
+| Błędne twarde włączenia | 4/5 (80%) | 4/5 (80%) |
+| Błędne twarde wykluczenia | 0/0 | 0/0 |
+| Recall routingu | 0/0 | 0/0 |
+| Pula widoczna w R2 | 5/15 (33,33%) | 6/15 (40%) |
+
+Jedyna oferta dopuszczona do raportu w v2 ma ręczną etykietę
+`REVIEW + RELEVANT`.
+
+#### Independent - 42 oferty
+
+| Koszyk | Plan | Zebrano |
+| --- | ---: | ---: |
+| JAVA_BACKEND_FULL_STACK | 15 | 12 |
+| AI_AUTOMATION_INTEGRATION | 10 | 10 |
+| SUPPORT_QA_PROJECT_SUPPORT | 10 | 6 |
+| FREELANCE | 10 | 10 |
+| PROBLEMATIC | 5 | 4 |
+| Razem | 50 | 42 |
+
+Ręczne etykiety obejmują 27 ofert do przeglądu (12 `REVIEW + RELEVANT`,
+9 `REVIEW + REVIEW`, 6 `REVIEW + IRRELEVANT`) i 15 `INELIGIBLE + IRRELEVANT`.
+Wymagane minimum 10 par `ELIGIBLE + RELEVANT` nie zostało osiągnięte.
+
+| Miara | v1 | v2 |
+| --- | ---: | ---: |
+| Zastosowano profil | 25/42 (59,52%) | 25/42 (59,52%) |
+| Pokrycie oceną | 18/18 (100%) | 18/18 (100%) |
+| Średnie pokrycie dowodami (18 ocen) | 59,6869% | 88,4963% |
+| REVIEW_REQUIRED | 18/42 (42,86%) | 18/42 (42,86%) |
+| EXCLUDED | 7/42 (16,67%) | 7/42 (16,67%) |
+| Brak pasującego profilu | 17/42 (40,48%) | 17/42 (40,48%) |
+| Dopuszczone do raportu (wszystkie DIGEST) | 7/42 (16,67%) | 13/42 (30,95%) |
+| Wśród dopuszczonych - REVIEW + RELEVANT | 4/7 (57,14%) | 5/13 (38,46%) |
+| Wśród dopuszczonych - INELIGIBLE | 1/7 (14,29%) | 3/13 (23,08%) |
+| Błędne twarde włączenia | 5/9 (55,56%) | 5/9 (55,56%) |
+| Błędne twarde wykluczenia | 0/0 | 0/0 |
+| Recall routingu | 0/0 | 0/0 |
+| Pula widoczna w R2 | 14/42 (33,33%) | 15/42 (35,71%) |
+| Pominięcia przez routing w R2 | 3 | 2 |
+
+#### Widoczność w sekcjach R2
+
+Dla `REVIEW + RELEVANT` podaję liczbę widocznych ofert względem wszystkich
+z tą etykietą w danej próbie. Dla `INELIGIBLE` podaję liczbę widocznych ofert.
+
+| Próba i etykieta | Profil | K=3 | K=5 | K=10 | K=20 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| HOLDOUT - REVIEW + RELEVANT | v1 | 2/4 | 2/4 | 2/4 | 2/4 |
+| HOLDOUT - REVIEW + RELEVANT | v2 | 2/4 | 2/4 | 2/4 | 2/4 |
+| HOLDOUT - INELIGIBLE | v1 | 1 | 3 | 3 | 3 |
+| HOLDOUT - INELIGIBLE | v2 | 1 | 3 | 4 | 4 |
+| Independent - REVIEW + RELEVANT | v1 | 1/12 | 3/12 | 4/12 | 4/12 |
+| Independent - REVIEW + RELEVANT | v2 | 1/12 | 3/12 | 4/12 | 5/12 |
+| Independent - INELIGIBLE | v1 | 0 | 0 | 2 | 5 |
+| Independent - INELIGIBLE | v2 | 0 | 0 | 2 | 5 |
+
+- HOLDOUT ma po 3 oferty `INELIGIBLE` w Top 5 obu profili. Przy K=10 i K=20
+  w v2 widać o jedną taką ofertę więcej niż w v1.
+- Independent v2 spełnia warunek zera `INELIGIBLE` w sekcjach Top 5.
+  W globalnym Top 5 v2 jest jedna taka oferta. W sekcjach obu profili
+  5/5 pozycji pozostaje nierozstrzygniętych. Precyzja dla rozstrzygniętych
+  przy K=5 jest niezdefiniowana, a jej granice wynoszą 0-100%.
+
+#### Wnioski i ograniczenia
+
+W obu próbach brakuje `ELIGIBLE + RELEVANT`. Recall routingu i recall
+widoczności w sekcjach R2 przy K=5 są więc niezdefiniowane dla obu profili.
+Każdy wynik 0/0 oznacza brak mianownika (`null`), również dla błędnych
+twardych wykluczeń. Widoczność ofert do przeglądu nie zastępuje recall.
+Recall dostawcy pozostaje `UNMEASURED`.
+
+Pokrycie dowodami wzrosło w obu próbach, ale nie dowodzi to poprawy
+trafności. Liczba błędnych twardych włączeń pozostała bez zmian.
+W Independent do raportu w v2 trafiło więcej ofert zarówno z etykietą
+`REVIEW + RELEVANT`, jak i z etykietą `INELIGIBLE`.
+
+Nadal występują błędy rozpoznawania trybu pracy i lokalizacji oraz stanowisk
+low-code i AI automation. Widoczność zleceń freelance pozostaje ograniczona.
+Część wymagań dotyczących doświadczenia komercyjnego pozostaje niepotwierdzona.
+
+#### SHA-256 prywatnych raportów
+
+| Raport | SHA-256 |
+| --- | --- |
+| holdout-v1 | `11d5ea5f4309a954a3ecdf939f78087b7c74a2f58c5f6399b885e399dfc8c6c3` |
+| holdout-v2 | `8109d3cedf9e56941f3cca7e488d18334c67e37b6e247ee457c4ce8608ab62c7` |
+| independent-v1 | `670c01d8a2f3c7f4f0f3ca67a24725baa35eff215bd4f1485c79e3fa31cb6590` |
+| independent-v2 | `89520893059a8863c8a68b1c18388cd9a767621d014fe4496b39922a735ad9f0` |
+
 ### Odczyt QNAP
 
 Na komputerze lokalnym, w Bashu i z katalogu głównego repozytorium,
