@@ -183,12 +183,17 @@ final class OfflineOpportunityDiagnostics {
     }
 
     static <T> List<Result> diversify(List<Result> ranked, int budget, Function<Result, T> category) {
+        return diversify(ranked, budget, 0, category);
+    }
+
+    static <T> List<Result> diversify(List<Result> ranked, int budget, int protectedCount, Function<Result, T> category) {
         var covered = new HashSet<T>();
         var chosen = new HashSet<String>();
         for (var result : ranked) {
             if (chosen.size() == budget) break;
             var bucket = category.apply(result);
-            if (bucket != null && covered.add(bucket)) chosen.add(result.entry().id());
+            boolean newCategory = bucket != null && covered.add(bucket);
+            if (chosen.size() < protectedCount || newCategory) chosen.add(result.entry().id());
         }
         for (var result : ranked) {
             if (chosen.size() == budget) break;

@@ -20,7 +20,7 @@ class OfflineMatchingEvaluationTest {
         var quality = report(run, null);
         var diagnostics = OfflineOpportunityDiagnostics.report(run, quality);
         assertThat(reportHash(quality)).isEqualTo("645134f0886895ec759ee91f7f74abbad6db20f8eef141edd53f8038a50e8bd8");
-        assertThat(reportHash(diagnostics)).isEqualTo("4a1e5cb02f1c4e8b5491ed95d6842b95b7d13cc585edcdf8463cec9250070200");
+        assertThat(reportHash(diagnostics)).isEqualTo("d68368e630df6390ccc477ddeac42b31c32af7fbe181c7a8e2d37e07a10af09b");
     }
 
     private static String reportHash(Object report) throws Exception {

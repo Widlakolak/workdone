@@ -122,7 +122,11 @@ class OfflineOpportunityDiagnosticsTest {
         assertThat(trace.primaryProfile()).isEqualTo(SearchProfile.Key.JAVA_BACKEND);
         assertThat(analysis.stages().applicableProfileCoverage()).isEqualTo(Fraction.of(1, 1));
         assertThat(analysis.ranking().getFirst().presentation().ids()).containsExactly(entry.id());
-        assertThat(analysis.presentation().budgets().getFirst().sectioned().metrics().ids()).containsExactly(entry.id());
+        assertThat(analysis.presentation().budgets()).allSatisfy(budget -> {
+            assertThat(budget.sectioned().metrics().ids()).containsExactly(entry.id());
+            assertThat(budget.sections()).singleElement().satisfies(item ->
+                    assertThat(item.area()).isEqualTo(OfflinePresentation.Area.DEVELOPMENT));
+        });
     }
 
     @Test
