@@ -37,7 +37,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -57,11 +63,26 @@ class OfferAiIntegrationTest {
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final MutableClock clock = new MutableClock();
     private final ObjectMapper json = new ObjectMapper();
+    private final OfferAiBudget store = mock(OfferAiBudget.class);
     private HttpServer server;
     private String base;
 
     @BeforeEach
     void startStub() throws IOException {
+        Map<OfferAiBudget.Policy, Instant> cooldown = new ConcurrentHashMap<>();
+        when(store.reserve(any(), any(), anyInt())).thenAnswer(call -> {
+            AiExecutionPolicy.RunBudget run = call.getArgument(1);
+            if (clock.instant().isBefore(cooldown.getOrDefault(call.getArgument(0), Instant.MIN)))
+                return new OfferAiBudget.Reservation(null, Reason.COOLDOWN);
+            return run.tryReserve() ? new OfferAiBudget.Reservation(java.util.UUID.randomUUID(), null)
+                    : new OfferAiBudget.Reservation(null, Reason.BUDGET_EXHAUSTED);
+        });
+        when(store.sending(any(), any())).thenReturn(true);
+        doAnswer(call -> {
+            OfferAiClient.Result result = call.getArgument(2);
+            if (result.cooldownUntil() != null) cooldown.put(call.getArgument(0), result.cooldownUntil());
+            return null;
+        }).when(store).finish(any(), any(), any());
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", this::reply);
         server.start();
@@ -97,6 +118,11 @@ class OfferAiIntegrationTest {
                     assertThat(result.model()).isEqualTo("synthetic-gemini");
                     assertThat(result.score()).isEqualTo(72.5);
                     assertThat(budget.attempts()).isEqualTo(3);
+                    verify(store, times(3)).reserve(any(), any(), anyInt());
+                    var results = org.mockito.ArgumentCaptor.forClass(OfferAiClient.Result.class);
+                    verify(store, times(3)).finish(any(), any(), results.capture());
+                    assertThat(results.getAllValues()).extracting(OfferAiClient.Result::tokens)
+                            .containsExactly(null, null, 47);
                     assertThat(scorer.score(OFFER, budget).reason()).isEqualTo(Reason.BUDGET_EXHAUSTED);
 
                     var newBudget = policy.startRun();
@@ -184,7 +210,7 @@ class OfferAiIntegrationTest {
             var policy = context.getBean(AiExecutionPolicy.class);
             assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.RATE_LIMITED);
             clock.now = clock.now.plusSeconds(44);
-            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.COOLDOWN);
             assertThat(requests).hasSize(1);
             clock.now = clock.now.plusSeconds(1);
             responses.put(GROQ, new Response(503, "not available", null));
@@ -199,14 +225,14 @@ class OfferAiIntegrationTest {
     }
 
     @Test
-    void retriesUseBoundedHttpDateAndExplicitModelErrorQuarantines() {
+    void retriesUseFullHttpDateAndExplicitModelErrorQuarantines() {
         responses.put(GROQ, new Response(429, "", "Thu, 1 Jan 2026 01:00:00 GMT"));
         experiment("3").withPropertyValues(provider("groq")).run(context -> {
             var scorer = context.getBean(OfferScoringService.class);
             var policy = context.getBean(AiExecutionPolicy.class);
             assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.RATE_LIMITED);
-            clock.now = clock.now.plusSeconds(899);
-            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+            clock.now = clock.now.plusSeconds(3599);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.COOLDOWN);
             clock.now = clock.now.plusSeconds(1);
             responses.put(GROQ, new Response(200, "{\"error\":{\"code\":\"model_not_found\"}}", null));
             assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.PERMANENT);
@@ -304,8 +330,33 @@ class OfferAiIntegrationTest {
                 });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"enabled=false", "no-cost-confirmed=false", "pooling=", "confirmed-model=another",
+            "account-scope=synthetic-key-groq", "rpm=-1", "tpd=", "tpm=bad"})
+    void invalidOrUnconfirmedProviderCannotSend(String setting) {
+        experiment("2").withPropertyValues(provider("groq")).withPropertyValues(PREFIX + "groq." + setting)
+                .run(context -> {
+                    var run = context.getBean(AiExecutionPolicy.class).startRun();
+                    assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason())
+                            .isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
+                });
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void reservationFailureStopsBeforeTransportAndFallback() {
+        org.mockito.Mockito.doThrow(new IllegalStateException()).when(store).reserve(any(), any(), anyInt());
+        experiment("2").withPropertyValues(provider("groq")).withPropertyValues(provider("openai")).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason())
+                    .isEqualTo(Reason.BUDGET_UNAVAILABLE);
+        });
+        assertThat(requests).isEmpty();
+    }
+
     private ApplicationContextRunner runner() {
-        return new ApplicationContextRunner().withUserConfiguration(AiConfig.class, OfferAiConfiguration.class,
+        return new ApplicationContextRunner().withBean(OfferAiBudget.class, () -> store)
+                .withUserConfiguration(AiConfig.class, OfferAiConfiguration.class,
                 BindProperties.class, AiExecutionPolicy.class, OfferAnalysisFacade.class).withBean(Clock.class, () -> clock);
     }
 
@@ -317,7 +368,9 @@ class OfferAiIntegrationTest {
         String key = PREFIX + name + ".";
         return new String[]{key + "enabled=true", key + "no-cost-confirmed=true",
                 key + "api-key=synthetic-key-" + name, key + "model=synthetic-" + name,
-                key + "base-url=" + base + "/" + name};
+                key + "account-scope=fixture", key + "pooling=MODEL", key + "confirmed-model=synthetic-" + name,
+                key + "rpm=8", key + "rpd=80", key + "automatic-daily=60", key + "manual-daily=20",
+                key + "tpm=30000", key + "tpd=60000", key + "base-url=" + base + "/" + name};
     }
 
     private Response chat(String content) throws IOException {
@@ -326,7 +379,7 @@ class OfferAiIntegrationTest {
     }
 
     private Response gemini(String content) throws IOException {
-        return new Response(200, json.writeValueAsString(Map.of("candidates",
+        return new Response(200, json.writeValueAsString(Map.of("usageMetadata", Map.of("totalTokenCount", 47), "candidates",
                 List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", content))))))), null);
     }
 

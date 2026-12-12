@@ -184,14 +184,14 @@ SQL
     backup_manual_baseline 12
 
     legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
-        > "$scratch/up.log" 2>&1 || fail 'V18 fixture did not become healthy'
-    verify_flyway 18
-    expect_migrations 18 workdone_legacy
-    snapshot_manual_baseline 12 > "$scratch/after-v18.json"
-    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v18.json" || fail 'V18 changed V12 data or history'
+        > "$scratch/up.log" 2>&1 || fail 'V19 fixture did not become healthy'
+    verify_flyway 19
+    expect_migrations 19 workdone_legacy
+    snapshot_manual_baseline 12 > "$scratch/after-v19.json"
+    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v19.json" || fail 'V19 changed V12 data or history'
     verify_unassessed_legacy
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM manual_offer_import'
-    printf 'V12 to V18 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
+    printf 'V12 to V19 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
 
 }
 
@@ -293,15 +293,15 @@ verify_backup_restoration() {
         expect_migrations "$baseline" workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-v$baseline.json" \
-            || fail "V$baseline logical restore did not match the pre-V18 snapshot"
+            || fail "V$baseline logical restore did not match the pre-V19 snapshot"
         start_restored_backend
-        verify_flyway 18
-        expect_migrations 18 workdone_legacy
+        verify_flyway 19
+        expect_migrations 19 workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-upgraded-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-upgraded-v$baseline.json" \
-            || fail "V$baseline restored data changed at V18"
+            || fail "V$baseline restored data changed at V19"
         verify_unassessed_legacy
-        printf 'V%s logical backup restored to a fresh cluster and migrated to V18.\n' "$baseline"
+        printf 'V%s logical backup restored to a fresh cluster and migrated to V19.\n' "$baseline"
     done
 
     restore_fixture "$scratch/restored-v10" "$scratch/v10.dump" "$v10_image"

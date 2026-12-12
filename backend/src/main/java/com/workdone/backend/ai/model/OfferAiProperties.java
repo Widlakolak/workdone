@@ -13,7 +13,10 @@ public record OfferAiProperties(
         Provider openai,
         Provider gemini) {
 
-    public record Provider(String baseUrl, String model, String apiKey) {
+    public record Provider(String baseUrl, String model, String apiKey,
+                           String accountScope, String pooling, String confirmedModel,
+                           String rpm, String rpd, String automaticDaily, String manualDaily,
+                           String tpm, String tpd) {
         @Override
         public String toString() {
             return "Provider[settings redacted]";

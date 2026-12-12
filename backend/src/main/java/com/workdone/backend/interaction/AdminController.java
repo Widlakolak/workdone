@@ -34,7 +34,7 @@ public class AdminController {
     @PostMapping("/run-ingestion")
     public String runIngestion() {
         log.info("🛠 Odpalam pobieranie ofert ręcznie z API.");
-        Thread.ofVirtual().start(orchestrator::runIngestion);
+        Thread.ofVirtual().start(orchestrator::runManualIngestion);
         return "🚀 Maszyna ruszyła! Zaglądaj w logi.";
     }
 

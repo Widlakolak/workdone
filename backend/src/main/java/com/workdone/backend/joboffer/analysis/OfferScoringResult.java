@@ -8,6 +8,7 @@ public record OfferScoringResult(Status status, Reason reason, Id provider, Stri
 
     public enum Reason {
         DISABLED, NO_RUN, NO_ELIGIBLE_PROVIDER, BUDGET_EXHAUSTED,
+        RPM, RPD, MANUAL_LIMIT, AUTOMATIC_LIMIT, TPM, TPD, COOLDOWN, BUDGET_UNAVAILABLE,
         PERMANENT, RATE_LIMITED, TRANSIENT, INVALID_PAYLOAD, INTERRUPTED
     }
 

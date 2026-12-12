@@ -281,8 +281,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 18
-expect_migrations 18 workdone_clean
+verify_flyway 19
+expect_migrations 19 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -361,20 +361,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='18'" > "$scratch/v18-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='19'" > "$scratch/v19-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V18 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V19 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 18
-expect_migrations 18 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='18'" > "$scratch/v18-restart.json"
-cmp -s "$scratch/v18-history.json" "$scratch/v18-restart.json" || fail 'V18 was reapplied on restart'
+verify_flyway 19
+expect_migrations 19 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='19'" > "$scratch/v19-restart.json"
+cmp -s "$scratch/v19-history.json" "$scratch/v19-restart.json" || fail 'V19 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V18 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V19 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"

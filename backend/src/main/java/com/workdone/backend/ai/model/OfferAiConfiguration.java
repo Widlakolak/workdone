@@ -33,6 +33,14 @@ public class OfferAiConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(OfferAiConfiguration.class);
 
+    private final OfferAiBudget budget;
+    private final Clock clock;
+
+    OfferAiConfiguration(OfferAiBudget budget, Clock clock) {
+        this.budget = budget;
+        this.clock = clock;
+    }
+
     @Bean(destroyMethod = "close")
     CloseableHttpClient offerAiTransport() {
         var connectionConfig = ConnectionConfig.custom()
@@ -82,17 +90,17 @@ public class OfferAiConfiguration {
     }
 
     @Bean
-    OfferScoringService offerScorer(OfferAiProperties properties, ObjectProvider<OfferAiClient> clients, Clock clock) {
+    OfferScoringService offerScorer(OfferAiProperties properties, ObjectProvider<OfferAiClient> clients) {
         List<OfferAiClient> configured = clients.stream().filter(Objects::nonNull).toList();
         List<OfferAiClient.Id> order = properties.order().stream().map(OfferAiClient.Id::parse).toList();
         if (order.contains(null) || new HashSet<>(order).size() != order.size()) {
             log.warn("Offer AI disabled: invalid provider order");
-            return new OfferScoringService(List.of(), clock);
+            return new OfferScoringService(List.of());
         }
         List<OfferAiClient> ordered = order.stream()
                 .flatMap(id -> configured.stream().filter(client -> client.id() == id))
                 .toList();
-        return new OfferScoringService(ordered, clock);
+        return new OfferScoringService(ordered);
     }
 
     private OfferAiClient client(OfferAiClient.Id id, OfferAiProperties.Provider config,
@@ -108,7 +116,13 @@ public class OfferAiConfiguration {
             log.warn("Offer AI provider {} disabled: incomplete or invalid configuration", id);
             return null;
         }
-        return new OfferAiClient(id, base, config.model(), config.apiKey(), transport, mapper);
+        try {
+            var policy = OfferAiBudget.Policy.parse(id, config);
+            return new OfferAiClient(policy, base, config.apiKey(), transport, mapper, budget, clock);
+        } catch (IllegalArgumentException invalid) {
+            log.warn("Offer AI provider {} disabled: invalid budget or unconfirmed model", id);
+            return null;
+        }
     }
 
     private URI baseUri(String baseUrl) {

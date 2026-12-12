@@ -240,15 +240,16 @@ stacka przed jego ponownym udostępnieniem.
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
 
-## Odbiór dostawców i migracji do V18
+## Odbiór dostawców i migracji do V19
 
 Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
 wersję profilu oraz stan kolejki. Bieżące przełączenie schematu prowadzi
-z produkcyjnego V11 do V18. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
+z produkcyjnego V11 do V19. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
-i przypina je do rewizji ofert. Odbiór obejmuje parser CV w wersji
+i przypina je do rewizji ofert. V18 dodaje cache semantyczny, a V19 tabele
+budżetu AI bez włączania dostawców. Odbiór obejmuje parser CV w wersji
 2, import ręczny, kwalifikację, kolejkę, powiadomienia i zużycie zasobów.
 Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,
 odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
