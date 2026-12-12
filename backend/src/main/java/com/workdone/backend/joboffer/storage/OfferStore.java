@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.storage;
 
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
+import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 
 import java.util.List;
@@ -66,8 +67,8 @@ public interface OfferStore {
         }
     }
 
-    record NotificationCandidate(long revisionId, JobOfferRecord offer, boolean emergency) {
-        public NotificationCandidate(long revisionId, JobOfferRecord offer) { this(revisionId, offer, false); }
+    record NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility) {
+        public NotificationCandidate(long revisionId, JobOfferRecord offer) { this(revisionId, offer, null); }
     }
 
     record ProcessingResult(Double match, Double priority, MatchingBand band, boolean filtered) {

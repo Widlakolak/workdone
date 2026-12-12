@@ -5,6 +5,7 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.joboffer.eligibility.Eligibility;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -40,6 +41,21 @@ class OfferNotificationsTest {
         http.verify();
         verify(store).reserveNotification(UUID.fromString(rejected.offer().id()), rejected.revisionId(), DIGEST);
         verify(store).reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId(), DIGEST);
+    }
+
+    @Test
+    void labelsReviewAndEmergencyWithoutChangingTheReservedRevision() {
+        var review = candidate("review", 31);
+        var emergency = candidate("emergency", 32);
+        when(store.notificationCandidates(MatchingBand.DIGEST)).thenReturn(List.of(
+                new OfferStore.NotificationCandidate(31, review.offer(), Eligibility.Outcome.REVIEW_REQUIRED),
+                new OfferStore.NotificationCandidate(32, emergency.offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
+        when(store.reserveNotification(any(), anyLong(), eq(DIGEST))).thenReturn(true);
+        http.expect(requestTo(WEBHOOK)).andExpect(content().string(containsString("[Do weryfikacji] review")))
+                .andExpect(content().string(containsString("[Tryb awaryjny] emergency"))).andRespond(withSuccess());
+        notifications(true, true).digest();
+        http.verify();
+        verify(store).reserveNotification(UUID.fromString(review.offer().id()), 31, DIGEST);
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.Opportunity;
 import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
+import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
@@ -419,9 +420,9 @@ public class JdbcOfferStore implements OfferStore {
         String route = band == MatchingBand.DIGEST ? NotificationRoute.DIGEST.name() : NotificationRoute.PENDING.name();
         return jdbc.query("""
                 SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id,
-                    EXISTS (SELECT 1 FROM offer_assessment_batch b JOIN offer_assessment a ON a.batch_id=b.id
+                    (SELECT a.evidence->>'eligibility' FROM offer_assessment_batch b JOIN offer_assessment a ON a.batch_id=b.id
                         AND a.search_profile_id=b.primary_profile_id
-                        WHERE b.id=l.current_assessment_batch_id AND a.evidence->>'eligibility'='EMERGENCY_ONLY') AS emergency
+                        WHERE b.id=l.current_assessment_batch_id) AS eligibility
                 FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
                 LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
                 WHERE notifications_allowed AND l.processing_state = 'PROCESSED' AND l.user_decision = 'NONE'
@@ -430,7 +431,8 @@ public class JdbcOfferStore implements OfferStore {
                     AND (?::text IS NULL OR l.recommendation_band = ? OR l.current_assessment_batch_id IS NOT NULL AND ?='DIGEST')
                 """ + ROUTING_ALLOWED + """
                 ORDER BY l.priority_score DESC NULLS LAST, l.offer_id LIMIT ?
-                """, (rs, row) -> new NotificationCandidate(rs.getLong("id"), readOffer(rs), rs.getBoolean("emergency")),
+                """, (rs, row) -> new NotificationCandidate(rs.getLong("id"), readOffer(rs),
+                        rs.getString("eligibility") == null ? null : Eligibility.Outcome.valueOf(rs.getString("eligibility"))),
                 band == null ? null : band.name(), band == null ? null : band.name(), band == null ? null : band.name(),
                 route, route, NOTIFICATION_LIMIT);
     }

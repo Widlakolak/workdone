@@ -38,7 +38,7 @@ public final class OfflineRealMatchingEvaluation {
                   String assessment, String judgments, Subset subset, int samples, int reportable,
                   Retrieval retrieval, AssessmentMetrics assessmentMetrics, Coverage evidenceCoverage, Fraction manualReview,
                   List<Ranking> ranking, List<CategoryBudget> categoryComparisons, List<Losses> missedRelevant,
-                  List<Row> rows) {}
+                  List<Row> rows, OfflinePresentation.Comparison presentation) {}
     record Retrieval(String planning, String simulatedCompatibility, String providerRecall,
                      Map<RetrievalEvidence, Fraction> evidenceShare, Map<RetrievalEvidence, Long> relevantByEvidence) {}
     record Losses(Integer k, Fraction missed, Map<Omission, Long> byAssessmentStage,
@@ -130,7 +130,7 @@ public final class OfflineRealMatchingEvaluation {
                 "MANUALLY_JUDGED", subset, results.size(), ranked.size(), retrieval(selected), assessmentMetrics(results, relevant),
                 new Coverage(covered, coverage.size(), coverage.isEmpty() ? null : covered / coverage.size()),
                 Fraction.of(count(results, r -> r.entry().labels().needsReview()), results.size()),
-                ranking, comparisons, losses, rows);
+                ranking, comparisons, losses, rows, OfflinePresentation.compare(results));
     }
 
     private static Retrieval retrieval(List<Observation> entries) {

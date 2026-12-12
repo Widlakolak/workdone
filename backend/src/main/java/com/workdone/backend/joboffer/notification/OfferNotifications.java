@@ -31,10 +31,18 @@ public class OfferNotifications {
 
     public void digest() {
         var candidates = store.notificationCandidates(MatchingBand.DIGEST);
-        discord.sendDigest(candidates.stream().map(candidate -> candidate.emergency()
-                        ? candidate.offer().withTitle("[Tryb awaryjny] " + candidate.offer().title()) : candidate.offer()).toList(),
+        discord.sendDigest(candidates.stream().map(OfferNotifications::digestEntry).toList(),
                 offer -> candidates.stream().filter(candidate -> candidate.offer().id().equals(offer.id())).findFirst()
                         .filter(candidate -> reserve(offer, candidate.revisionId(), DIGEST)).isPresent());
+    }
+
+    private static JobOfferRecord digestEntry(OfferStore.NotificationCandidate candidate) {
+        var offer = candidate.offer();
+        return switch (candidate.eligibility()) {
+            case REVIEW_REQUIRED -> offer.withTitle("[Do weryfikacji] " + offer.title());
+            case EMERGENCY_ONLY -> offer.withTitle("[Tryb awaryjny] " + offer.title());
+            case null, default -> offer;
+        };
     }
 
     private boolean reserve(JobOfferRecord offer, long revision, OfferStore.NotificationRoute route) {

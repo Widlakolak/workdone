@@ -84,6 +84,9 @@ class OfflineRealMatchingEvaluationTest {
         var report = evaluate(input, assessment, observations(observationsFile, checkout, AT), Subset.CALIBRATION);
         var json = JSON.readTree(JSON.writeValueAsBytes(report));
 
+        assertThat(json.path("presentation").path("budgets")).hasSize(4);
+        assertThat(JSON.writeValueAsBytes(evaluate(input, assessment, observations(observationsFile, checkout, AT), Subset.CALIBRATION)))
+                .isEqualTo(JSON.writeValueAsBytes(report));
         assertThat(json.path("schema").asText()).isEqualTo("real-opportunity-evaluation-v1");
         assertThat(json.path("algorithm").asText()).isEqualTo("structured-v8");
         assertThat(json.path("vocabulary").asText()).isEqualTo("pl-en-v4");

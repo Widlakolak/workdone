@@ -164,6 +164,58 @@ class AssessmentEngineTest {
     }
 
     @Test
+    void routePermissionsDoNotPromotePendingOrOverrideManualSuppression() {
+        var offer = job("Senior Java Backend Developer", "Requirements:\nJava and Spring Boot.\n3 years of commercial experience with Java.");
+        for (int mask = 0; mask < 8; mask++) {
+            var routes = new java.util.ArrayList<Route>();
+            for (var route : Route.values()) if ((mask & (1 << route.ordinal())) != 0) routes.add(route);
+            var profile = profile(SearchProfile.Key.JAVA_BACKEND, true, Priority.MAIN, List.of(), null,
+                    new Operations(null, null, null, routes));
+            var context = context(List.of(profile), withJavaDuration());
+            var a = engine.evaluate(offer, context).primary();
+            boolean instant = routes.contains(Route.INSTANT);
+            assertThat(a.priorityScore()).isEqualTo(90);
+            assertThat(a.band()).isEqualTo(instant ? MatchingBand.INSTANT : MatchingBand.DIGEST);
+            assertThat(a.restrictions().instant()).isEqualTo(instant);
+            assertThat(a.restrictions().pending()).isEqualTo(instant && routes.contains(Route.PENDING));
+            assertThat(a.restrictions().digest()).isEqualTo(routes.contains(Route.DIGEST));
+            var manualOffer = offer.withProvenance(JobOfferRecord.Provenance.MANUAL)
+                    .withSourceMetadata(new SourceMetadata("Poland", null, "REMOTE", List.of("BUSINESS_TO_BUSINESS"),
+                            null, null, null, null, null, new Opportunity(Opportunity.Type.EMPLOYMENT,
+                            Opportunity.Origin.OWNER_DECLARED, null)));
+            var manual = engine.evaluate(manualOffer, context).primary();
+            assertThat(manual.priorityScore()).isEqualTo(a.priorityScore());
+            assertThat(manual.band()).isEqualTo(MatchingBand.DIGEST);
+            assertThat(manual.restrictions().any()).isFalse();
+        }
+    }
+
+    @Test
+    void completeCoverageCannotResolveAnUnparsedMandatoryCondition() {
+        var offer = job("Senior Java Backend Developer",
+                "Requirements:\nJava and Spring Boot and active security clearance.\n3 years of commercial experience with Java.");
+        var a = engine.evaluate(offer, context(List.of(backend(true, List.of())), withJavaDuration())).primary();
+        assertThat(a.priorityScore()).isGreaterThanOrEqualTo(85);
+        assertThat(a.qualification().coverage()).isEqualTo(100);
+        assertThat(a.qualification().mandatoryUncertainty()).isTrue();
+        assertThat(a.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(a.band()).isEqualTo(MatchingBand.DIGEST);
+        assertThat(a.restrictions().pending()).isFalse();
+        assertThat(a.restrictions().instant()).isFalse();
+    }
+
+    @Test
+    void aiIntegrationRequiresSpecificTechnologyEvidence() {
+        var profile = profile(SearchProfile.Key.INTEGRATION_AUTOMATION, true, Priority.HIGH, List.of(), null, null);
+        var a = engine.evaluate(job("AI Integration Engineer", "Requirements:\nPython."),
+                context(List.of(profile), candidate())).primary();
+        assertThat(a.qualification().skills().unknown()).isPositive();
+        assertThat(a.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(a.restrictions().instant()).isFalse();
+        assertThat(a.restrictions().pending()).isFalse();
+    }
+
+    @Test
     void separatesAlternativeCoverageAndDifferentSkillContexts() {
         var base = candidate();
         var offer = job("Backend Developer", """
@@ -441,8 +493,10 @@ class AssessmentEngineTest {
                         null, null, null, null, null, opportunity));
         var freelance = profile(SearchProfile.Key.FREELANCE_DEVELOPER, true, Priority.MAIN, List.of(), List.of("java"), null);
         var context = context(List.of(freelance), candidate());
-        var assessment = engine.evaluate(offer, context).primary();
+        var batch = engine.evaluate(offer, context);
+        var assessment = batch.primary();
         assertThat(assessment.eligibility()).isEqualTo(outcome);
+        assertThat(OfflinePresentation.visible(assessment)).isEqualTo(outcome == Eligibility.Outcome.ELIGIBLE);
         if (outcome == Eligibility.Outcome.ELIGIBLE) {
             assertThat(assessment.restrictions().digest()).isTrue();
         } else {
@@ -547,6 +601,8 @@ class AssessmentEngineTest {
         assertThat(review.matchingScore()).isEqualTo(eligible.matchingScore()).isEqualTo(95);
         assertThat(review.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
         assertThat(review.qualification().mandatoryUncertainty()).isFalse();
+        assertThat(review.restrictions().instant()).isFalse();
+        assertThat(review.restrictions().pending()).isFalse();
         var excluded = engine.evaluate(offer.withSourceMetadata(null).withRawDescription("Candidates must be based in Ireland.\n" + body), context).primary();
         assertThat(excluded.eligibility()).isEqualTo(Eligibility.Outcome.EXCLUDED);
         assertThat(excluded.matchingScore()).isNull();
