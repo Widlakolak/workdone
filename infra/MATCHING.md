@@ -295,27 +295,30 @@ z nieustalonym lub ograniczonym dostępem. Przyczyny pozostają w ocenie.
   Rozróżniam programowanie Java i full stack, integracje i automatyzację,
   QA i wsparcie, pozostałe zatrudnienie oraz freelance. Typ zlecenia
   ma pierwszeństwo przed kluczem profilu głównego.
-- `sectioned` grupuje kolejno ELIGIBLE, REVIEW_REQUIRED i EMERGENCY_ONLY.
-  W obrębie przeglądu najpierw pokazuję warunki do sprawdzenia, potem
-  braki obowiązkowych dowodów, niepełne opisy i konflikty. Przy kilku
-  powodach o kolejności decyduje ostatnia z tych grup. W każdej grupie
-  stosuję P, M i ID. Obszary rozróżniam osobno w każdej sekcji.
+- `sectioned` w R2 chroni dwie pierwsze oferty globalne dla K >= 3.
+  Przy K równym 1 lub 2 chroni lidera. Ochrona dotyczy obecności w wyniku.
+  Po wyborze grupuję wpisy w kolejności ELIGIBLE, REVIEW_REQUIRED,
+  EMERGENCY_ONLY. Wewnątrz sekcji stosuję ten sam porządek P, M i ID.
+  Rodzaj weryfikacji nie wyprzedza punktacji w sortowaniu.
 
-W obu wariantach z kategoriami wykorzystuję wybór z 05D.2. Pierwsze
-przejście daje miejsce tylko przy M > 50 i paśmie co najmniej DIGEST.
-Pomijam wtedy tryb awaryjny, konflikty i niepełny opis w przeglądzie.
+W obu wariantach z kategoriami wykorzystuję wybór z 05D.2. Po uwzględnieniu
+chronionych pozycji daję po jednym miejscu jeszcze niereprezentowanym
+obszarom według kolejności globalnej. Przedstawiciel wymaga M > 50
+i pasma co najmniej DIGEST. Pomijam w tej fazie tryb awaryjny i konflikty.
 Przy nierozstrzygniętym wymogu obowiązkowym wymagam do rezerwacji M >= 75.
-Pozostałe miejsca uzupełniam według kolejności widoku, bez kwot minimalnych.
-Wynik zachowuje kolejność widoku i jeden wspólny limit dla wszystkich sekcji.
-To heurystyka prezentacji. Żadne miejsce nie daje zgody na wysyłkę.
+Chroniona pozycja spełniająca te warunki reprezentuje już swój obszar.
+Pozostałe miejsca uzupełniam globalnie, bez kwot minimalnych. Wszystkie
+sekcje dzielą jeden limit. Zgoda na powiadomienia nie daje dodatkowego
+pierwszeństwa. Miejsce w widoku nie zmienia uprawnień do wysyłki.
 
 `TERMS` obejmuje m.in. brak kwoty, stawkę bez porównywalnego okresu lub
 kursu, nieznany zasięg pracy zdalnej i niejasne dni w biurze. Dokładne
 kody znajdują się w `eligibilityFindings`. Przy `MANDATORY_EVIDENCE`
 sprawdzam ustalenia Qualification, np. brak technologii lub potwierdzenia
-czasu komercyjnego. `INCOMPLETE_DESCRIPTION` korzysta z metadanej PARTIAL
-w korpusie. `CONFLICT` obejmuje sprzeczne ustalenia Eligibility lub
-sprzeczność dowodów technologii. Grupa opisuje kolejność kontroli.
+czasu komercyjnego. `INCOMPLETE_DESCRIPTION` wykorzystuje ręczną adnotację
+PARTIAL wyłącznie do opisu wybranej pozycji. Nie zakładam dostępności
+tej adnotacji w produkcji. `CONFLICT` obejmuje sprzeczne ustalenia Eligibility lub
+sprzeczność dowodów technologii. Grupa wskazuje powód kontroli.
 Nie potwierdza żadnego brakującego warunku.
 
 ## API i historia

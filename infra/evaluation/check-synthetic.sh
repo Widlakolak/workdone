@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 reports=backend/build/reports
-snapshot=infra/benchmarks/05d4e-routing-v1.json
+snapshot=infra/benchmarks/05d4e-routing-r2.json
 quality="$reports/matching-quality-v1.json"
 coverage="$reports/opportunity-coverage-v1.json"
 

@@ -943,6 +943,8 @@ skuteczności na rynku. Cztery błędne włączenia pozostają otwarte.
 
 ### Routing i ranking 05D.4e
 
+Poniższy opis i wyniki dotyczą pierwszej wersji przed [korektą R2](#korekta-rankingu-05d4e-r2).
+
 Na bazie `5826eae` odtworzyłem obie sumy 05D.4d. W implementacji
 `e9c5935` zachowałem algorytm i słownik. Próg INSTANT jest osiągalny.
 W teście Java z dowodem 48 miesięcy przy wymaganych 36 miesiącach
@@ -1032,12 +1034,92 @@ kontekstami różniącymi się opisami zadań w pięciu projektach. Powtórzenie
 dla każdego kontekstu dało identyczne bajty. Nie mierzyłem dostaw,
 danych prywatnych ani skuteczności na rynku.
 
-#### Następny lokalny pomiar 05D.4e
+#### Pierwszy lokalny pomiar 05D.4e
+
+Oba pomiary CALIBRATION wykonano na `b01cfae5e114012380e5d7214b3b16d209015b2f`
+w PR #29. Porównanie całych raportów z 05D.4d potwierdziło identyczność
+wszystkich wcześniejszych pól JSON. Doszło wyłącznie `presentation`.
+
+| Miara | v1 | v2 |
+| --- | ---: | ---: |
+| Samples | 35 | 35 |
+| Reportable | 2 | 2 |
+| Recall routingu | 1/1 | 1/1 |
+| Widoczne przed limitem | 13 | 16 |
+| Widoczne RELEVANT | 7/8 | 7/8 |
+| Widoczne INELIGIBLE | 2 | 4 |
+| Pierwsza strata ROUTING | 9 | 9 |
+
+W obu tabelach lokalnych RELEVANT oznacza samo `usefulness = RELEVANT`
+niezależnie od ręcznej kwalifikowalności. Recall w ewaluatorze nadal
+dotyczy ELIGIBLE + RELEVANT. W widocznej puli nie było EXCLUDED.
+Cztery ręczne INELIGIBLE w v2 silnik skierował do REVIEW_REQUIRED.
+Wartościowe zlecenie freelance pozostało poza pulą z powodu
+PROJECT_ACCESS_UNKNOWN. Zachowuję to ograniczenie.
+
+| K dla v2 | Globalny RELEVANT | Sekcje RELEVANT | Globalny INELIGIBLE | Sekcje INELIGIBLE |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 1 | 1 | 0 | 2 |
+| 5 | 1 | 3 | 1 | 2 |
+| 10 | 2 | 4 | 4 | 3 |
+| 20 | 7 | 7 | 4 | 4 |
+
+W pierwszej wersji porządek sekcji i rodzaj kontroli decydowały już
+o zajęciu miejsca. W v2 oferta M=77,29 i P=72,40 z MANDATORY_EVIDENCE
+była piąta, za ofertami TERMS z P=59,50 i 59,33. W v1 jedyna oferta
+ELIGIBLE + RELEVANT wypadała z pierwszej trójki i piątki sekcji.
+
+#### Korekta rankingu 05D.4e R2
+
+Porównałem pierwszy wynik z ochroną lidera i ochroną dwóch pierwszych
+ofert globalnych. W obu próbach najpierw wybieram oferty, dopiero potem
+grupuję je według oceny. [Reguły wyboru](MATCHING.md#routing-i-prezentacja-05d4e)
+są wspólne dla obu ewaluatorów offline. Ręczne etykiety i adnotacja
+kompletności nie rozstrzygają o miejscu. Wartość PARTIAL może zmienić
+opis kontroli, ale nie jest automatycznie dostępna w produkcji.
+
+| quality-v1, sekcje | Pierwsza wersja | Ochrona 1 | Ochrona 2 (R2) |
+| --- | ---: | ---: | ---: |
+| Recall K=3 | 3/11 | 3/11 | 3/11 |
+| Obszary K=3 | 3 | 3 | 2 |
+| Recall K=5 | 5/11 | 5/11 | 5/11 |
+| Obszary K=5 | 4 | 4 | 4 |
+| Recall K=10 | 8/11 | 7/11 | 7/11 |
+| REVIEW + RELEVANT K=10 | 1/3 | 2/3 | 2/3 |
+| Recall K=20 | 8/11 | 8/11 | 8/11 |
+
+Wybrałem ochronę dwóch miejsc od K=3. Przy dominacji jednego obszaru
+zachowuję dwie najmocniejsze oferty, a trzecie miejsce może przypaść
+innemu obszarowi. W próbie z dziesięcioma równymi ocenami programistycznymi
+o wyborze dwóch pierwszych decyduje ID, a trzecia pozycja w wyborze trafia
+do freelance. Ochrona jednej oferty dawała więcej różnych obszarów przy
+K=3, ale pozwalała pominąć drugą globalnie. Osobny przywilej dla
+`reportable` uzależniałby widoczność od włączenia tras. W R2 zgoda na
+wysyłkę pozostaje informacją przy ofercie.
+
+Przy K=10 oferta z P=79,5 do weryfikacji zajęła miejsce ELIGIBLE z P=78,75.
+Precyzja rozstrzygniętych zmieniła się z 8/8 na 7/7, granice z 8/10 - 10/10
+na 7/10 - 10/10. Przy K=20 zmieniła się kolejność wewnątrz przeglądu.
+To koszt i efekt innego wyboru na syntetycznej próbie. Wpływ na obie
+serie prywatne pozostaje do sprawdzenia.
+
+Na Temurin 21.0.13+9 i Gradle 9.4.1 powtórzyłem polecenia
+`env -u WORKDONE_MATCHING_OBSERVATIONS gradle --offline --max-workers=2 -p backend --no-daemon --rerun-tasks test offlineMatchingEvaluation`
+i `bash infra/evaluation/check-synthetic.sh`. Przeszły 654 testy bez błędów
+i pominięć oraz obie kontrole SHA-256. Powtórzenie diagnostyki dało
+identyczne bajty. Względem [pierwszego wyniku](benchmarks/05d4e-routing-v1.json)
+w [R2](benchmarks/05d4e-routing-r2.json) raport jakości pozostał identyczny.
+W diagnostyce zmieniły się wyłącznie `sections` i `sectioned` w budżetach
+`presentation`. Wariant ochrony lidera można odtworzyć na `fd58a01`,
+ustawiając w `OfflinePresentation.sectioned` wartość `protectedCount`
+na `Math.min(k, 1)` i uruchamiając samo `offlineMatchingEvaluation`.
+
+#### Następny lokalny pomiar 05D.4e R2
 
 Poza repozytorium ustawiam bezwzględny `eval_dir` na katalog prywatny.
 Zachowuję zamrożone obserwacje, czas oceny, etykiety, przypisania,
-`exchangeRates = NONE` i oba zatwierdzone konteksty. Pierwszą serię
-porównuję z historią v1, drugą z v2 z 05D.4d. Nie uruchamiam HOLDOUT ani ALL.
+`exchangeRates = NONE` i oba zatwierdzone konteksty. Każdą serię
+porównuję z jej pierwszym pomiarem 05D.4e. Nie uruchamiam HOLDOUT ani ALL.
 
 ```bash
 (
@@ -1048,13 +1130,13 @@ porównuję z historią v1, drugą z v2 z 05D.4d. Nie uruchamiam HOLDOUT ani ALL
   export WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json"
   for suffix in "" "-enriched"; do
     export WORKDONE_MATCHING_CONTEXT="$eval_dir/context${suffix}-approved.json"
-    export WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4e${suffix}.json"
+    export WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4e-r2${suffix}.json"
     bash ./gradlew --no-daemon offlineRealMatchingEvaluation
   done
 )
 ```
 
-Powstaną `report-calibration-05d4e.json` i `report-calibration-05d4e-enriched.json`.
+Powstaną `report-calibration-05d4e-r2.json` i `report-calibration-05d4e-r2-enriched.json`.
 Przed oceną widoczności sprawdzę zgodność poprzednich pól dla tych samych
 35 ID. Oddzielnie przejrzę osiem wartościowych ofert, błędne włączenia,
 powody kontroli i straty przy kolejnych limitach.
