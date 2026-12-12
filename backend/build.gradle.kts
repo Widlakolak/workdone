@@ -132,3 +132,10 @@ tasks.register<JavaExec>("offlineRealMatchingEvaluation") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.workdone.backend.joboffer.matching.OfflineRealMatchingEvaluation"
 }
+
+tasks.register<JavaExec>("validateIndependentInputs") {
+    description = "Checks private validation inputs without evaluating offers"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.matching.ValidateIndependentInputs"
+}

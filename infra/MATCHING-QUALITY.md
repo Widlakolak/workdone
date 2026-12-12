@@ -1141,6 +1141,12 @@ Przed oceną widoczności sprawdzę zgodność poprzednich pól dla tych samych
 35 ID. Oddzielnie przejrzę osiem wartościowych ofert, błędne włączenia,
 powody kontroli i straty przy kolejnych limitach.
 
+### Niezależna walidacja 05D.4f.1
+
+[Instrukcja zebrania próby i protokół czterech pomiarów](evaluation/INDEPENDENT.md)
+dotyczą końcowej walidacji po zamrożeniu decyzji. Dotychczasowy podział
+35/15 pozostaje bez zmian. W tym etapie sprawdziłem wyłącznie dane syntetyczne.
+
 ### Odczyt QNAP
 
 Na komputerze lokalnym, w Bashu i z katalogu głównego repozytorium,
