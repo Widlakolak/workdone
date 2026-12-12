@@ -18,9 +18,12 @@ record OfferAiContract(String task, String prompt, String normalization, String 
         String target = hash(endpoint.toASCIIString());
         // Validated identifiers cannot contain a newline. The sorted wire body also
         // covers the actual system message, output limits and provider-specific options.
-        String digest = hash(String.join("\n", policy.provider().name(), policy.account(),
-                policy.model(), target, contract, input, hash(requestBody)));
-        return new Key(digest, input, target, contract);
+        String scope = String.join("\n", policy.provider().name(), policy.account(), policy.model(), target);
+        String payload = String.join("\n", input, hash(requestBody));
+        // A normalization upgrade invalidates scores but must not replay the same POST.
+        String previous = String.join("/", task, prompt, "listing-nfkc-v1", schema);
+        return new Key(hash(String.join("\n", scope, contract, payload)), input, target, contract,
+                hash(String.join("\n", scope, previous, payload)));
     }
 
     private static String hash(String value) {

@@ -782,32 +782,48 @@ Dwie oferty z różnych źródeł mogą współdzielić ocenę, jeśli po przygo
 model otrzymuje te same dane. Zmiana poza obciętym fragmentem, która nie
 zmienia wejścia ani flagi obcięcia, nie wymusza powtórki.
 
+Przy przejściu z `listing-nfkc-v1` na `listing-nfkc-v2` zmienia się klucz.
+Dla tego samego ciała POST sprawdzam też klucz v1, wyłącznie w celu wykrycia
+aktywnej lub nierozstrzygniętej próby. Nie używam oceny z innej wersji.
+Przy aktualizacji wyłączam stare instancje przed uruchomieniem nowych.
+Starszy kod nie sprawdza blokad nowej wersji.
+
 W tabeli zapisuję skróty, wersje, terminy i UUID próby 05C.1, z której
 wynikają dostawca, konto i model. Jedynym polem wyniku jest liczba `score`.
 Nie utrwalam treści oferty, promptu, odpowiedzi ani uzasadnienia w cache.
 
 1. Krótka transakcja zakłada wiersz z UUID właściciela albo sprawdza istniejący
    pod blokadą wiersza. Czas wyznacza PostgreSQL. Rezerwacja przygotowania
-   trwa 30 s. Aktywny właściciel kończy próbę innej instancji bez oczekiwania
-   na odpowiedź. Po wygaśnięciu kolejny skan może nadać nowy UUID.
-2. Po rezerwacji budżetu przypisuję UUID próby i wyznaczam od nowa 2 minuty
-   ochrony klucza. Obejmuje to okno wysyłki 05C.1, 6 s limitu HTTP i zapas
-   na anulowanie. Wysyłam dopiero po zatwierdzeniu `SENDING`. Podczas HTTP
-   nie ma otwartej transakcji ani blokady wiersza.
-3. Zapis wymaga aktualnego UUID, ważnej rezerwacji i stanu `SUCCESS`.
-   Rozstrzygnięty błąd lub odmowa zwalnia rezerwację. Przy niepewnym wyniku
-   pozostawiam ją do wygaśnięcia. Spóźniona odpowiedź może uzupełnić
-   rozliczenie 05C.1, bez publikacji wyniku w cache. Nie ma automatycznego
-   ponowienia po wygaśnięciu. Następny niezależny skan ponownie sprawdza
-   budżet i przerwy. Po utracie połączenia nie mogę potwierdzić, kiedy
-   dostawca zakończył pracę. Awaria między rozliczeniem i zapisem cache
-   może pozostawić rozliczoną próbę bez wyniku do ponownego użycia.
+   trwa 30 s. Kolejny skan pomija zajęty klucz bez czekania na HTTP.
+   Po wygaśnięciu mogę przejąć rezerwację, jeśli nie doszło do wysyłki.
+   Dotyczy to również `UNKNOWN` z pustym `sent_at`, gdy mechanizm 05C.1
+   odzyskał porzuconą próbę `RESERVED`.
+2. W tej samej krótkiej transakcji, w której 05C.1 sprawdza przerwę i ustawia
+   `SENDING`, przypisuję UUID próby do wciąż ważnej rezerwacji i przedłużam
+   ją do 2 minut. Wysyłam dopiero po zatwierdzeniu. Podczas HTTP nie trzymam
+   transakcji ani blokady wiersza.
+3. Dwie minuty wyznaczają czas na zapis wyniku przez właściciela.
+   Po tym czasie sprawdzam stan powiązanej próby w `offer_ai_attempt`.
+   Wysłana próba (`sent_at` ustawione) w stanie `SENDING` lub `UNKNOWN`
+   nadal blokuje przejęcie, zwolnienie i usunięcie klucza. Ochrona działa
+   też po restarcie i po wyjściu próby z obu okien budżetu. Nie ma ponowienia
+   ani przejścia do kolejnego dostawcy. Zapis oceny wymaga ważnej rezerwacji,
+   zgodnego UUID właściciela i stanu `SUCCESS`. Spóźniona odpowiedź rozlicza
+   tylko próbę 05C.1. Po rozstrzygnięciu (`SUCCESS` lub `ERROR`) wygasły klucz
+   można ponownie zarezerwować. Kolejny POST wymaga pełnej kontroli budżetu.
 4. Domyślna ważność wynosi 168 h od zapisu. Tydzień obejmuje powtórne
    publikacje i skany z kilku dni, a ogranicza czas użycia oceny po zmianie
    modelu pod tym samym identyfikatorem. Po 336 h od zapisu wpis kwalifikuje
    się do usunięcia. Drugi tydzień pozwala odróżnić wygaśnięcie od pierwszego
    odczytu. Ponowne przejęcie klucza zastępuje stary wynik wcześniej.
-   Porzucone rezerwacje kwalifikują się do usunięcia po godzinie.
+   Porzucone rezerwacje bez wysyłki i rozstrzygnięte próby bez wyniku
+   w cache kwalifikują się do usunięcia po godzinie od przejęcia klucza.
    Co godzinę usuwam do 1000 wierszy z pominięciem zablokowanych, także przy
    wyłączonym eksperymencie. Zaległości po przerwie mogą wymagać kilku cykli.
    Czyszczenie nie usuwa prób, rozliczeń, historii ofert ani ocen.
+
+Jeżeli wysyłka pozostanie nierozstrzygnięta, blokada nie wygaśnie sama.
+W 05C.3 przewiduję jawną decyzję o odblokowaniu konkretnego klucza i UUID
+próby po weryfikacji u dostawcy. Decyzja powinna zostawić ślad i zachować
+rozliczenie 05C.1. W 05C.2 nie ma takiej operacji. Ręczne uruchomienie skanu
+nie zwalnia blokady.

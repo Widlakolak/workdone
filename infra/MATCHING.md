@@ -441,6 +441,13 @@ zasobów. Usuwam m.in. skrypty, komentarze, formularze i nawigację. Normalizuj�
 Unicode do NFKC i odstępy. Zachowuję wielkość liter, znaki i cyfry w nazwach
 takich jak C++, C#, .NET 8 czy Spring Boot 3.2.1.
 
+W `listing-nfkc-v2` najpierw maskuję jawne URL-e i adresy e-mail.
+Przy niejednoznacznym zapisie rozpoznaję rdzenie pakietów Java i przestrzeni
+nazw .NET. Dzięki temu zachowuję np. `java.net`, `javax.net.ssl.SSLContext`
+i `System.IO.File` bez katalogu poszczególnych klas. Protokół, prefiks
+`www.`, port, ścieżka, parametry lub fragment URL mają pierwszeństwo.
+Sam napis `java.net` bez takich wskazówek traktuję jako nazwę pakietu.
+
 Maskuję rozpoznane adresy e-mail, telefony, URL-e i typowe sekrety przed
 skróceniem tekstu. Tytuł ma do 256, a opis do 4000 jednostek UTF-16.
 Nie przecinam pary surogatów. Pole `truncated` jest częścią danych wejściowych.
@@ -456,6 +463,9 @@ próby, również po wykorzystaniu dodatniego limitu przebiegu. Gdy nie ma wynik
 tylko właściciel rezerwacji klucza może wystąpić o budżet 05C.1.
 Brak budżetu pozwala sprawdzić kolejnego klienta. Zajęty klucz, awaria cache,
 niebezpieczne wejście lub niepewny stan wysyłki zatrzymują kolejne próby.
+Przy aktywnej rezerwacji zwracam `CACHE_IN_FLIGHT`. Po jej wygaśnięciu
+`CACHE_UNRESOLVED` oznacza wysyłkę bez rozstrzygnięcia w rejestrze 05C.1.
+Zachowuję ocenę lokalną bez nowej rezerwacji budżetu, również w skanie ręcznym.
 Po poprawnym HTTP zwracam `AI` dopiero po rozliczeniu i zapisie oceny.
 Sprawdzam format JSON, zakończenie generacji, jeśli dostawca je podaje,
 liczbę od 0 do 100 i niepuste uzasadnienie do 300 znaków. Odrzucam uzasadnienie
@@ -463,6 +473,6 @@ po walidacji.
 
 W procesie liczę osobno dla każdego klienta `CACHE_HIT`, `CACHE_MISS`,
 `CACHE_EXPIRED` (odświeżenie przeterminowanego wyniku), `CACHE_IN_FLIGHT`,
-`CACHE_ERROR`, `INPUT_REJECTED`, obcięcia i udane zapisy. Do unikniętych
+`CACHE_UNRESOLVED`, `CACHE_ERROR`, `INPUT_REJECTED`, obcięcia i udane zapisy. Do unikniętych
 wywołań HTTP zaliczam tylko trafienia. Restart zeruje te liczniki. Publiczna
 diagnostyka pozostaje w zakresie 05C.3.

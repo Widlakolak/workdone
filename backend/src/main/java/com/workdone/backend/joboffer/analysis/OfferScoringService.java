@@ -33,10 +33,12 @@ public class OfferScoringService {
             OfferAiClient client = provider.client;
             var result = client.analyze(offer, budget);
             if (result.skipped() != null) {
-                if (outcome.status() != Status.FAILED) outcome = OfferScoringResult.skipped(result.skipped());
-                if (result.skipped() == Reason.CACHE_IN_FLIGHT || result.skipped() == Reason.CACHE_ERROR
-                        || result.skipped() == Reason.INPUT_REJECTED || result.skipped() == Reason.BUDGET_UNAVAILABLE)
-                    return OfferScoringResult.skipped(result.skipped());
+                Reason reason = result.skipped();
+                if (reason == Reason.CACHE_IN_FLIGHT || reason == Reason.CACHE_UNRESOLVED
+                        || reason == Reason.CACHE_ERROR || reason == Reason.INPUT_REJECTED
+                        || reason == Reason.BUDGET_UNAVAILABLE)
+                    return OfferScoringResult.skipped(reason);
+                if (outcome.status() != Status.FAILED) outcome = OfferScoringResult.skipped(reason);
                 continue;
             }
             Failure failure = result.failure();

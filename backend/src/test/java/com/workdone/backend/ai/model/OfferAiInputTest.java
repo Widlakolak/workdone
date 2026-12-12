@@ -30,6 +30,28 @@ class OfferAiInputTest {
     }
 
     @Test
+    void keepsJavaAndDotNetNamespacesIncludingTypesAndImports() {
+        String technical = "Java 21: java.net, javax.net.ssl, java.net.http.HttpClient, java.io.File, "
+                + "javax.net.ssl.SSLContext. C# .NET 8: System.IO, System.IO.File, System.Net.Http, ASP.NET, VB.NET";
+        assertThat(input(technical).description()).isEqualTo(technical);
+        assertThat(OfferAiContract.CURRENT.normalization()).isEqualTo("listing-nfkc-v2");
+    }
+
+    @Test
+    void explicitUrlsAndLongerDomainsTakePrecedenceOverNamespaces() {
+        for (String url : List.of("https://java.net", "http://javax.net.ssl/download",
+                "www.System.IO", "//java.net/docs", "java.net:8443/path", "javax.net.ssl/path",
+                "System.IO?token=fixture", "System.Net.Http#private", "asp.net/docs",
+                "VB.NET/path", "jobs.java.net", "java.net.example.test", "System.IO.example.com",
+                "example.test/packages/java.net.http", "https://example.test/ASP.NET?q=System.IO")) {
+            assertThat(input("Use java.net " + url + " System.IO").description())
+                    .as(url).isEqualTo("Use java.net [url] System.IO");
+        }
+        assertThat(input("Contact dev@java.net for System.IO").description())
+                .isEqualTo("Contact [email] for System.IO");
+    }
+
+    @Test
     void masksPolishAndEnglishContactsAndCredentialsBeforeClipping() {
         String text = input("""
                 Zadzwoń +48 500 123 456 lub napisz dev&#64;example.test.

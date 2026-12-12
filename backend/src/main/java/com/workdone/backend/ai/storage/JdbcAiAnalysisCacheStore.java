@@ -15,6 +15,13 @@ import static com.workdone.backend.ai.storage.AiAnalysisCacheStore.State.*;
 @Repository
 @Profile("!test")
 public class JdbcAiAnalysisCacheStore implements AiAnalysisCacheStore {
+    // UNKNOWN can also describe an abandoned reservation that never reached SENDING.
+    // Once sent, only a definitive settlement permits reuse or removal of this key.
+    private static final String UNRESOLVED = """
+            EXISTS (SELECT 1 FROM offer_ai_attempt a WHERE a.id = c.attempt_id
+                    AND a.sent_at IS NOT NULL AND a.state IN ('SENDING', 'UNKNOWN'))
+            """;
+
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
     private final int ttlHours;
@@ -44,6 +51,16 @@ public class JdbcAiAnalysisCacheStore implements AiAnalysisCacheStore {
         if (ttlHours < 1 || retentionHours < ttlHours || retentionHours > 2160)
             throw new IllegalStateException("Invalid AI cache lifetime");
         return tx.execute(status -> {
+            if (!key.digest().equals(key.previousDigest())) {
+                // Check the previous normalization only for pending identical requests, never for a score.
+                var previous = db.query("""
+                        SELECT valid_until > clock_timestamp() AS active FROM offer_ai_cache c
+                        WHERE cache_key=? AND owner_id IS NOT NULL
+                          AND (valid_until > clock_timestamp() OR %s)
+                        """.formatted(UNRESOLVED), (rs, row) -> rs.getBoolean("active")
+                        ? CACHE_IN_FLIGHT : CACHE_UNRESOLVED, key.previousDigest());
+                if (!previous.isEmpty()) return new Lookup(previous.getFirst(), null, null);
+            }
             Lease lease = new Lease(key.digest(), UUID.randomUUID());
             int inserted = db.update("""
                     INSERT INTO offer_ai_cache(cache_key, input_sha256, endpoint_sha256, contract,
@@ -56,11 +73,12 @@ public class JdbcAiAnalysisCacheStore implements AiAnalysisCacheStore {
             // A concurrent release or retention pass may already have removed the row.
             var busy = new Lookup(CACHE_IN_FLIGHT, null, null);
             var current = db.query("""
-                    SELECT score, valid_until > clock_timestamp() AS active FROM offer_ai_cache
-                    WHERE cache_key=? FOR UPDATE
-                    """, (rs, row) -> {
+                    SELECT score, valid_until > clock_timestamp() AS active, %s AS unresolved
+                    FROM offer_ai_cache c WHERE cache_key=? FOR UPDATE
+                    """.formatted(UNRESOLVED), (rs, row) -> {
                 Double score = rs.getObject("score", Double.class);
                 if (rs.getBoolean("active")) return score == null ? busy : new Lookup(CACHE_HIT, score, null);
+                if (rs.getBoolean("unresolved")) return new Lookup(CACHE_UNRESOLVED, null, null);
                 return new Lookup(score == null ? CACHE_MISS : CACHE_EXPIRED, null, lease);
             }, key.digest()).stream().findFirst().orElse(busy);
             if (current.lease() != null) {
@@ -96,16 +114,17 @@ public class JdbcAiAnalysisCacheStore implements AiAnalysisCacheStore {
 
     @Override
     public void release(Lease lease) {
-        tx.executeWithoutResult(status -> db.update(
-                "DELETE FROM offer_ai_cache WHERE cache_key=? AND owner_id=?", lease.digest(), lease.owner()));
+        tx.executeWithoutResult(status -> db.update("""
+                DELETE FROM offer_ai_cache c WHERE cache_key=? AND owner_id=? AND NOT %s
+                """.formatted(UNRESOLVED), lease.digest(), lease.owner()));
     }
 
     @Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1M")
     public void purgeExpired() {
         db.update("""
                 DELETE FROM offer_ai_cache WHERE cache_key IN (
-                    SELECT cache_key FROM offer_ai_cache WHERE delete_after <= now()
+                    SELECT cache_key FROM offer_ai_cache c WHERE delete_after <= now() AND NOT %s
                     ORDER BY delete_after LIMIT 1000 FOR UPDATE SKIP LOCKED)
-                """);
+                """.formatted(UNRESOLVED));
     }
 }

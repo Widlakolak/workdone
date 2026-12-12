@@ -153,7 +153,7 @@ class OfferAiBudgetPostgresTest {
         var p = new Policy(Id.GROQ, "shared", "one", ACCOUNT, 10, 10, 10, 10, 200, 200);
         var other = new Policy(Id.GROQ, "shared", "two", ACCOUNT, 10, 10, 10, 10, 200, 200);
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store.sending(p, id)).isTrue();
+        assertThat(store.sending(p, id, () -> true)).isTrue();
         store.finish(p, id, new OfferAiClient.Result(80.0, null, 210, null, false, null));
         assertThat(store(0).reserve(other, runs.startManualRun(), 1).denial()).isEqualTo(Reason.TPM);
         assertThat(store(60).reserve(other, runs.startManualRun(), 1).denial()).isEqualTo(Reason.TPD);
@@ -166,8 +166,8 @@ class OfferAiBudgetPostgresTest {
     void tokenEdgesAndAbandonedSendStayCharged() {
         var p = new Policy(Id.GROQ, "tokens", "a", MODEL, 10, 10, 10, 10, 100, 150);
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store.sending(p, id)).isTrue();
-        assertThat(store.sending(p, id)).isFalse();
+        assertThat(store.sending(p, id, () -> true)).isTrue();
+        assertThat(store.sending(p, id, () -> true)).isFalse();
         assertThat(store(59).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.TPM);
         assertThat(DB.queryForObject("SELECT state FROM offer_ai_attempt WHERE id=?", String.class, id))
                 .isEqualTo("UNKNOWN");
@@ -202,7 +202,7 @@ class OfferAiBudgetPostgresTest {
     void dispatchAtSecond29GetsItsOwnRecoveryWindow() {
         var p = single("dispatch");
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store(29).sending(p, id)).isTrue();
+        assertThat(store(29).sending(p, id, () -> true)).isTrue();
         assertThat(store(58).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.RPM);
         assertThat(state(id)).isEqualTo("SENDING");
         assertThat(store(59).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.RPM);
@@ -215,7 +215,7 @@ class OfferAiBudgetPostgresTest {
         var p = single("unsent");
         var id = store.reserve(p, runs.startRun(), 100).id();
         assertThat(store(30).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.RPM);
-        assertThat(store(30).sending(p, id)).isFalse();
+        assertThat(store(30).sending(p, id, () -> true)).isFalse();
         store(31).finish(p, id, new OfferAiClient.Result(80.0, null, 5, null, false, null));
         assertThat(state(id)).isEqualTo("UNKNOWN");
         assertThat(store(31).inspect(p).reservedDaily()).isEqualTo(100);
@@ -225,7 +225,7 @@ class OfferAiBudgetPostgresTest {
     void concurrentRecoveryAndRepeatedSettlementKeepOneChargeAndLongestCooldown() throws Exception {
         var p = single("recovery");
         var id = store.reserve(p, runs.startRun(), 100).id();
-        assertThat(store.sending(p, id)).isTrue();
+        assertThat(store.sending(p, id, () -> true)).isTrue();
         var start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(8)) {
             var attempts = IntStream.range(0, 8).mapToObj(i -> pool.submit(() -> {

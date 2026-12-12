@@ -82,7 +82,8 @@ class OfferAiIntegrationTest {
             return run.tryReserve() ? new OfferAiBudget.Reservation(java.util.UUID.randomUUID(), null)
                     : new OfferAiBudget.Reservation(null, Reason.BUDGET_EXHAUSTED);
         });
-        when(store.sending(any(), any())).thenReturn(true);
+        when(store.sending(any(), any(), any())).thenAnswer(call ->
+                call.getArgument(2, java.util.function.BooleanSupplier.class).getAsBoolean());
         doAnswer(call -> {
             OfferAiClient.Result result = call.getArgument(2);
             if (result.cooldownUntil() != null) cooldown.put(call.getArgument(0), result.cooldownUntil());
@@ -415,6 +416,21 @@ class OfferAiIntegrationTest {
             assertThat(context.getBean(OfferAiClient.class).metrics().rejected.sum()).isOne();
         });
         verifyNoInteractions(cache, store);
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void unresolvedDispatchStopsBeforeReservationOrNextProvider() {
+        when(cache.acquire(any())).thenReturn(new AiAnalysisCacheStore.Lookup(
+                AiAnalysisCacheStore.State.CACHE_UNRESOLVED, null, null));
+        experiment("3").withPropertyValues(provider("groq")).withPropertyValues(provider("openai")).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            var scorer = context.getBean(OfferScoringService.class);
+            assertThat(scorer.score(OFFER, run).reason()).isEqualTo(Reason.CACHE_UNRESOLVED);
+            assertThat(run.attempts()).isZero();
+            verify(cache).acquire(any());
+            verifyNoInteractions(store);
+        });
         assertThat(requests).isEmpty();
     }
 

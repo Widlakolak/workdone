@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.workdone.backend.ai.model.OfferAiBudget.Policy;
 import com.workdone.backend.ai.model.OfferAiClient.Id;
+import com.workdone.backend.ai.storage.AiAnalysisCacheStore.Key;
 import com.workdone.backend.ai.storage.JdbcAiAnalysisCacheStore;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -37,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.workdone.backend.ai.storage.AiAnalysisCacheStore.State.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("ai-postgres")
 class OfferAiCachePostgresTest {
@@ -94,12 +97,12 @@ class OfferAiCachePostgresTest {
     }
 
     private JdbcAiAnalysisCacheStore cache() {
-        var jdbc = db(NAME);
+        var jdbc = new JdbcTemplate(DB.getDataSource());
         return new JdbcAiAnalysisCacheStore(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), "2", "4");
     }
 
     private OfferAiBudget budget() {
-        var jdbc = db(NAME);
+        var jdbc = new JdbcTemplate(DB.getDataSource());
         return new OfferAiBudget(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), CLOCK);
     }
 
@@ -124,6 +127,7 @@ class OfferAiCachePostgresTest {
                         {"choices":[{"message":{"content":"{\\"score\\":73,\\"explanation\\":\\"synthetic\\"}"}}],
                          "usage":{"total_tokens":17}}
                         """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if (status == 0) return; // lost response after reading the POST
                 if (status == 200) {
                     exchange.sendResponseHeaders(status, body.length);
                     exchange.getResponseBody().write(body);
@@ -193,24 +197,141 @@ class OfferAiCachePostgresTest {
         }
     }
 
+    private static void expire(String digest) {
+        assertThat(DB.update("UPDATE offer_ai_cache SET valid_until=now(), delete_after=now() WHERE cache_key=?",
+                digest)).isOne();
+    }
+
+    private Key key() {
+        return OfferAiContract.CURRENT.key(policy, base, "listing", "body");
+    }
+
     @Test
-    void abandonedLeasesRecoverAndOldOwnerCannotPublishOrDeleteReplacement() {
-        var key = OfferAiContract.CURRENT.key(policy, base, "listing", "body");
+    void expiredPreparationCanBeReclaimedAndStaleOwnerCannotSend() {
+        var key = key();
         var old = cache().acquire(key).lease();
         var budget = budget();
         var attempt = budget.reserve(policy, runs.startRun(), 50).id();
-        assertThat(cache().dispatch(old, attempt)).isTrue();
-        assertThat(budget.sending(policy, attempt)).isTrue();
-        assertThat(cache().acquire(key).state()).isEqualTo(CACHE_IN_FLIGHT);
-        DB.update("UPDATE offer_ai_cache SET valid_until=now() WHERE cache_key=?", key.digest());
+        expire(key.digest());
         var replacement = cache().acquire(key);
         assertThat(replacement.state()).isEqualTo(CACHE_MISS);
-        budget.finish(policy, attempt, new OfferAiClient.Result(86.0, null, 17, null, false, null));
+        assertThat(budget.sending(policy, attempt, () -> cache().dispatch(old, attempt))).isFalse();
+        cache().release(old);
+        assertThat(cache().acquire(key).state()).isEqualTo(CACHE_IN_FLIGHT);
+        assertThat(DB.queryForObject("SELECT sent_at IS NULL FROM offer_ai_attempt WHERE id=?",
+                Boolean.class, attempt)).isTrue();
+    }
+
+    @Test
+    void rollbackBetweenLinkAndSendingLeavesNoDispatchAndUnsentUnknownIsRecoverable() {
+        var key = key();
+        var lease = cache().acquire(key).lease();
+        var budget = budget();
+        var attempt = budget.reserve(policy, runs.startRun(), 50).id();
+        assertThatThrownBy(() -> budget.sending(policy, attempt, () -> {
+            assertThat(cache().dispatch(lease, attempt)).isTrue();
+            throw new IllegalStateException("simulated failure");
+        })).isInstanceOf(IllegalStateException.class);
+        // A pre-upgrade process could commit the link separately, then crash before sending.
+        assertThat(cache().dispatch(lease, attempt)).isTrue();
+        DB.update("UPDATE offer_ai_attempt SET reserved_at=now()-interval '1 minute' WHERE id=?", attempt);
+        budget.reserve(policy, runs.startRun(), 1);
+        assertThat(DB.queryForObject("SELECT state FROM offer_ai_attempt WHERE id=? AND sent_at IS NULL",
+                String.class, attempt)).isEqualTo("UNKNOWN");
+        expire(key.digest());
+        assertThat(cache().acquire(key).state()).isEqualTo(CACHE_MISS);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SENDING,SUCCESS", "SENDING,ERROR", "UNKNOWN,SUCCESS", "UNKNOWN,ERROR"})
+    void sentLeaseSurvivesExpiryReleaseAndPurgeUntilDefinitiveSettlement(String pending, String outcome) {
+        var key = key();
+        var old = cache().acquire(key).lease();
+        var budget = budget();
+        var attempt = budget.reserve(policy, runs.startRun(), 50).id();
+        assertThat(budget.sending(policy, attempt, () -> cache().dispatch(old, attempt))).isTrue();
+        if (pending.equals("UNKNOWN")) {
+            budget.finish(policy, attempt, new OfferAiClient.Result(null, OfferAiClient.Failure.TRANSIENT,
+                    null, null, true, null));
+        }
+        assertThat(cache().acquire(key).state()).isEqualTo(CACHE_IN_FLIGHT);
+        expire(key.digest());
+        cache().release(old);
+        cache().purgeExpired();
+        assertThat(cache().acquire(key).state()).isEqualTo(CACHE_UNRESOLVED);
+        assertThat(budget.inspect(policy).reservedDaily()).isEqualTo(50);
+
+        var late = outcome.equals("SUCCESS")
+                ? new OfferAiClient.Result(86.0, null, 17, null, false, null)
+                : new OfferAiClient.Result(null, OfferAiClient.Failure.RATE_LIMITED, 17, null, false, null);
+        budget.finish(policy, attempt, late);
+        assertThat(cache().acquire(key).state()).isEqualTo(CACHE_MISS);
         assertThat(cache().complete(old, 86)).isFalse();
         cache().release(old);
         assertThat(cache().acquire(key).state()).isEqualTo(CACHE_IN_FLIGHT);
-        assertThat(cache().dispatch(old, attempt)).isFalse();
         assertThat(budget.inspect(policy).usedDaily()).isEqualTo(17);
+    }
+
+    @Test
+    void lostHttpResponseBlocksSamePostAcrossRestartEvenAfterBudgetAndRetentionWindows() {
+        status = 0;
+        assertThat(client().analyze(OFFER, runs.startRun()).unknown()).isTrue();
+        var attempt = DB.queryForObject("""
+                SELECT id FROM offer_ai_attempt WHERE account_scope=? AND state='UNKNOWN' AND sent_at IS NOT NULL
+                """, UUID.class, policy.account());
+        String digest = DB.queryForObject("SELECT cache_key FROM offer_ai_cache WHERE attempt_id=?", String.class, attempt);
+        expire(digest);
+        DB.update("""
+                UPDATE offer_ai_attempt SET reserved_at=now()-interval '2 days', sent_at=now()-interval '2 days',
+                    cooldown_until=now()-interval '1 day' WHERE id=?
+                """, attempt);
+        cache().purgeExpired();
+        status = 200;
+        var restarted = client();
+        assertThat(restarted.snapshot().daily()).isZero();
+        var run = runs.startRun();
+        var scorer = new OfferScoringService(List.of(restarted));
+        assertThat(scorer.score(OFFER.withId("other"), run).reason()).isEqualTo(Reason.CACHE_UNRESOLVED);
+        assertThat(restarted.metrics().count(CACHE_UNRESOLVED)).isOne();
+        assertThat(client().analyze(OFFER, runs.startManualRun()).skipped()).isEqualTo(Reason.CACHE_UNRESOLVED);
+        assertThat(run.attempts()).isZero();
+        assertThat(calls.get()).isOne();
+        assertThat(DB.queryForObject("SELECT count(*) FROM offer_ai_attempt WHERE account_scope=?",
+                Integer.class, policy.account())).isOne();
+
+        budget().finish(policy, attempt, new OfferAiClient.Result(86.0, null, 17, null, false, null));
+        cache().purgeExpired();
+        assertThat(DB.queryForObject("SELECT count(*) FROM offer_ai_cache WHERE attempt_id=?",
+                Integer.class, attempt)).isZero();
+        assertThat(client().analyze(OFFER, run).score()).isEqualTo(73);
+        assertThat(calls.get()).isEqualTo(2);
+        assertThat(run.attempts()).isOne();
+    }
+
+    @Test
+    void normalizationUpgradeCannotReplaySameWireRequestOrReuseOldScore() {
+        var v1 = new OfferAiContract("listing-clarity", "prompt-v2", "listing-nfkc-v1", "score-explanation-v1");
+        var old = v1.key(policy, base, "listing", "body");
+        assertThat(old.digest()).isNotEqualTo(key().digest());
+        var lease = cache().acquire(old).lease();
+        var attempt = budget().reserve(policy, runs.startRun(), 50).id();
+        assertThat(budget().sending(policy, attempt, () -> cache().dispatch(lease, attempt))).isTrue();
+        budget().finish(policy, attempt, new OfferAiClient.Result(null, OfferAiClient.Failure.TRANSIENT,
+                null, null, true, null));
+        expire(old.digest());
+        assertThat(cache().acquire(key()).state()).isEqualTo(CACHE_UNRESOLVED);
+        budget().finish(policy, attempt, new OfferAiClient.Result(86.0, null, 17, null, false, null));
+        assertThat(cache().acquire(key()).state()).isEqualTo(CACHE_MISS);
+
+        var stored = v1.key(policy, base, "other", "other body");
+        var otherLease = cache().acquire(stored).lease();
+        var other = budget().reserve(policy, runs.startRun(), 50).id();
+        assertThat(budget().sending(policy, other, () -> cache().dispatch(otherLease, other))).isTrue();
+        budget().finish(policy, other, new OfferAiClient.Result(86.0, null, 17, null, false, null));
+        assertThat(cache().complete(otherLease, 86)).isTrue();
+        assertThat(cache().acquire(stored).state()).isEqualTo(CACHE_HIT);
+        var upgraded = OfferAiContract.CURRENT.key(policy, base, "other", "other body");
+        assertThat(cache().acquire(upgraded).state()).isEqualTo(CACHE_MISS);
     }
 
     @Test

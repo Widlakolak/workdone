@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 /** Only public listing fields are eligible. Redaction is a heuristic, not anonymization. */
 @JsonPropertyOrder({"title", "description", "truncated"})
 record OfferAiInput(String title, String description, boolean truncated) {
-    static final String VERSION = "listing-nfkc-v1";
+    static final String VERSION = "listing-nfkc-v2";
     private static final Pattern SPACE = Pattern.compile("(?U)\\s+");
     private static final Pattern FORMAT = Pattern.compile("\\p{Cf}");
     private static final Pattern UNSAFE = Pattern.compile(
@@ -23,10 +23,15 @@ record OfferAiInput(String title, String description, boolean truncated) {
             + "\\b(?:sk-|gsk_|gh[pousr]_|github_pat_|AIza|AKIA|xox[baprs]-)[\\w-]{8,}|"
             + "\\beyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+");
     private static final Pattern EMAIL = Pattern.compile("(?iu)[\\p{L}\\p{N}._%+'-]{1,128}\\s*@\\s*[^\\s,;]+");
+    private static final String LABELS = "(?:[\\p{L}\\d-]{1,63}\\.){1,8}";
     private static final Pattern URL = Pattern.compile(
-            "(?iu)\\b(?:(?:[a-z][a-z0-9+.-]{0,20}://|www\\.|mailto:|tel:)\\S+|"
-            + "(?!asp\\.net\\b|vb\\.net\\b)(?:[\\p{L}\\d-]{1,63}\\.){1,8}(?:pl|com|org|io|dev|eu|co|uk|de|test|app|ai|info|me|xyz|cloud|net|invalid|example)"
-            + "\\b(?:[/?#:]\\S*)?)");
+            "(?iu)(?:(?:\\b(?:[a-z][a-z0-9+.-]{0,20}://|www\\.|mailto:|tel:)|//)\\S+"
+            + "|\\b" + LABELS + "[\\p{L}]{2,63}(?:[/?#]|:\\d)\\S*)");
+    private static final Pattern DOMAIN = Pattern.compile("(?iu)\\b" + LABELS
+            + "(?:pl|com|org|io|dev|eu|co|uk|de|test|app|ai|info|me|xyz|cloud|net|invalid|example)\\b");
+    // Match namespace roots only on an otherwise ambiguous bare domain, never inside a URL.
+    private static final Pattern NAMESPACE = Pattern.compile(
+            "(?:javax?\\.(?:net|io)|System\\.(?:IO|Net)|(?i:asp|vb)\\.(?i:net))");
     private static final Pattern PHONE = Pattern.compile(
             "(?<![\\p{L}\\d.])(?:\\+|00)?\\(?\\d(?:[ ()-]{0,4}\\d){6,14}\\)?(?![\\p{L}\\d])"
             + "|\\b\\d{3}\\.\\d{3}\\.\\d{3,4}\\b");
@@ -56,6 +61,8 @@ record OfferAiInput(String title, String description, boolean truncated) {
         // Mask before clipping so a partial token at the boundary cannot escape.
         text = URL.matcher(text).replaceAll("[url]");
         text = EMAIL.matcher(text).replaceAll("[email]");
+        text = DOMAIN.matcher(text).replaceAll(match ->
+                NAMESPACE.matcher(match.group()).matches() ? match.group() : "[url]");
         text = SECRET.matcher(text).replaceAll("[secret]");
         text = PHONE.matcher(text).replaceAll("[phone]");
         if (text.indexOf('@') >= 0) throw new IllegalArgumentException();

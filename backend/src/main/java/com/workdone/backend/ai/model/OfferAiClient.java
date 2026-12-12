@@ -140,10 +140,11 @@ public final class OfferAiClient {
             if (lookup.state() == State.CACHE_HIT)
                 return new Result(lookup.score(), null, null, null, false, null, true);
             if (lookup.state() == State.CACHE_IN_FLIGHT) return Result.skip(Reason.CACHE_IN_FLIGHT);
+            if (lookup.state() == State.CACHE_UNRESOLVED) return Result.skip(Reason.CACHE_UNRESOLVED);
 
             Lease lease = lookup.lease();
             Result result = attempt(body, run, lease);
-            // Unknown exchanges keep the dispatch lease. Late callbacks settle only the budget.
+            // A pending dispatch stays linked beyond lease expiry. Late callbacks settle only the budget.
             if (result.score() != null) {
                 if (!cache.complete(lease, result.score())) return cacheError();
                 metrics.saved.increment();
@@ -174,9 +175,9 @@ public final class OfferAiClient {
             return Result.skip(Reason.BUDGET_UNAVAILABLE);
         }
         long dispatchStart = System.nanoTime();
-        if (!cache.dispatch(lease, reservation.id())) return Result.skip(Reason.CACHE_IN_FLIGHT);
         try {
-            if (!budget.sending(policy, reservation.id())) return Result.skip(Reason.BUDGET_UNAVAILABLE);
+            if (!budget.sending(policy, reservation.id(), () -> cache.dispatch(lease, reservation.id())))
+                return Result.skip(Reason.BUDGET_UNAVAILABLE);
         } catch (RuntimeException unavailable) {
             return Result.skip(Reason.BUDGET_UNAVAILABLE);
         }

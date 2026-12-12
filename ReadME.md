@@ -292,7 +292,9 @@ Zmienne `WORKDONE_OFFER_AI_CACHE_TTL_HOURS` (domyślnie 168) i
 `WORKDONE_OFFER_AI_CACHE_RETENTION_HOURS` (336) wyznaczają ważność i termin
 sprzątania od zapisu. Podaj całkowite godziny od 1 do 2160. Retencja musi
 być co najmniej tak długa jak ważność. Zmiana dotyczy nowych zapisów.
-Przy błędnych ustawieniach pozostaję przy ocenie lokalnej.
+Przy błędnych ustawieniach pozostaję przy ocenie lokalnej. Terminy ważności
+i retencji nie zwalniają klucza po nierozstrzygniętej wysyłce. Do czasu
+rozliczenia próby również ręczny skan pomija identyczne żądanie.
 [Zasady przechowywania](infra/PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20)
 
 ### Konfiguracja próby
@@ -381,7 +383,7 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [ ] **05C - w toku.** Budżety i koszty AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
   - **05C.1 - scalone w PR #32.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Odbiór produkcyjny pozostaje otwarty.
-  - **05C.2 - implementacja do przeglądu.** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna. Bez scalenia, wdrożenia i weryfikacji produkcyjnej.
+  - **05C.2 - poprawki po przeglądzie w [PR #33](https://github.com/Widlakolak/workdone/pull/33).** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna. Bez scalenia, wdrożenia i weryfikacji produkcyjnej.
   - **05C.3 - planowane.** Publiczny interfejs diagnostyczny.
 - [x] **05D - prace zakończone.** Pełna walidacja jakości pozostaje nierozstrzygnięta. Odbiór produkcyjny `STRUCTURED_V1` pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
