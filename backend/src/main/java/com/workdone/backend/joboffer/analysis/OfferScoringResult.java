@@ -4,10 +4,10 @@ import com.workdone.backend.ai.model.OfferAiClient.Id;
 
 public record OfferScoringResult(Status status, Reason reason, Id provider, String model, Double score) {
 
-    public enum Status { LOCAL_ONLY, AI, SKIPPED, FAILED }
+    public enum Status { LOCAL_ONLY, AI, CACHE, SKIPPED, FAILED }
 
     public enum Reason {
-        DISABLED, NO_RUN, NO_ELIGIBLE_PROVIDER, BUDGET_EXHAUSTED,
+        DISABLED, NO_RUN, CACHE_IN_FLIGHT, CACHE_ERROR, INPUT_REJECTED, NO_ELIGIBLE_PROVIDER, BUDGET_EXHAUSTED,
         RPM, RPD, MANUAL_LIMIT, AUTOMATIC_LIMIT, TPM, TPD, COOLDOWN, BUDGET_UNAVAILABLE,
         PERMANENT, RATE_LIMITED, TRANSIENT, INVALID_PAYLOAD, INTERRUPTED
     }

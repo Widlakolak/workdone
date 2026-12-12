@@ -68,6 +68,9 @@ workdone:
     max-run-seconds: ${WORKDONE_SEMANTIC_MAX_RUN_SECONDS:90}
   ai:
     offer-analysis:
+      cache:
+        ttl-hours: ${WORKDONE_OFFER_AI_CACHE_TTL_HOURS:168}
+        retention-hours: ${WORKDONE_OFFER_AI_CACHE_RETENTION_HOURS:336}
       max-attempts: ${WORKDONE_OFFER_AI_MAX_ATTEMPTS:0}
       order: ${WORKDONE_OFFER_AI_ORDER:groq,openai,gemini}
       groq:

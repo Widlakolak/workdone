@@ -140,9 +140,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V19.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V20.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -177,8 +177,8 @@ Ręczne i tygodniowe przebiegi kończą się na weryfikacji.
 W każdym przebiegu zadanie `build` uruchamia również `aiBudgetPostgresTest`
 na osobnym kontenerze PostgreSQL 15.4 z pgvector 0.5.1. Testy tworzą własną
 bazę i korzystają z lokalnych atrap HTTP. Wybór wersji w macierzy dotyczy
-regresji Compose. Nie wyłącza testów budżetu. Błąd startu kontenera lub
-testu budżetu przerywa build i blokuje pozytywny wynik kontroli `test`.
+regresji Compose. Nie wyłącza testów budżetu i cache. Błąd startu kontenera lub
+testu budżetu lub cache przerywa build i blokuje pozytywny wynik kontroli `test`.
 
 Gradle buduje JAR i sondy raz. Każde wybrane zadanie PostgreSQL pobiera
 ten sam artefakt i sprawdza ID obrazu, SHA commita oraz sumę JAR-a sond.
@@ -747,7 +747,10 @@ pozostałych limitów i resetów u dostawcy.
 
 Z katalogu głównego uruchom jednorazową bazę na wolnym porcie 55439.
 Zadanie tworzy losową bazę testową, migruje do V18, dodaje syntetyczne
-wiersze i sprawdza ich zachowanie oraz historię Flyway po V19.
+wiersze i sprawdza ich zachowanie oraz historię Flyway po V20.
+Drugi zestaw zaczyna od V19 z historycznym wpisem cache i rezerwacją
+budżetu. Sprawdza migrację, współbieżność, restart, wygaśnięcie, retencję
+i awarię tabeli. Oba zestawy mają obowiązkowy w CI tag `ai-postgres`.
 Po testach usuwa utworzoną bazę. Atrapa HTTP nasłuchuje na localhost.
 
 ```sh
@@ -759,3 +762,52 @@ docker exec workdone-budget-test pg_isready -U postgres -h 127.0.0.1
 (cd backend && bash gradlew build aiBudgetPostgresTest)
 docker stop workdone-budget-test
 ```
+
+## Cache oceny ogłoszenia od V20
+
+Rozwijam `AiAnalysisCacheStore` i jego implementację JDBC. Wpisy V5
+w `ai_analysis_cache` mają fingerprint oferty bez pełnego kontraktu żądania.
+Zachowuję ich schemat i treść. Nie odczytuję ich w eksperymencie i nie
+przepisuję do `offer_ai_cache`. Cache wektorów i historia ocen pozostają osobne.
+
+Klucz jest skrótem SHA-256 z dostawcy, aliasu konta, dokładnej nazwy modelu,
+skrótu docelowego URI, zadania, wersji promptu, normalizacji i minimalizacji
+oraz schematu odpowiedzi, skrótu JSON ogłoszenia i skrótu ciała POST.
+Ten sam JSON ogłoszenia trafia do pola użytkownika. Sortuję klucze map
+w żądaniu. Dzięki temu zmiana instrukcji lub parametrów generacji powoduje
+chybienie również przy niezmienionej nazwie modelu. Przy zmianie reguł
+aktualizuję wersje w `OfferAiContract` i `OfferAiInput`. Rotacja klucza API
+nie wymaga zmiany aliasu. Nagłówki uwierzytelniające nie wchodzą do klucza.
+Dwie oferty z różnych źródeł mogą współdzielić ocenę, jeśli po przygotowaniu
+model otrzymuje te same dane. Zmiana poza obciętym fragmentem, która nie
+zmienia wejścia ani flagi obcięcia, nie wymusza powtórki.
+
+W tabeli zapisuję skróty, wersje, terminy i UUID próby 05C.1, z której
+wynikają dostawca, konto i model. Jedynym polem wyniku jest liczba `score`.
+Nie utrwalam treści oferty, promptu, odpowiedzi ani uzasadnienia w cache.
+
+1. Krótka transakcja zakłada wiersz z UUID właściciela albo sprawdza istniejący
+   pod blokadą wiersza. Czas wyznacza PostgreSQL. Rezerwacja przygotowania
+   trwa 30 s. Aktywny właściciel kończy próbę innej instancji bez oczekiwania
+   na odpowiedź. Po wygaśnięciu kolejny skan może nadać nowy UUID.
+2. Po rezerwacji budżetu przypisuję UUID próby i wyznaczam od nowa 2 minuty
+   ochrony klucza. Obejmuje to okno wysyłki 05C.1, 6 s limitu HTTP i zapas
+   na anulowanie. Wysyłam dopiero po zatwierdzeniu `SENDING`. Podczas HTTP
+   nie ma otwartej transakcji ani blokady wiersza.
+3. Zapis wymaga aktualnego UUID, ważnej rezerwacji i stanu `SUCCESS`.
+   Rozstrzygnięty błąd lub odmowa zwalnia rezerwację. Przy niepewnym wyniku
+   pozostawiam ją do wygaśnięcia. Spóźniona odpowiedź może uzupełnić
+   rozliczenie 05C.1, bez publikacji wyniku w cache. Nie ma automatycznego
+   ponowienia po wygaśnięciu. Następny niezależny skan ponownie sprawdza
+   budżet i przerwy. Po utracie połączenia nie mogę potwierdzić, kiedy
+   dostawca zakończył pracę. Awaria między rozliczeniem i zapisem cache
+   może pozostawić rozliczoną próbę bez wyniku do ponownego użycia.
+4. Domyślna ważność wynosi 168 h od zapisu. Tydzień obejmuje powtórne
+   publikacje i skany z kilku dni, a ogranicza czas użycia oceny po zmianie
+   modelu pod tym samym identyfikatorem. Po 336 h od zapisu wpis kwalifikuje
+   się do usunięcia. Drugi tydzień pozwala odróżnić wygaśnięcie od pierwszego
+   odczytu. Ponowne przejęcie klucza zastępuje stary wynik wcześniej.
+   Porzucone rezerwacje kwalifikują się do usunięcia po godzinie.
+   Co godzinę usuwam do 1000 wierszy z pominięciem zablokowanych, także przy
+   wyłączonym eksperymencie. Zaległości po przerwie mogą wymagać kilku cykli.
+   Czyszczenie nie usuwa prób, rozliczeń, historii ofert ani ocen.

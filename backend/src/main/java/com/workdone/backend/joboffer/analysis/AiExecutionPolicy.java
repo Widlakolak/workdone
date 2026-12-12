@@ -48,6 +48,10 @@ public class AiExecutionPolicy {
             this.limit = limit;
         }
 
+        public boolean enabled() {
+            return limit > 0;
+        }
+
         public boolean exhausted() {
             return used.get() >= limit;
         }

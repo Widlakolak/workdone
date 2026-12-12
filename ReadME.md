@@ -75,7 +75,7 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 `test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
 zadaniu opt-in `liveTest`. CI buduje jeden obraz. Pull requesty, push do
 `main` i harmonogram sprawdzają PostgreSQL 15.4 z pgvector 0.5.1.
-Każdy build w CI obejmuje [testy budżetu AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
+Każdy build w CI obejmuje [testy budżetu i cache AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
 na izolowanym PostgreSQL 15.4. Zakres regresji Compose zależy od zmian. W GitHub Actions opcja
 `postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 17
 albo na obu wersjach. Ręczne uruchomienia służą weryfikacji. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
@@ -287,11 +287,19 @@ punktacji kandydata, priorytetu, klasyfikacji, zapisu ani powiadomień. Status,
 powód, dostawca, żądany model i wynik przekazywane są w bieżącym procesie.
 Historyczny cache AI nie jest odczytywany ani modyfikowany.
 
-Konfiguracja próby:
+W V20 wynik z cache ma status `CACHE`, a nowa ocena ma status `AI`.
+Zmienne `WORKDONE_OFFER_AI_CACHE_TTL_HOURS` (domyślnie 168) i
+`WORKDONE_OFFER_AI_CACHE_RETENTION_HOURS` (336) wyznaczają ważność i termin
+sprzątania od zapisu. Podaj całkowite godziny od 1 do 2160. Retencja musi
+być co najmniej tak długa jak ważność. Zmiana dotyczy nowych zapisów.
+Przy błędnych ustawieniach pozostaję przy ocenie lokalnej.
+[Zasady przechowywania](infra/PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20)
+
+### Konfiguracja próby
 
 - Dodaj `offer-ai-experiment` do aktywnych profili. Ustaw
   `WORKDONE_OFFER_AI_MAX_ATTEMPTS` na liczbę od 1 do 10, np. 3. Domyślne
-  `0` blokuje wszystkie żądania. Limit obejmuje każdą próbę, także błędy
+  `0` blokuje żądania i odczyt cache. Limit obejmuje każdą próbę, także błędy
   i fallback, i jest odnawiany na początku każdego skanu.
 - Kolejność ustawia `WORKDONE_OFFER_AI_ORDER`, domyślnie
   `groq,openai,gemini`. Lista może zawierać podzbiór. Każdy dostawca jest
@@ -303,7 +311,7 @@ Konfiguracja próby:
   `WORKDONE_OFFER_AI_<PROVIDER>_API_KEY`.
   Podstaw `GROQ`, `OPENAI` lub `GEMINI` za `<PROVIDER>`. Brak pełnych
   ustawień lub potwierdzenia wyłącza dostawcę.
-- Podaj bazowy URL z odpowiednim prefiksem wersji API. Groq i OpenAI
+- Podaj bazowy URL bez sekretów z odpowiednim prefiksem wersji API. Groq i OpenAI
   dopisują `/chat/completions`, a Gemini `/models/{model}:generateContent`.
   Dla Gemini podaj sam identyfikator modelu. HTTP jest dozwolone na
   `127.0.0.1` dla atrap. Pozostałe adresy wymagają HTTPS.
@@ -331,8 +339,8 @@ dostawcy model, zakres współdzielenia, dostępne limity i blokadę płatnych
 przekroczeń. Sam klucz nie potwierdza bezpłatnego dostępu. Przy wątpliwościach
 pozostaw profil wyłączony. Produkcyjny Compose nie włącza eksperymentu.
 
-Pierwsza poprawna odpowiedź kończy próby. Każdy kolejny dostawca potrzebuje
-własnej rezerwacji. [Przebieg analizy i przerwy](infra/MATCHING.md#etap-05c)
+Pierwsza poprawna odpowiedź lub trafienie cache kończy próby. Każdy POST
+wymaga własnej rezerwacji. [Przebieg analizy i przerwy](infra/MATCHING.md#etap-05c)
 oraz [zapis i test PostgreSQL](infra/PERSISTENCE.md#budżet-ai-od-v19)
 opisują zachowanie po błędach i restarcie.
 
@@ -372,8 +380,9 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   [Konfiguracja, pomiary i ograniczenia](infra/EMBEDDINGS.md)
 - [ ] **05C - w toku.** Budżety i koszty AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
-  - **05C.1 - implementacja do przeglądu.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Bez scalenia, wdrożenia i weryfikacji produkcyjnej.
-  - Wersjonowany cache pozostaje do osobnego etapu. Interfejs diagnostyczny jest planowany w 05C.3.
+  - **05C.1 - scalone w PR #32.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Odbiór produkcyjny pozostaje otwarty.
+  - **05C.2 - implementacja do przeglądu.** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna. Bez scalenia, wdrożenia i weryfikacji produkcyjnej.
+  - **05C.3 - planowane.** Publiczny interfejs diagnostyczny.
 - [x] **05D - prace zakończone.** Pełna walidacja jakości pozostaje nierozstrzygnięta. Odbiór produkcyjny `STRUCTURED_V1` pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
   - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).

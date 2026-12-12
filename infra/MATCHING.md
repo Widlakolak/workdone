@@ -422,3 +422,47 @@ rozliczone i nadal zarezerwowane oraz koniec przerwy. `OfferScoringResult`
 zwraca powód pominięcia lub błąd ostatniej próby. Nie ma nowego publicznego
 endpointu. [Konfiguracja i wyłączenie](../ReadME.md#eksperymentalna-ocena-treści-ofert)
 pozostają oddzielone od ustawień rankingu.
+
+### 05C.2 - wejście i cache oceny ogłoszenia
+
+W skanie legacy pozostawiam jedną ścieżkę od `OfferAnalysisFacade` przez
+`OfferScoringService` do `OfferAiClient`. Wybieram klientów w skonfigurowanej
+kolejności. Brak profilu eksperymentalnego, zerowy lub błędny limit przebiegu,
+brak potwierdzenia dostawcy lub modelu i kwarantanna klienta blokują też
+odczyt jego cache. Nie szukam trafienia u kolejnego dostawcy przed
+rozpatrzeniem pierwszego. Wynik nadal dotyczy tylko czytelności i konkretności
+technicznej. Nie zmieniam structured-v8, pl-en-v4, R2 ani warunków powiadomień.
+
+`OfferAiInput` pobiera tylko tytuł i opis. Każde pole może mieć do 100 000
+jednostek UTF-16 przed przetworzeniem. Większe pola, błędy kodowania,
+rozpoznany blok klucza prywatnego lub brak treści kończą próbę lokalnie.
+Parser jsoup działa na fragmencie w pamięci, bez wykonywania kodu i pobierania
+zasobów. Usuwam m.in. skrypty, komentarze, formularze i nawigację. Normalizuję
+Unicode do NFKC i odstępy. Zachowuję wielkość liter, znaki i cyfry w nazwach
+takich jak C++, C#, .NET 8 czy Spring Boot 3.2.1.
+
+Maskuję rozpoznane adresy e-mail, telefony, URL-e i typowe sekrety przed
+skróceniem tekstu. Tytuł ma do 256, a opis do 4000 jednostek UTF-16.
+Nie przecinam pary surogatów. Pole `truncated` jest częścią danych wejściowych.
+Reguły mogą pominąć nietypowy zapis lub zakryć fragment techniczny. Nie dają
+pełnej anonimizacji. Nie dołączam CV, profilu, historii decyzji, identyfikatorów,
+adresu źródła ani klucza API do treści dla modelu. Instrukcja systemowa
+traktuje wszystkie pola JSON użytkownika jako niezaufane dane. Rozdzielenie
+ról ogranicza ryzyko prompt injection, ale nie gwarantuje zachowania modelu.
+
+Dla każdego klienta najpierw sprawdzam [cache V20](PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20).
+Trafienie kończy analizę ze statusem `CACHE`, bez HTTP, rezerwacji i zużycia
+próby, również po wykorzystaniu dodatniego limitu przebiegu. Gdy nie ma wyniku,
+tylko właściciel rezerwacji klucza może wystąpić o budżet 05C.1.
+Brak budżetu pozwala sprawdzić kolejnego klienta. Zajęty klucz, awaria cache,
+niebezpieczne wejście lub niepewny stan wysyłki zatrzymują kolejne próby.
+Po poprawnym HTTP zwracam `AI` dopiero po rozliczeniu i zapisie oceny.
+Sprawdzam format JSON, zakończenie generacji, jeśli dostawca je podaje,
+liczbę od 0 do 100 i niepuste uzasadnienie do 300 znaków. Odrzucam uzasadnienie
+po walidacji.
+
+W procesie liczę osobno dla każdego klienta `CACHE_HIT`, `CACHE_MISS`,
+`CACHE_EXPIRED` (odświeżenie przeterminowanego wyniku), `CACHE_IN_FLIGHT`,
+`CACHE_ERROR`, `INPUT_REJECTED`, obcięcia i udane zapisy. Do unikniętych
+wywołań HTTP zaliczam tylko trafienia. Restart zeruje te liczniki. Publiczna
+diagnostyka pozostaje w zakresie 05C.3.
