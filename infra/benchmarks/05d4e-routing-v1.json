@@ -1,0 +1,87 @@
+{
+  "provenance": {
+    "baseRevision": "5826eae797aa0dec251c15f3390438094865572d",
+    "implementationRevision": "e9c59355a08af50f3143bcf0bf7b288230a40adc",
+    "algorithm": "structured-v8",
+    "vocabulary": "pl-en-v4",
+    "corpus": "quality-v1",
+    "corpusSha256": "7f786cd7977f2b70c6ed7b65b146ade6b38b9ac6f6f8413559a1f2e0e6506c4e",
+    "java": "Temurin 21.0.13+9",
+    "gradle": "9.4.1",
+    "command": "env -u WORKDONE_MATCHING_OBSERVATIONS gradle --offline --max-workers=2 -p backend --no-daemon --rerun-tasks test offlineMatchingEvaluation",
+    "testsPassed": 651,
+    "verifiedBy": "bash infra/evaluation/check-synthetic.sh",
+    "limitations": [
+      "Syntetyczny kontekst i jeden symulowany dostawca. Oceniam także kontrolne oferty poza planem.",
+      "Bez prywatnych danych, dostawców, zapisu i wysyłki."
+    ],
+    "context": "quality-context-v1",
+    "previousProjection": "05d4d-qualification-v1.json"
+  },
+  "sha256": {
+    "matching-quality-v1.json": "645134f0886895ec759ee91f7f74abbad6db20f8eef141edd53f8038a50e8bd8",
+    "opportunity-coverage-v1.json": "4a1e5cb02f1c4e8b5491ed95d6842b95b7d13cc585edcdf8463cec9250070200"
+  },
+  "presentation": {
+    "visibleBeforeLimit": 14,
+    "routingOmissions": 2,
+    "budgets": [
+      {
+        "k": 3,
+        "routedBeyondLimit": 8,
+        "sections": [
+          "syn-legacy-positive",
+          "syn-project-en",
+          "syn-qa-project"
+        ]
+      },
+      {
+        "k": 5,
+        "routedBeyondLimit": 6,
+        "sections": [
+          "syn-legacy-positive",
+          "syn-project-en",
+          "syn-qa-project",
+          "syn-integration-pl",
+          "syn-java-en"
+        ]
+      },
+      {
+        "k": 10,
+        "routedBeyondLimit": 1,
+        "sections": [
+          "syn-legacy-positive",
+          "syn-project-en",
+          "syn-qa-project",
+          "syn-java-only",
+          "syn-integration-pl",
+          "syn-java-en",
+          "syn-java-pl",
+          "syn-mandatory-unknown",
+          "syn-hybrid-ok",
+          "syn-pay-crosses"
+        ]
+      },
+      {
+        "k": 20,
+        "routedBeyondLimit": 0,
+        "sections": [
+          "syn-legacy-positive",
+          "syn-project-en",
+          "syn-qa-project",
+          "syn-java-only",
+          "syn-integration-pl",
+          "syn-java-en",
+          "syn-java-pl",
+          "syn-mandatory-unknown",
+          "syn-hybrid-ok",
+          "syn-pay-crosses",
+          "syn-pay-fx",
+          "syn-qa-commercial",
+          "syn-partial",
+          "syn-scope-conflict"
+        ]
+      }
+    ]
+  }
+}

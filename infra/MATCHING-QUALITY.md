@@ -909,22 +909,237 @@ i zachowują schematy wejść oraz `real-opportunity-evaluation-v1`.
 Dodatkowe pola opisują rozpoznane warunki i zadania. Nie zawierają
 surowej treści ani identyfikatorów dokumentów.
 
-#### Następny lokalny pomiar 05D.4d
+### Odbiór 05D.4d
 
-Pomiar prywatny pozostaje do wykonania lokalnie. Na JDK 21 ustawiam
-`eval_dir` na istniejący katalog prywatny poza repozytorium i używam
-niezmienionych plików, etykiet, identyfikatorów, profili, czasu oceny
-i `exchangeRates = NONE`. Raport zapisuję w nowym pliku.
+Lokalny odbiór zakończyłem na `472fa206c21ff7f27cd086b5aaae44d9e140b1a8`.
+PR #28 scalono jako `5826eae`. Oba przekazane pomiary dotyczą tych samych
+35 ofert CALIBRATION, etykiet i wersji `structured-v8` oraz `pl-en-v4`.
+W prywatnym kontekście v2 dopisałem 25 zatwierdzonych opisów zadań do
+pięciu istniejących faktów Project. Liczba faktów, technologie, staż
+i preferencje są takie same. Nie aktywowałem v2 na produkcji.
+
+| Miara | v1 | v2 |
+| --- | ---: | ---: |
+| Oferty z profilem | 22/35 | 22/35 |
+| Wartościowe oferty z profilem | 8/8 | 8/8 |
+| REVIEW_REQUIRED | 19 | 19 |
+| EXCLUDED | 3 | 3 |
+| ROLE_PROJECT | 0 | 12 |
+| ROLE_UNKNOWN | 7 | 0 |
+| ROLE_TRANSFERABLE | 9 | 4 |
+| ROLE_EXACT | 3 | 3 |
+| Średnie pokrycie dowodami | 64,51% | 86,30% |
+| Reportable | 2 | 2 |
+| Recall routingu | 1/1 | 1/1 |
+| Błędne twarde włączenia | 4/7 | 4/7 |
+| Błędne twarde wykluczenia | 0/1 | 0/1 |
+
+Zmieniło się 12 ocen, pozostałe 23 były identyczne. W v2 naliczyłem
+17 TRACKING, 2 DIGEST i 0 INSTANT. Obie raportowane oferty mają
+REVIEW_REQUIRED. Ręczne pary etykiet to ELIGIBLE + RELEVANT i REVIEW + REVIEW.
+Dodatkowe opisy pozwoliły rozpoznać role projektowe. Nie zmieniły liczby
+raportowanych ofert. Jeden przypadek pozytywny nie wystarcza do oceny
+skuteczności na rynku. Cztery błędne włączenia pozostają otwarte.
+
+### Routing i ranking 05D.4e
+
+Poniższy opis i wyniki dotyczą pierwszej wersji przed [korektą R2](#korekta-rankingu-05d4e-r2).
+
+Na bazie `5826eae` odtworzyłem obie sumy 05D.4d. W implementacji
+`e9c5935` zachowałem algorytm i słownik. Próg INSTANT jest osiągalny.
+W teście Java z dowodem 48 miesięcy przy wymaganych 36 miesiącach
+otrzymałem M=95, P=90 i pokrycie 100%. Dodanie nierozstrzygniętego
+obowiązkowego warunku blokuje INSTANT i PENDING nawet przy pokryciu 100%.
+Pokrycie dotyczy rozpoznanych pozycji. Może być wysokie przy niewielu
+wymaganiach i nie jest prawdopodobieństwem dopasowania.
+
+[Zasady prezentacji i routingu](MATCHING.md#routing-i-prezentacja-05d4e)
+oddzielają widoczność od wysyłki. Stary ranking obejmuje wyłącznie
+`reportable`. Zachowuję go wraz z porównaniem 05D.2 i dotychczasową
+atrybucją pierwszej straty. Nowe pole `diagnostics.presentation`
+(w raporcie realnym `presentation`) korzysta z szerszej puli. Wszystkie
+warianty korzystają z tych samych ID. Pełne oceny profili pozostają
+w `traces` lub `rows`. Etykiety przydatności i kwalifikowalności służą
+wyłącznie do pomiaru.
+
+| Miara na quality-v1 | 05D.4c | 05D.4d | 05D.4e |
+| --- | ---: | ---: | ---: |
+| Plan / zastosowany profil | 20/22 i 19/20 | 20/22 i 19/20 | 20/22 i 19/20 |
+| REVIEW_REQUIRED | 6/20 | 9/20 | 9/20 |
+| INSTANT / DIGEST / TRACKING | 4 / 8 / 2 | 0 / 13 / 1 | 0 / 13 / 1 |
+| Pokrycie | 89,91% | 73,23% | 73,23% |
+| Reportable | 11/20 | 11/20 | 11/20 |
+| Recall routingu | 7/11 | 7/11 | 7/11 |
+| Recall globalny top 5 po routingu | 3/11 | 4/11 | 4/11 |
+| Recall z kategoriami 05D.2 top 5 po routingu | 4/11 | 5/11 | 5/11 |
+| Precyzja rozstrzygniętych globalnie w top 5 | 3/3 | 4/4 | 4/4 |
+
+W nowej puli jest 14 ofert. W tabeli recall oznacza udział widocznych
+ELIGIBLE + RELEVANT wśród wszystkich 11 takich etykiet. Osobno liczę
+widoczność REVIEW + RELEVANT. W każdym wierszu udział INELIGIBLE wynosi 0.
+Liczba nierozstrzygniętych dotyczy ręcznych ocen według dotychczasowego
+`judged()`. Precyzję liczę wśród rozstrzygniętych, a granice wśród
+wszystkich pokazanych, raz bez zaliczenia i raz z zaliczeniem wszystkich
+nierozstrzygniętych. Pusty mianownik daje null.
+
+| K i widok | Recall | REVIEW + RELEVANT | Nierozstrzygnięte | Precyzja | Granice | Poza limitem |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3, każdy | 3/11 | 0/3 | 0 | 3/3 | 3/3 - 3/3 | 11 |
+| 5, globalny | 4/11 | 0/3 | 1 | 4/4 | 4/5 - 5/5 | 9 |
+| 5, kategorie lub sekcje | 5/11 | 0/3 | 0 | 5/5 | 5/5 - 5/5 | 9 |
+| 10, globalny lub kategorie | 7/11 | 2/3 | 3 | 7/7 | 7/10 - 10/10 | 4 |
+| 10, sekcje | 8/11 | 1/3 | 2 | 8/8 | 8/10 - 10/10 | 4 |
+| 20, każdy | 8/11 | 3/3 | 5 | 8/9 | 8/14 - 13/14 | 0 |
+
+- Dwie oferty mają pierwszą stratę ROUTING (`routingOmissions`).
+  Wymóg obowiązkowy blokujący raport może wcześniej dać QUALIFICATION.
+  Przy K=5 sześć z jedenastu raportowanych ofert wypada przez limit
+  (`routedBeyondLimit`), w tym trzy pozytywne. W szerszej puli
+  `omittedByLimit` to 14 minus liczba pokazanych. `outsideRouting` liczy
+  widoczne pozycje bez zgody na raport. Tych strat nie sumuję.
+- Do przeglądu wybieram sekcje. W top 5 widać cztery różne obszary
+  ELIGIBLE oraz jedną ofertę Java do weryfikacji. QA ma wyłączone trasy.
+  Wspólny wynik 5/11 z historycznym wariantem kategorii dotyczy innego
+  zestawu ofert. Z siedmiu pozytywnych dopuszczonych do raportu widać
+  cztery. Przy K=10 sekcje pokazują o jedną więcej pozytywną ofertę
+  kosztem jednej REVIEW + RELEVANT.
+- W próbie bez warunku M >= 75 dla rezerwacji miejsca przy braku
+  obowiązkowego dowodu oferta z M=53 i P=65 wypierała jedną pozycję
+  REVIEW + RELEVANT z top 10 sekcji. Widoczność tej grupy wynosiła 0/3,
+  a precyzja rozstrzygniętych 8/9. Ograniczam wyłącznie rezerwację.
+  Oferta pozostaje w pełnej puli. Próg wykorzystuje poziom M z INSTANT.
+  To hipoteza do lokalnej oceny, bez zmiany progów pasm.
+
+#### Kontrola regresji
+
+Na Temurin 21.0.13+9 i Gradle 9.4.1 wykonałem z katalogu głównego
 
 ```bash
-umask 077
-(cd backend &&   WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json"   WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json"   WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4d.json"   WORKDONE_MATCHING_SUBSET=CALIBRATION   bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
+env -u WORKDONE_MATCHING_OBSERVATIONS gradle --offline --max-workers=2 -p backend --no-daemon --rerun-tasks test offlineMatchingEvaluation
+bash infra/evaluation/check-synthetic.sh
+bash -n infra/smoke-test.sh
 ```
 
-Porównam z drugim pomiarem 05D.4c rozkład ról, wymagania obowiązkowe,
-powody przeglądu, pokrycie, M, P i routing dla tych samych 35 ofert.
-Sprawdzę oddzielnie wszystkie osiem przydatnych ofert oraz przyczyny
-wykluczeń. `HOLDOUT` pozostaje zamrożony. Nie uruchamiam `ALL`.
+Przeszło 651 testów, bez błędów i pominięć. Kolejne wykonania wygenerowały
+identyczne bajtowo pliki. [Wynik 05D.4e](benchmarks/05d4e-routing-v1.json)
+zawiera sumy obu plików. `matching-quality-v1.json` jest identyczny
+z 05D.4d. Po usunięciu nowego pola `diagnostics.presentation` porównanie
+JSON drugiego raportu nie wykazało różnic. Skrypt nadal sprawdza poprzednie
+miary względem 05D.4d. Historia pozostała w Git.
+
+Sprawdziłem składnię i asercje wersji smoke testu z kodem, bez uruchamiania
+instancji. Dodatkowo wykonałem zadanie `offlineRealMatchingEvaluation`
+na jednej syntetycznej obserwacji CALIBRATION z dwoma syntetycznymi
+kontekstami różniącymi się opisami zadań w pięciu projektach. Powtórzenie
+dla każdego kontekstu dało identyczne bajty. Nie mierzyłem dostaw,
+danych prywatnych ani skuteczności na rynku.
+
+#### Pierwszy lokalny pomiar 05D.4e
+
+Oba pomiary CALIBRATION wykonano na `b01cfae5e114012380e5d7214b3b16d209015b2f`
+w PR #29. Porównanie całych raportów z 05D.4d potwierdziło identyczność
+wszystkich wcześniejszych pól JSON. Doszło wyłącznie `presentation`.
+
+| Miara | v1 | v2 |
+| --- | ---: | ---: |
+| Samples | 35 | 35 |
+| Reportable | 2 | 2 |
+| Recall routingu | 1/1 | 1/1 |
+| Widoczne przed limitem | 13 | 16 |
+| Widoczne RELEVANT | 7/8 | 7/8 |
+| Widoczne INELIGIBLE | 2 | 4 |
+| Pierwsza strata ROUTING | 9 | 9 |
+
+W obu tabelach lokalnych RELEVANT oznacza samo `usefulness = RELEVANT`
+niezależnie od ręcznej kwalifikowalności. Recall w ewaluatorze nadal
+dotyczy ELIGIBLE + RELEVANT. W widocznej puli nie było EXCLUDED.
+Cztery ręczne INELIGIBLE w v2 silnik skierował do REVIEW_REQUIRED.
+Wartościowe zlecenie freelance pozostało poza pulą z powodu
+PROJECT_ACCESS_UNKNOWN. Zachowuję to ograniczenie.
+
+| K dla v2 | Globalny RELEVANT | Sekcje RELEVANT | Globalny INELIGIBLE | Sekcje INELIGIBLE |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 1 | 1 | 0 | 2 |
+| 5 | 1 | 3 | 1 | 2 |
+| 10 | 2 | 4 | 4 | 3 |
+| 20 | 7 | 7 | 4 | 4 |
+
+W pierwszej wersji porządek sekcji i rodzaj kontroli decydowały już
+o zajęciu miejsca. W v2 oferta M=77,29 i P=72,40 z MANDATORY_EVIDENCE
+była piąta, za ofertami TERMS z P=59,50 i 59,33. W v1 jedyna oferta
+ELIGIBLE + RELEVANT wypadała z pierwszej trójki i piątki sekcji.
+
+#### Korekta rankingu 05D.4e R2
+
+Porównałem pierwszy wynik z ochroną lidera i ochroną dwóch pierwszych
+ofert globalnych. W obu próbach najpierw wybieram oferty, dopiero potem
+grupuję je według oceny. [Reguły wyboru](MATCHING.md#routing-i-prezentacja-05d4e)
+są wspólne dla obu ewaluatorów offline. Ręczne etykiety i adnotacja
+kompletności nie rozstrzygają o miejscu. Wartość PARTIAL może zmienić
+opis kontroli, ale nie jest automatycznie dostępna w produkcji.
+
+| quality-v1, sekcje | Pierwsza wersja | Ochrona 1 | Ochrona 2 (R2) |
+| --- | ---: | ---: | ---: |
+| Recall K=3 | 3/11 | 3/11 | 3/11 |
+| Obszary K=3 | 3 | 3 | 2 |
+| Recall K=5 | 5/11 | 5/11 | 5/11 |
+| Obszary K=5 | 4 | 4 | 4 |
+| Recall K=10 | 8/11 | 7/11 | 7/11 |
+| REVIEW + RELEVANT K=10 | 1/3 | 2/3 | 2/3 |
+| Recall K=20 | 8/11 | 8/11 | 8/11 |
+
+Wybrałem ochronę dwóch miejsc od K=3. Przy dominacji jednego obszaru
+zachowuję dwie najmocniejsze oferty, a trzecie miejsce może przypaść
+innemu obszarowi. W próbie z dziesięcioma równymi ocenami programistycznymi
+o wyborze dwóch pierwszych decyduje ID, a trzecia pozycja w wyborze trafia
+do freelance. Ochrona jednej oferty dawała więcej różnych obszarów przy
+K=3, ale pozwalała pominąć drugą globalnie. Osobny przywilej dla
+`reportable` uzależniałby widoczność od włączenia tras. W R2 zgoda na
+wysyłkę pozostaje informacją przy ofercie.
+
+Przy K=10 oferta z P=79,5 do weryfikacji zajęła miejsce ELIGIBLE z P=78,75.
+Precyzja rozstrzygniętych zmieniła się z 8/8 na 7/7, granice z 8/10 - 10/10
+na 7/10 - 10/10. Przy K=20 zmieniła się kolejność wewnątrz przeglądu.
+To koszt i efekt innego wyboru na syntetycznej próbie. Wpływ na obie
+serie prywatne pozostaje do sprawdzenia.
+
+Na Temurin 21.0.13+9 i Gradle 9.4.1 powtórzyłem polecenia
+`env -u WORKDONE_MATCHING_OBSERVATIONS gradle --offline --max-workers=2 -p backend --no-daemon --rerun-tasks test offlineMatchingEvaluation`
+i `bash infra/evaluation/check-synthetic.sh`. Przeszły 654 testy bez błędów
+i pominięć oraz obie kontrole SHA-256. Powtórzenie diagnostyki dało
+identyczne bajty. Względem [pierwszego wyniku](benchmarks/05d4e-routing-v1.json)
+w [R2](benchmarks/05d4e-routing-r2.json) raport jakości pozostał identyczny.
+W diagnostyce zmieniły się wyłącznie `sections` i `sectioned` w budżetach
+`presentation`. Wariant ochrony lidera można odtworzyć na `fd58a01`,
+ustawiając w `OfflinePresentation.sectioned` wartość `protectedCount`
+na `Math.min(k, 1)` i uruchamiając samo `offlineMatchingEvaluation`.
+
+#### Następny lokalny pomiar 05D.4e R2
+
+Poza repozytorium ustawiam bezwzględny `eval_dir` na katalog prywatny.
+Zachowuję zamrożone obserwacje, czas oceny, etykiety, przypisania,
+`exchangeRates = NONE` i oba zatwierdzone konteksty. Każdą serię
+porównuję z jej pierwszym pomiarem 05D.4e. Nie uruchamiam HOLDOUT ani ALL.
+
+```bash
+(
+  set -eu
+  umask 077
+  cd backend
+  export WORKDONE_MATCHING_SUBSET=CALIBRATION
+  export WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json"
+  for suffix in "" "-enriched"; do
+    export WORKDONE_MATCHING_CONTEXT="$eval_dir/context${suffix}-approved.json"
+    export WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4e-r2${suffix}.json"
+    bash ./gradlew --no-daemon offlineRealMatchingEvaluation
+  done
+)
+```
+
+Powstaną `report-calibration-05d4e-r2.json` i `report-calibration-05d4e-r2-enriched.json`.
+Przed oceną widoczności sprawdzę zgodność poprzednich pól dla tych samych
+35 ID. Oddzielnie przejrzę osiem wartościowych ofert, błędne włączenia,
+powody kontroli i straty przy kolejnych limitach.
 
 ### Odczyt QNAP
 

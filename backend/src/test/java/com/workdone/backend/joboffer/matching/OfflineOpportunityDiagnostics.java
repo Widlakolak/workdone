@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -42,7 +43,7 @@ final class OfflineOpportunityDiagnostics {
     record Scope(String planning, String providerRetrieval, String normalization,
                  String persistence, String notificationDelivery) {}
     record Analysis(StageMetrics stages, Map<Omission, Long> missedRelevantAtTopFive, List<Ranking> ranking,
-                    CategoryComparison categoryComparison, List<Trace> traces) {}
+                    CategoryComparison categoryComparison, List<Trace> traces, OfflinePresentation.Comparison presentation) {}
     record StageMetrics(Fraction planningCoverage, Fraction relevantPlanningCoverage, Fraction simulatedRetrievalRecall,
                         Fraction simulatedRetrievalRecallAmongPlannedRelevant, Fraction applicableProfileCoverage,
                         Fraction assessmentCoverage, Fraction incorrectHardExclusions, Fraction incorrectHardInclusions,
@@ -113,7 +114,7 @@ final class OfflineOpportunityDiagnostics {
         var missed = missedByStage(relevant, topFivePositions);
         var comparison = compareCategories(results, relevant, ranked, K);
         var traces = results.stream().map(r -> trace(r, positions.get(r.entry().id()), topFivePositions)).toList();
-        return new Analysis(stageMetrics(results, relevant), missed, rankings(ranked, relevant), comparison, traces);
+        return new Analysis(stageMetrics(results, relevant), missed, rankings(ranked, relevant), comparison, traces, OfflinePresentation.compare(results));
     }
 
     private static StageMetrics stageMetrics(List<Result> results, List<Result> relevant) {
@@ -152,7 +153,8 @@ final class OfflineOpportunityDiagnostics {
     static CategoryComparison compareCategories(List<Result> results, List<Result> relevant, List<Result> ranked, int budget) {
         return new CategoryComparison(budget,
                 categoryPresentation(results, relevant, ranked.stream().limit(budget).toList()),
-                categoryPresentation(results, relevant, categoryAware(ranked, budget)));
+                categoryPresentation(results, relevant, diversify(ranked, budget,
+                        r -> requiresReview(r) ? Category.REVIEW_REQUIRED : opportunityCategory(r))));
     }
 
     static List<Ranking> rankings(List<Result> ranked, List<Result> relevant) {
@@ -168,24 +170,30 @@ final class OfflineOpportunityDiagnostics {
         return List.copyOf(rankings);
     }
 
-    private static Presentation presentation(List<Result> shown, List<Result> relevant) {
+    static Presentation presentation(List<Result> shown, List<Result> relevant) {
         long positive = count(shown, r -> r.entry().labels().relevant());
         long judged = count(shown, r -> r.entry().labels().judged());
         long unresolved = shown.size() - judged;
         var confirmedShare = Fraction.of(positive, shown.size());
+        long routedPositive = count(shown, r -> r.reportable() && r.entry().labels().relevant());
         return new Presentation(ids(shown), Fraction.of(positive, relevant.size()),
-                Fraction.of(positive, count(relevant, Result::reportable)), Fraction.of(positive, judged),
+                Fraction.of(routedPositive, count(relevant, Result::reportable)), Fraction.of(positive, judged),
                 confirmedShare, Fraction.of(unresolved, shown.size()), confirmedShare,
                 Fraction.of(positive + unresolved, shown.size()));
     }
 
-    private static List<Result> categoryAware(List<Result> ranked, int budget) {
-        var covered = EnumSet.noneOf(Category.class);
+    static <T> List<Result> diversify(List<Result> ranked, int budget, Function<Result, T> category) {
+        return diversify(ranked, budget, 0, category);
+    }
+
+    static <T> List<Result> diversify(List<Result> ranked, int budget, int protectedCount, Function<Result, T> category) {
+        var covered = new HashSet<T>();
         var chosen = new HashSet<String>();
         for (var result : ranked) {
             if (chosen.size() == budget) break;
-            var bucket = requiresReview(result) ? Category.REVIEW_REQUIRED : opportunityCategory(result);
-            if (covered.add(bucket)) chosen.add(result.entry().id());
+            var bucket = category.apply(result);
+            boolean newCategory = bucket != null && covered.add(bucket);
+            if (chosen.size() < protectedCount || newCategory) chosen.add(result.entry().id());
         }
         for (var result : ranked) {
             if (chosen.size() == budget) break;

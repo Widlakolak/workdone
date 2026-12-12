@@ -84,9 +84,12 @@ Dane historyczne startują bez uprawnienia. Wiersze zapisane przez wcześniejszy
 backend zachowują zapisaną wartość. Sam stan kolejki nie pozwala odróżnić
 wcześniej odłożonych ofert od ofert jawnie dodanych ponownie do przetworzenia.
 
-Digest wybiera uprawnione, przetworzone oferty z pasma `DIGEST`. Panel
-oczekujących obejmuje również pasma `INSTANT` i `TRACKING`. Bezpośrednio
-przed wysyłką ponownie sprawdzana jest bieżąca decyzja i rewizja.
+W trybie LEGACY digest wybiera uprawnione, przetworzone oferty z pasma `DIGEST`. Panel
+oczekujących obejmuje również pasma `INSTANT` i `TRACKING`. W STRUCTURED_V1
+panel wymaga INSTANT i zgody na PENDING, a digest dopuszcza także INSTANT
+ze zgodą na DIGEST. [Warunki i oznaczenia](MATCHING.md#routing-i-prezentacja-05d4e)
+
+Bezpośrednio przed wysyłką ponownie sprawdzana jest bieżąca decyzja i rewizja.
 Rezerwacja zapisuje jedną próbę i zmienia wynik dostawy na `UNKNOWN`.
 Pomiędzy rezerwacją a wysyłką pozostaje krótkie okno na zmianę decyzji.
 Awaria po rezerwacji może pominąć wiadomość. Przyciski nadal zawierają URL

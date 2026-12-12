@@ -122,6 +122,11 @@ class OfflineOpportunityDiagnosticsTest {
         assertThat(trace.primaryProfile()).isEqualTo(SearchProfile.Key.JAVA_BACKEND);
         assertThat(analysis.stages().applicableProfileCoverage()).isEqualTo(Fraction.of(1, 1));
         assertThat(analysis.ranking().getFirst().presentation().ids()).containsExactly(entry.id());
+        assertThat(analysis.presentation().budgets()).allSatisfy(budget -> {
+            assertThat(budget.sectioned().metrics().ids()).containsExactly(entry.id());
+            assertThat(budget.sections()).singleElement().satisfies(item ->
+                    assertThat(item.area()).isEqualTo(OfflinePresentation.Area.DEVELOPMENT));
+        });
     }
 
     @Test
@@ -176,7 +181,10 @@ class OfflineOpportunityDiagnosticsTest {
 
         var relabeled = entries.stream()
                 .map(e -> withLabels(e, new Labels(EligibilityLabel.REVIEW, Usefulness.REVIEW, Reason.MISSING_DETAILS))).toList();
-        var relabeledComparison = analyze(assess(relabeled).results()).categoryComparison();
+        var relabeledAnalysis = analyze(assess(relabeled).results());
+        assertThat(relabeledAnalysis.presentation().budgets()).extracting(OfflinePresentation.Budget::sections)
+                .containsExactlyElementsOf(analysis.presentation().budgets().stream().map(OfflinePresentation.Budget::sections).toList());
+        var relabeledComparison = relabeledAnalysis.categoryComparison();
         assertThat(relabeledComparison.categoryAware().presentation().ids())
                 .containsExactlyElementsOf(categories.categoryAware().presentation().ids());
         assertThat(relabeledComparison.global().presentation().ids())

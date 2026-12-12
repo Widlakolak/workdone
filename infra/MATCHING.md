@@ -260,6 +260,67 @@ i ręcznie zapisana ocena zachowują blokadę wysyłki. Fallback w legacy
 obejmuje pasma INSTANT i DIGEST i jest oznaczony jako awaryjny. Fallback w
 trybie STRUCTURED_V1 jest odłożony do etapu outbox.
 
+### Routing i prezentacja 05D.4e
+
+Pasmo dotyczy oceny głównej. Dla każdej oferty zachowuję wszystkie
+pasujące profile. Priorytet profilu działa już w P (różnica MAIN - LOW
+to maksymalnie 6 punktów P), a seniority w M. Nie doliczam ich drugi raz
+w rankingu. Tryb pracy i wynagrodzenie wpływają na P po ocenie warunków
+profilu. Twarde wykluczenie kończy ocenę przed naliczeniem punktów.
+
+| Ścieżka w STRUCTURED_V1 | Warunki |
+| --- | --- |
+| INSTANT | Progi P, M i pokrycia podane wyżej, ELIGIBLE, zgoda Eligibility, rozstrzygnięte wymagania obowiązkowe, zgoda źródła i profilu. Brak zgody na INSTANT ogranicza najwyższe osiągalne pasmo do DIGEST. |
+| PENDING | Wymaga pasma INSTANT i dodatkowej zgody na PENDING. Panel nie podnosi pasma. |
+| DIGEST | Wymaga pasma DIGEST lub INSTANT, zgody źródła i ścieżki DIGEST. Może zawierać REVIEW_REQUIRED z oznaczeniem `[Do weryfikacji]` oraz EMERGENCY_ONLY z oznaczeniem `[Tryb awaryjny]`. |
+
+Brak listy tras oznacza domyślną zgodę, pusta lista wyłącza wszystkie
+trasy. Ręczny import, niedostępna publicznie oferta pracodawcy i ograniczony
+dostęp do projektu marketplace blokują powiadomienia. Dla marketplace
+sprawdzam otwarcie, termin, Plus i dostęp osobisty w chwili oceny.
+`reportable` w ewaluacji oznacza zgodę na INSTANT lub DIGEST po wcześniejszych
+etapach. Nie mierzy dostawy. Stan oferty, historia prób, decyzja użytkownika,
+aktywacje, rewizja, rezerwacja i włączenie transportu nadal ograniczają wysyłkę.
+SQL pobiera do 20 pozycji według P i ID. Nowy ranking służy do przeglądu
+offline i nie zmienia tej kolejki.
+
+W raportach `presentation` porównuję trzy widoki przy jednakowym limicie.
+Uwzględniam ocenione oferty z pasm INSTANT i DIGEST, również przy wyłączonej
+wysyłce. TRACKING wymaga M powyżej neutralnych 50. Pomijam oceny kontrolne
+spoza planu, brak profilu, EXCLUDED, ARCHIVED i projekty marketplace
+z nieustalonym lub ograniczonym dostępem. Przyczyny pozostają w ocenie.
+
+- `global` porządkuje według malejącego P, następnie M i rosnącego ID.
+- `categories` wybiera najpierw po jednym przedstawicielu obszaru.
+  Rozróżniam programowanie Java i full stack, integracje i automatyzację,
+  QA i wsparcie, pozostałe zatrudnienie oraz freelance. Typ zlecenia
+  ma pierwszeństwo przed kluczem profilu głównego.
+- `sectioned` w R2 chroni dwie pierwsze oferty globalne dla K >= 3.
+  Przy K równym 1 lub 2 chroni lidera. Ochrona dotyczy obecności w wyniku.
+  Po wyborze grupuję wpisy w kolejności ELIGIBLE, REVIEW_REQUIRED,
+  EMERGENCY_ONLY. Wewnątrz sekcji stosuję ten sam porządek P, M i ID.
+  Rodzaj weryfikacji nie wyprzedza punktacji w sortowaniu.
+
+W obu wariantach z kategoriami wykorzystuję wybór z 05D.2. Po uwzględnieniu
+chronionych pozycji daję po jednym miejscu jeszcze niereprezentowanym
+obszarom według kolejności globalnej. Przedstawiciel wymaga M > 50
+i pasma co najmniej DIGEST. Pomijam w tej fazie tryb awaryjny i konflikty.
+Przy nierozstrzygniętym wymogu obowiązkowym wymagam do rezerwacji M >= 75.
+Chroniona pozycja spełniająca te warunki reprezentuje już swój obszar.
+Pozostałe miejsca uzupełniam globalnie, bez kwot minimalnych. Wszystkie
+sekcje dzielą jeden limit. Zgoda na powiadomienia nie daje dodatkowego
+pierwszeństwa. Miejsce w widoku nie zmienia uprawnień do wysyłki.
+
+`TERMS` obejmuje m.in. brak kwoty, stawkę bez porównywalnego okresu lub
+kursu, nieznany zasięg pracy zdalnej i niejasne dni w biurze. Dokładne
+kody znajdują się w `eligibilityFindings`. Przy `MANDATORY_EVIDENCE`
+sprawdzam ustalenia Qualification, np. brak technologii lub potwierdzenia
+czasu komercyjnego. `INCOMPLETE_DESCRIPTION` wykorzystuje ręczną adnotację
+PARTIAL wyłącznie do opisu wybranej pozycji. Nie zakładam dostępności
+tej adnotacji w produkcji. `CONFLICT` obejmuje sprzeczne ustalenia Eligibility lub
+sprzeczność dowodów technologii. Grupa wskazuje powód kontroli.
+Nie potwierdza żadnego brakującego warunku.
+
 ## API i historia
 
 Trasy pod `/api/admin/assessments` wymagają tokenu właściciela, a odpowiedzi
