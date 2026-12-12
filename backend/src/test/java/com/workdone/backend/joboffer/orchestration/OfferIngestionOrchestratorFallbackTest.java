@@ -35,6 +35,16 @@ class OfferIngestionOrchestratorFallbackTest {
     private final CandidateProfileService candidate = mock(CandidateProfileService.class);
 
     @Test
+    void manualAndScheduledScansUseDistinctAttemptCategories() {
+        var job = orchestrator(List.of());
+        job.runManualIngestion();
+        verify(policy).startManualRun();
+        verify(policy, never()).startRun();
+        job.runIngestion();
+        verify(policy).startRun();
+    }
+
+    @Test
     void sendsFallbackOnlyForNewEligibleObservation() {
         var offer = offer("new");
         when(provider.fetchOffers(any(), any())).thenReturn(List.of(offer));

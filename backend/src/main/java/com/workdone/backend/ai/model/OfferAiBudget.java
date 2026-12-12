@@ -1,0 +1,177 @@
+package com.workdone.backend.ai.model;
+
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.RunBudget;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.function.Function;
+
+/** One row lock per provider/account. Never hold it across the HTTP exchange. */
+@Component
+@Profile("offer-ai-experiment")
+public class OfferAiBudget {
+    enum Pooling { MODEL, ACCOUNT }
+
+    record Policy(OfferAiClient.Id provider, String account, String model, Pooling pooling,
+                  int rpm, int rpd, int automatic, int manual, int tpm, int tpd) {
+        static Policy parse(OfferAiClient.Id id, OfferAiProperties.Provider p) {
+            if (!p.model().equals(p.confirmedModel()) || p.accountScope() == null
+                    || !p.accountScope().matches("[a-z0-9][a-z0-9._-]{0,95}")
+                    || p.accountScope().equals(p.apiKey()) || p.pooling() == null) {
+                throw new IllegalArgumentException();
+            }
+            return new Policy(id, p.accountScope(), p.model(), Pooling.valueOf(p.pooling()),
+                    limit(p.rpm()), limit(p.rpd()), limit(p.automaticDaily()), limit(p.manualDaily()),
+                    limit(p.tpm()), limit(p.tpd()));
+        }
+
+        private static int limit(String value) {
+            int n = Integer.parseInt(value);
+            if (n < 0) throw new IllegalArgumentException();
+            return n;
+        }
+
+        String filterModel() {
+            return pooling == Pooling.ACCOUNT ? "*" : model;
+        }
+    }
+
+    record Reservation(UUID id, Reason denial) {}
+
+    public record Snapshot(long minute, long daily, long automatic, long manual,
+                           long usedMinute, long reservedMinute, long usedDaily, long reservedDaily,
+                           long remainingMinute, long remainingDaily, long remainingAutomatic, long remainingManual,
+                           long remainingTokensMinute, long remainingTokensDaily, Instant cooldownUntil) {
+        Reason denial(boolean isManual, int tokens) {
+            if (cooldownUntil != null) return Reason.COOLDOWN;
+            if (remainingMinute == 0) return Reason.RPM;
+            if (remainingDaily == 0) return Reason.RPD;
+            if (isManual && remainingManual == 0) return Reason.MANUAL_LIMIT;
+            if (!isManual && remainingAutomatic == 0) return Reason.AUTOMATIC_LIMIT;
+            if (remainingTokensMinute < tokens) return Reason.TPM;
+            if (remainingTokensDaily < tokens) return Reason.TPD;
+            return null;
+        }
+    }
+
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
+    private final Clock clock;
+
+    OfferAiBudget(JdbcTemplate db, PlatformTransactionManager manager, Clock clock) {
+        this.db = db;
+        this.tx = new TransactionTemplate(manager);
+        this.tx.setTimeout(3);
+        this.clock = clock;
+    }
+
+    private <T> T locked(Policy p, Function<Instant, T> action) {
+        return tx.execute(status -> {
+            // The aggregate must see all commits made while waiting for the account lock.
+            db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+            db.update("""
+                    INSERT INTO offer_ai_account(provider, account_scope, pooling) VALUES (?,?,?) ON CONFLICT DO NOTHING
+                    """, p.provider.name(), p.account, p.pooling.name());
+            String mode = db.queryForObject("""
+                    SELECT pooling FROM offer_ai_account WHERE provider=? AND account_scope=? FOR UPDATE
+                    """, String.class, p.provider.name(), p.account);
+            if (!p.pooling.name().equals(mode)) throw new IllegalStateException("Conflicting AI pooling mode");
+            return action.apply(clock.instant());
+        });
+    }
+
+    Reservation reserve(Policy p, RunBudget run, int tokens) {
+        if (TransactionSynchronizationManager.isActualTransactionActive() || tokens <= 0)
+            return new Reservation(null, Reason.BUDGET_UNAVAILABLE);
+        return locked(p, now -> {
+            // A late dispatch starts its own recovery interval.
+            Timestamp cutoff = Timestamp.from(now.minusSeconds(30));
+            db.update("""
+                    UPDATE offer_ai_attempt SET state='UNKNOWN', finished_at=?, failure=state
+                    WHERE provider=? AND account_scope=?
+                      AND ((state='RESERVED' AND reserved_at <= ?) OR (state='SENDING' AND sent_at <= ?))
+                    """, Timestamp.from(now), p.provider.name(), p.account, cutoff, cutoff);
+            Reason denied = snapshot(p, now).denial(run.manual(), tokens);
+            if (denied != null) return new Reservation(null, denied);
+            if (!run.tryReserve()) return new Reservation(null, Reason.BUDGET_EXHAUSTED);
+            UUID id = UUID.randomUUID();
+            db.update("""
+                    INSERT INTO offer_ai_attempt(id,provider,account_scope,model,manual,reserved_at,state,reserved_tokens)
+                    VALUES (?,?,?,?,?,?,'RESERVED',?)
+                    """, id, p.provider.name(), p.account, p.model, run.manual(), Timestamp.from(now), tokens);
+            return new Reservation(id, null);
+        });
+    }
+
+    boolean sending(Policy p, UUID id) {
+        return locked(p, now -> cooldown(p, now) == null && db.update("""
+                UPDATE offer_ai_attempt SET state='SENDING', sent_at=?
+                WHERE id=? AND state='RESERVED' AND reserved_at > ?
+                """, Timestamp.from(now), id, Timestamp.from(now.minusSeconds(30))) == 1);
+    }
+
+    void finish(Policy p, UUID id, OfferAiClient.Result result) {
+        locked(p, now -> {
+            String state = result.unknown() ? "UNKNOWN" : result.failure() == null ? "SUCCESS" : "ERROR";
+            // Only a dispatched attempt can settle. The first definitive outcome wins.
+            int settled = db.update("""
+                    UPDATE offer_ai_attempt SET state=?, finished_at=?, failure=?, actual_tokens=?
+                    WHERE id=? AND provider=? AND account_scope=? AND model=? AND sent_at IS NOT NULL
+                      AND (state='SENDING' OR (state='UNKNOWN' AND ?))
+                    """, state, Timestamp.from(now), result.failure() == null ? null : result.failure().name(),
+                    result.unknown() ? null : result.tokens(), id, p.provider.name(), p.account, p.model, !result.unknown());
+            // Cancellation and a late HTTP result can arrive in either order.
+            if (result.cooldownUntil() != null) {
+                Timestamp until = Timestamp.from(result.cooldownUntil());
+                db.update("""
+                        UPDATE offer_ai_attempt SET cooldown_until=?
+                        WHERE id=? AND provider=? AND account_scope=? AND model=? AND sent_at IS NOT NULL
+                          AND (cooldown_until IS NULL OR cooldown_until < ?)
+                        """, until, id, p.provider.name(), p.account, p.model, until);
+            }
+            return settled;
+        });
+    }
+
+    private Instant cooldown(Policy p, Instant now) {
+        Timestamp until = db.queryForObject("""
+                SELECT max(cooldown_until) FROM offer_ai_attempt
+                WHERE provider=? AND account_scope=? AND (?='*' OR model=?) AND cooldown_until > ?
+                """, Timestamp.class, p.provider.name(), p.account, p.filterModel(), p.model, Timestamp.from(now));
+        return until == null ? null : until.toInstant();
+    }
+
+    Snapshot inspect(Policy p) {
+        return locked(p, now -> snapshot(p, now));
+    }
+
+    private Snapshot snapshot(Policy p, Instant now) {
+        Instant until = cooldown(p, now);
+        return db.queryForObject("""
+                SELECT count(*) FILTER (WHERE recent), count(*), count(*) FILTER (WHERE manual),
+                       sum(actual_tokens) FILTER (WHERE recent),
+                       sum(reserved_tokens) FILTER (WHERE recent AND actual_tokens IS NULL),
+                       sum(actual_tokens), sum(reserved_tokens) FILTER (WHERE actual_tokens IS NULL)
+                FROM (SELECT *, coalesce(sent_at, reserved_at) > ? AS recent FROM offer_ai_attempt
+                      WHERE provider=? AND account_scope=? AND (?='*' OR model=?)
+                      AND coalesce(sent_at, reserved_at) > ?) a
+                """, (rs, row) -> {
+            long minute = rs.getLong(1), day = rs.getLong(2), manual = rs.getLong(3);
+            long used = rs.getLong(4), held = rs.getLong(5), dailyUsed = rs.getLong(6), dailyHeld = rs.getLong(7);
+            return new Snapshot(minute, day, day - manual, manual, used, held, dailyUsed, dailyHeld,
+                    Math.max(0, p.rpm - minute), Math.max(0, p.rpd - day),
+                    Math.max(0, p.automatic - (day - manual)), Math.max(0, p.manual - manual),
+                    Math.max(0, p.tpm - used - held), Math.max(0, p.tpd - dailyUsed - dailyHeld), until);
+        }, Timestamp.from(now.minusSeconds(60)), p.provider.name(), p.account, p.filterModel(), p.model,
+                Timestamp.from(now.minusSeconds(86400)));
+    }
+}

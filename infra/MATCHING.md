@@ -375,9 +375,50 @@ aktywacją.
 
 Proponowany budżet WorkDone na model to 8 żądań na minutę i 80 dziennie,
 w tym maksymalnie 60 automatycznych i 20 ręcznych we wspólnej puli.
-Przed włączeniem zaplanowano trwałą rezerwację według dostawcy,
-organizacji i modelu, uwzględnianie tokenów oraz resetów i pełnego
-`Retry-After`, rozliczanie po restarcie i wersjonowany cache. Bieżący
-eksperyment trzyma stan w procesie i ogranicza cooldown do 15 minut.
-Po wyczerpaniu dostępu zaplanowano analizę lokalną bez automatycznego
-przejścia na płatny model.
+
+### 05C.1 - kontrola wywołań
+
+W skanie legacy `OfferAnalysisFacade` korzysta z opcjonalnego
+`OfferScoringService`. Harmonogram rozpoczyna przebieg automatyczny, a panel
+REST i Discord ręczny. Liczy się sposób rozpoczęcia skanu, niezależnie od
+źródła ogłoszenia. Sam import oferty nie wysyła żądania AI. Wynik oceny
+czytelności ogłoszenia nie zmienia lokalnego dopasowania ani powiadomień.
+Ścieżka `STRUCTURED_V1` pozostaje bez zmian.
+
+Groq i OpenAI korzystają z chat completions, Gemini z generateContent.
+Wszystkie trzy ścieżki wysyłają POST przez `OfferAiClient`. Klient przesyła
+tytuł do 256 i opis do 4000 jednostek UTF-16. Nie dołącza profilu ani CV.
+Embeddingi oferty i profilu korzystają z lokalnego haszowania. Historyczny
+adapter Cohere wymaga nieobecnego beana klienta, a modele Spring AI chat
+i embedding są wyłączone. Opcjonalny lokalny worker semantyczny pozostaje
+poza eksperymentem.
+
+Każdy POST wymaga wolnego miejsca w limicie przebiegu i rezerwacji
+w [PostgreSQL](PERSISTENCE.md#budżet-ai-od-v19). Brak środków pozwala
+sprawdzić kolejnego jawnie zatwierdzonego dostawcę. Awaria zapisu kończy
+próby dla oferty. Zachowuję wynik lokalny. Transport nie ponawia POST
+i nie podąża za przekierowaniami. Na uzyskanie połączenia i połączenie
+z serwerem przypada po 2 s, na odpowiedź 4 s, na całe HTTP 6 s.
+Rozmiar odpowiedzi ograniczam do 64 KiB.
+
+Po HTTP 429 przyjmuję `Retry-After` w sekundach lub jako datę HTTP.
+Bez poprawnej wartości stosuję 30 s. Nie ma limitu 15 minut. Uwzględniam
+najpóźniejszy termin wynikający z przerwy i resetów. Obsługuję
+`RateLimit-Limit/Remaining/Reset` oraz `x-ratelimit-{limit,remaining,reset}-{requests,tokens}`.
+Reset może być liczbą sekund, datą HTTP lub czasem typu `1m2.5s`.
+Na odpowiedzi innej niż 429 zerowa pula żądań lub liczba tokenów poniżej
+ostatniej rezerwacji uruchamia przerwę do resetu, domyślnie 60 s.
+Nagłówki są wskazówką i nigdy nie zwiększają lokalnych limitów.
+Termin przerwy odczytuję przed treścią. Po przekroczeniu czasu, błędzie
+odczytu lub anulowaniu zachowuję późniejszy z terminów wynikających
+z nagłówków i domyślnej przerwy. Spóźniona odpowiedź może uzupełnić
+rozliczenie próby, ale nie zmienia zwróconego już wyniku lokalnego.
+Błąd przejściowy lub wadliwa odpowiedź powoduje co najmniej 10 s przerwy.
+Błąd trwały, np. 401 lub brak modelu, wyłącza klienta w procesie do restartu
+po korekcie konfiguracji. Skan nie czeka na reset.
+
+`OfferAiClient.snapshot()` udostępnia liczniki, wolne limity, tokeny
+rozliczone i nadal zarezerwowane oraz koniec przerwy. `OfferScoringResult`
+zwraca powód pominięcia lub błąd ostatniej próby. Nie ma nowego publicznego
+endpointu. [Konfiguracja i wyłączenie](../ReadME.md#eksperymentalna-ocena-treści-ofert)
+pozostają oddzielone od ustawień rankingu.

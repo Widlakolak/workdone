@@ -75,7 +75,8 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 `test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
 zadaniu opt-in `liveTest`. CI buduje jeden obraz. Pull requesty, push do
 `main` i harmonogram sprawdzają PostgreSQL 15.4 z pgvector 0.5.1.
-Zakres standardowy lub pełny zależy od zmian. W GitHub Actions opcja
+Każdy build w CI obejmuje [testy budżetu AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
+na izolowanym PostgreSQL 15.4. Zakres regresji Compose zależy od zmian. W GitHub Actions opcja
 `postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 17
 albo na obu wersjach. Ręczne uruchomienia służą weryfikacji. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
 
@@ -306,24 +307,39 @@ Konfiguracja próby:
   dopisują `/chat/completions`, a Gemini `/models/{model}:generateContent`.
   Dla Gemini podaj sam identyfikator modelu. HTTP jest dozwolone na
   `127.0.0.1` dla atrap. Pozostałe adresy wymagają HTTPS.
-- Przed jakąkolwiek próbą z prawdziwym dostawcą właściciel musi potwierdzić
-  dostępność danego modelu w swoim bezpłatnym limicie oraz brak automatycznych
-  płatnych przekroczeń. Limity aplikacji nie gwarantują zerowych kosztów.
-  Produkcja powinna działać bez profilu eksperymentalnego do czasu wdrożenia
-  kontraktu zanonimizowanego profilu. Zgodność z realnymi modelami i ceny
-  pozostają do weryfikacji przez właściciela.
+- Dla każdego dostawcy ustaw też poniższe zmienne z tym samym prefiksem
+  `WORKDONE_OFFER_AI_<PROVIDER>_`. W YAML odpowiadają im pola pod
+  `workdone.ai.offer-analysis.<provider>`, np. `automatic-daily`.
 
-Pierwsza poprawna odpowiedź kończy fallback. Transport nie ponawia żądań ani
-nie podąża za przekierowaniami. Każda próba ma limit 6 sekund. Dostawcę z błędem
-konfiguracji, autoryzacji lub modelu odblokowuje restart po poprawieniu
-ustawień. Przy 429 obsługiwany jest `Retry-After` z limitem 15 minut, a przy
-braku poprawnej wartości obowiązuje 30 sekund. Błędy przejściowe i niepoprawne
-odpowiedzi mają 10 sekund przerwy. W trakcie przerw skan może korzystać
-z pozostałych dostawców i kontynuuje scoring lokalny. Stany te są w pamięci.
+| Sufiks | Znaczenie |
+| --- | --- |
+| `CONFIRMED_MODEL` | Dokładny identyfikator modelu zweryfikowanego jako bezpłatny. Musi być równy `MODEL`. |
+| `ACCOUNT_SCOPE` | Stały, niesekretny alias konta lub organizacji, np. `lab-1`. Małe litery ASCII, cyfry, kropki, myślniki i podkreślenia, pierwszy znak alfanumeryczny, do 96 znaków. Zachowaj go przy rotacji klucza. |
+| `POOLING` | `MODEL` dla potwierdzonych osobnych pul albo `ACCOUNT` dla jednej puli wszystkich modeli konta u dostawcy. |
+| `RPM`, `RPD` | Wspólny limit żądań w ostatniej minucie i dobie. |
+| `AUTOMATIC_DAILY`, `MANUAL_DAILY` | Dodatkowe limity dobowe dla harmonogramu i skanów uruchomionych przez użytkownika. |
+| `TPM`, `TPD` | Wspólny limit tokenów w ostatniej minucie i dobie. |
 
-Wyłącz próbę przez usunięcie profilu lub ustawienie limitu na 0. Wycofanie
-Stage 02B nie wymaga migracji bazy. Zmiany Compose i publikacja produkcyjna
-pozostają poza tym etapem.
+Wszystkie sześć limitów wymaga liczby całkowitej od 0 do 2147483647.
+Zero blokuje korzystanie z danej puli. Puste lub błędne pole wyłącza
+dostawcę. Propozycja dla Groq to 8 RPM, 80 RPD, 60 automatycznych i 20
+ręcznych dziennie na model. Nie potwierdziłem tych limitów ani dostępnego
+budżetu tokenów. Nie wpisuję ich jako wartości domyślnych.
+
+Przed ustawieniem `ENABLED=true` i `NO_COST_CONFIRMED=true` sprawdź w panelu
+dostawcy model, zakres współdzielenia, dostępne limity i blokadę płatnych
+przekroczeń. Sam klucz nie potwierdza bezpłatnego dostępu. Przy wątpliwościach
+pozostaw profil wyłączony. Produkcyjny Compose nie włącza eksperymentu.
+
+Pierwsza poprawna odpowiedź kończy próby. Każdy kolejny dostawca potrzebuje
+własnej rezerwacji. [Przebieg analizy i przerwy](infra/MATCHING.md#etap-05c)
+oraz [zapis i test PostgreSQL](infra/PERSISTENCE.md#budżet-ai-od-v19)
+opisują zachowanie po błędach i restarcie.
+
+Aby wyłączyć zewnętrzne AI, usuń profil `offer-ai-experiment` lub ustaw
+`WORKDONE_OFFER_AI_MAX_ATTEMPTS=0` i zrestartuj wszystkie instancje.
+Dla jednego dostawcy ustaw jego `ENABLED=false`. Nie usuwaj rezerwacji.
+Wyłączenie nie anuluje żądań już przyjętych przez dostawcę.
 
 ---
 
@@ -354,8 +370,10 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   opcjonalny worker, osobny cache i dwujęzyczny korpus syntetyczny.
   Aktywacja pozostaje związana z pomiarem jakości i odbiorem na QNAP.
   [Konfiguracja, pomiary i ograniczenia](infra/EMBEDDINGS.md)
-- [ ] **05C - następny etap.** Budżety i koszty AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
+- [ ] **05C - w toku.** Budżety i koszty AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
+  - **05C.1 - implementacja do przeglądu.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Bez scalenia, wdrożenia i weryfikacji produkcyjnej.
+  - Wersjonowany cache pozostaje do osobnego etapu. Interfejs diagnostyczny jest planowany w 05C.3.
 - [x] **05D - prace zakończone.** Pełna walidacja jakości pozostaje nierozstrzygnięta. Odbiór produkcyjny `STRUCTURED_V1` pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
   - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).

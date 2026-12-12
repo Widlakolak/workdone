@@ -21,6 +21,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      budget-db:
+        image: ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 127.0.0.1:55439:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     outputs:
       mode: ${{ steps.regression.outputs.mode }}
       postgres: ${{ steps.regression.outputs.postgres }}
@@ -48,9 +58,9 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: gradle
-      - name: Run default tests and package backend and probes
+      - name: Run default and PostgreSQL 15.4 AI budget tests and package backend and probes
         working-directory: backend
-        run: bash ./gradlew --no-daemon test bootJar postgresFixtures
+        run: bash ./gradlew --no-daemon test aiBudgetPostgresTest bootJar postgresFixtures
       - name: Validate deployment scripts and regression selection
         run: |
           sh -n infra/deploy.sh

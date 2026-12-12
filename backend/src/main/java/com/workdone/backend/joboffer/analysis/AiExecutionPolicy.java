@@ -26,15 +26,30 @@ public class AiExecutionPolicy {
     }
 
     public RunBudget startRun() {
-        return new RunBudget(maxAttempts);
+        return new RunBudget(maxAttempts, false);
+    }
+
+    public RunBudget startManualRun() {
+        return new RunBudget(maxAttempts, true);
     }
 
     public static final class RunBudget {
         private final AtomicInteger used = new AtomicInteger();
         private final int limit;
 
-        private RunBudget(int limit) {
+        private final boolean manual;
+
+        public boolean manual() {
+            return manual;
+        }
+
+        private RunBudget(int limit, boolean manual) {
+            this.manual = manual;
             this.limit = limit;
+        }
+
+        public boolean exhausted() {
+            return used.get() >= limit;
         }
 
         public boolean tryReserve() {

@@ -74,7 +74,7 @@ dependencies {
 }
 
 tasks.test {
-    useJUnitPlatform { excludeTags("live") }
+    useJUnitPlatform { excludeTags("live", "ai-postgres") }
     // A developer's runtime configuration must not select real endpoints or databases in tests.
     val runtimePrefixes = listOf("SPRING_", "WORKDONE_", "DB_", "DISCORD_", "JOOBLE_",
         "OPENAI_", "GEMINI_", "GROQ_", "COHERE_")
@@ -138,4 +138,13 @@ tasks.register<JavaExec>("validateIndependentInputs") {
     group = "verification"
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.workdone.backend.joboffer.matching.ValidateIndependentInputs"
+}
+
+tasks.register<Test>("aiBudgetPostgresTest") {
+    description = "Checks AI reservations against a disposable local PostgreSQL with pgvector"
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("ai-postgres") }
+    outputs.upToDateWhen { false }
 }

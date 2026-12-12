@@ -68,6 +68,14 @@ public class OfferIngestionOrchestrator {
 
     @Scheduled(cron = "${workdone.scheduling.ingestion-cron}", zone = "${workdone.scheduling.zone-id}")
     public void runIngestion() {
+        runIngestion(false);
+    }
+
+    public void runManualIngestion() {
+        runIngestion(true);
+    }
+
+    private void runIngestion(boolean manual) {
         if (!running.compareAndSet(false, true)) return;
         var metrics = new IngestionMetrics();
         boolean completed = false;
@@ -78,7 +86,7 @@ public class OfferIngestionOrchestrator {
                 metrics.matchingMode = active.revision().configuration().settings().effectiveMatchingMode();
             }
             if (metrics.matchingMode == MatchingMode.STRUCTURED_V1) runStructured(active, metrics);
-            else runLegacy(active, metrics);
+            else runLegacy(active, metrics, manual);
             completed = !Thread.currentThread().isInterrupted();
         } catch (RuntimeException e) {
             log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
@@ -94,8 +102,8 @@ public class OfferIngestionOrchestrator {
         }
     }
 
-    private void runLegacy(ConfigurationStore.Active active, IngestionMetrics metrics) {
-        var budget = aiPolicy.startRun();
+    private void runLegacy(ConfigurationStore.Active active, IngestionMetrics metrics, boolean manual) {
+        var budget = manual ? aiPolicy.startManualRun() : aiPolicy.startRun();
         try (var settings = active == null ? config.pinLegacySettings()
                 : config.pinLegacySettings(active.revision().configuration().settings().legacy())) {
             var candidate = candidateProfile.approvedRepresentation().orElse(null);
