@@ -1,9 +1,11 @@
 package com.workdone.backend.joboffer.matching;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.eligibility.RequirementEvidence.ExperienceKind;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.ingestion.SearchPlanner;
 
@@ -65,12 +67,14 @@ final class OfflineOpportunityDiagnostics {
                  Set<ReviewReason> reviewReasons) {}
     record MandatoryRequirements(List<OfferRequirements.Skill> skills, List<OfferRequirements.Experience> experience,
                                  List<OfferRequirements.Degree> degrees, List<OfferRequirements.Language> languages,
-                                 List<String> ambiguous) {
+                                 List<String> ambiguous,
+                                 @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, ExperienceKind> transfers) {
         Set<String> ids() {
             return Stream.of(skills.stream().map(OfferRequirements.Skill::id),
                             experience.stream().map(OfferRequirements.Experience::id),
                             degrees.stream().map(OfferRequirements.Degree::id),
-                            languages.stream().map(OfferRequirements.Language::id))
+                            languages.stream().map(OfferRequirements.Language::id),
+                            transfers.keySet().stream().map(tag -> "transfer-" + tag))
                     .flatMap(stream -> stream).collect(Collectors.toSet());
         }
     }
@@ -244,7 +248,7 @@ final class OfflineOpportunityDiagnostics {
                 requirements.experience().stream().filter(r -> r.requirement().strength() == REQUIRED).toList(),
                 requirements.degrees().stream().filter(r -> r.requirement().strength() == REQUIRED).toList(),
                 requirements.languages().stream().filter(r -> r.strength() == REQUIRED).toList(),
-                requirements.ambiguous());
+                requirements.ambiguous(), requirements.requiredTransfers());
     }
 
     static ProfileTrace profileTrace(AssessmentBatch.Assessment assessment, Set<String> mandatoryIds) {
@@ -273,7 +277,8 @@ final class OfflineOpportunityDiagnostics {
             reasons.add(ReviewReason.UNRESOLVED_MANDATORY_REQUIREMENTS);
             if (qualification.findings().stream().filter(f -> mandatoryIds.contains(f.requirement()))
                     .anyMatch(f -> f.state() == Qualification.State.UNKNOWN
-                            && (f.candidateEntries().isEmpty() || f.reason().equals("COMMERCIAL_CONTEXT_MISSING")))) {
+                            && (f.candidateEntries().isEmpty() || f.reason().equals("COMMERCIAL_CONTEXT_MISSING")
+                            || f.reason().equals("TECHNOLOGY_DURATION_UNVERIFIED")))) {
                 reasons.add(ReviewReason.MISSING_CANDIDATE_EVIDENCE);
             }
         }

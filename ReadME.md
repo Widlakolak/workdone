@@ -200,8 +200,10 @@ wykształcenie i języki z poziomami CEFR. Złożone warunki, których nie
 da się jednoznacznie zapisać, kieruję do przeglądu. W 05D.4c sprawdzam
 wymagany kraj kandydata niezależnie od trybu pracy i oceniam jawne warianty
 obecności w biurze, wynagrodzenia i poziomu stanowiska według efektywnych
-preferencji profilu. Wynik dopasowania,
-priorytet i pokrycie dowodami mają osobne pola. Podgląd i historia są
+preferencji profilu. W 05D.4d rozróżniam rolę zawodową, pracę projektową
+i zadania przydatne w innej roli. Sama lista technologii przy zatrudnieniu
+nie potwierdza miesięcy ich używania. Wynik dopasowania, priorytet
+i pokrycie dowodami mają osobne pola. Podgląd i historia są
 dostępne właścicielowi według konkretnej rewizji oferty.
 [Reguły, API i historia ocen](infra/MATCHING.md) · [Kwalifikowalność](infra/ELIGIBILITY.md)
 
@@ -360,7 +362,8 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.3b — lokalny pomiar bazowy zakończony.** Z 35 ofert `CALIBRATION` profil zastosował się do 12. Do raportu nie weszła żadna oferta. Podział 35/15 i zatwierdzone dane są zamrożone do dalszych porównań. [Wyniki i ograniczenia](infra/MATCHING-QUALITY.md#wynik-bazowy-05d3b).
   - **05D.4a - scalone i zweryfikowane na `CALIBRATION`.** Profil zastosowano dla 21/35 ofert wobec 12/35 wcześniej i dla wszystkich 8 ofert przydatnych wobec 3/8 wcześniej. Recall routingu wyniósł 0/1 w obu pomiarach. [Wynik 05D.4a](infra/MATCHING-QUALITY.md#odbiór-05d4a).
   - **05D.4b - scalone w PR #25, lokalny odbiór zakończony.** W końcowym `CALIBRATION` profil zastosowano dla 22/35 ofert, w tym 8/8 przydatnych. Do raportu dopuszczono 1/35 ofert, recall routingu wyniósł 0/1, a parser zgłosił 103 niejednoznaczne fragmenty. [Końcowy pomiar 05D.4b](infra/MATCHING-QUALITY.md#końcowy-pomiar-calibration-05d4b)
-  - **05D.4c - PR #26 scalony, pierwszy pomiar wykonany.** Na `CALIBRATION` liczba niepewności wynagrodzenia spadła z 6 do 2, a liczba ofert do przeglądu z 21 do 20. Recall routingu wyniósł 0/1. Uzupełnienie reguł geografii, obecności w biurze i budżetów czeka na drugi pomiar. [Wyniki i instrukcja pomiaru](infra/MATCHING-QUALITY.md#pierwszy-pomiar-calibration-05d4c)
+  - **05D.4c - PR #26 i #27 scalone, lokalny odbiór zakończony.** W drugim pomiarze `CALIBRATION` profil otrzymały 22/35 ofert, w tym 8/8 przydatnych. Do przeglądu trafiło 19/35, silnik wykluczył 3/35, a liczba błędnych twardych włączeń spadła z 6/7 do 4/7. Do raportu zakwalifikowała się 1/35 ofert. Recall routingu pozostał na poziomie 0/1. [Drugi pomiar 05D.4c](infra/MATCHING-QUALITY.md#drugi-lokalny-pomiar-calibration)
+  - **05D.4d - implementacja w przeglądzie.** Zmieniłem ocenę ról projektowych, kompetencji przenoszalnych, wymagań obowiązkowych i stażu. Wagi oraz progi pozostały bez zmian. Na syntetycznym `quality-v1` recall top 5 wzrósł z 3/11 do 4/11 przy recall routingu 7/11. Lokalny pomiar 05D.4d i odbiór produkcyjny pozostają otwarte. [Porównanie i procedura](infra/MATCHING-QUALITY.md#kwalifikacje-i-punktacja-05d4d)
 - [ ] **06A** Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.

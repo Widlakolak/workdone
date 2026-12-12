@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class OfflineOpportunityDiagnosticsTest {
     @Test
-    void usesStageSpecificDenominatorsAndPreservesHistoricalMetrics() throws Exception {
+    void usesStageSpecificDenominatorsAndCrossChecksTheQualityReport() throws Exception {
         var run = assess(fixture());
         var baseline = OfflineMatchingEvaluation.report(run, null);
         var report = OfflineOpportunityDiagnostics.report(run, baseline);
@@ -32,12 +32,12 @@ class OfflineOpportunityDiagnosticsTest {
         assertThat(stages.incorrectHardExclusions()).isEqualTo(Fraction.of(0, 10));
         assertThat(stages.incorrectHardInclusions()).isEqualTo(Fraction.of(0, 5));
         assertThat(stages.routingRecall()).isEqualTo(Fraction.of(7, 11));
-        assertThat(stages.systemReview()).isEqualTo(Fraction.of(6, 20));
+        assertThat(stages.systemReview()).isEqualTo(Fraction.of(9, 20));
         assertThat(stages.noApplicableProfile()).isEqualTo(Fraction.of(1, 20));
 
         var historical = baseline.synthetic().structured();
         assertThat(historical.overall().wrongHardExclusions()).isEqualTo(Fraction.of(0, 15));
-        assertThat(historical.overall().relevantMissed()).isEqualTo(Fraction.of(8, 11));
+        assertThat(historical.overall().relevantMissed()).isEqualTo(Fraction.of(7, 11));
         assertThat(historical.overall().missedByStage()).isEqualTo(diagnostics.missedRelevantAtTopFive());
         assertThat(historical.topK()).containsExactlyElementsOf(diagnostics.ranking().get(1).presentation().ids());
     }
@@ -83,7 +83,7 @@ class OfflineOpportunityDiagnosticsTest {
     void identifiesTheFirstLossAndRetainsAssessmentEvidence() throws Exception {
         var analysis = analyze(assess(fixture()).results());
         var missed = analysis.traces().stream().filter(trace -> trace.labels().relevant() && !trace.inTopFive()).toList();
-        assertThat(missed).hasSize(8).allSatisfy(trace -> assertThat(trace.firstOmission()).isNotNull());
+        assertThat(missed).hasSize(7).allSatisfy(trace -> assertThat(trace.firstOmission()).isNotNull());
         assertThat(trace(analysis, "ai-plan-limit")).satisfies(trace -> {
             assertThat(trace.firstOmission()).isEqualTo(Omission.PLANNING);
             assertThat(trace.planning()).isEqualTo(Planning.REQUEST_OMITTED);
@@ -106,7 +106,7 @@ class OfflineOpportunityDiagnosticsTest {
             assertThat(profile.restrictions().reasons()).contains("DIGEST_ROUTE_DISABLED");
         });
         assertThat(missed.stream().filter(trace -> trace.firstOmission() == Omission.REPORT_LIMIT).toList())
-                .hasSize(4).allSatisfy(trace -> assertThat(trace.preTruncationRank()).isGreaterThan(K));
+                .hasSize(3).allSatisfy(trace -> assertThat(trace.preTruncationRank()).isGreaterThan(K));
     }
 
     @Test
@@ -127,8 +127,9 @@ class OfflineOpportunityDiagnosticsTest {
     @Test
     void explainsReviewReasonsWithoutResolvingMissingRequirements() throws Exception {
         var analysis = analyze(assess(fixture()).results());
-        assertThat(trace(analysis, "pay-crosses").reviewReasons()).containsExactly(ReviewReason.COMPENSATION_UNCERTAINTY);
-        assertThat(trace(analysis, "pay-fx").reviewReasons()).containsExactly(ReviewReason.COMPENSATION_UNCERTAINTY);
+        for (String id : List.of("pay-crosses", "pay-fx"))
+            assertThat(trace(analysis, id).reviewReasons()).containsExactlyInAnyOrder(ReviewReason.COMPENSATION_UNCERTAINTY,
+                    ReviewReason.MISSING_CANDIDATE_EVIDENCE, ReviewReason.UNRESOLVED_MANDATORY_REQUIREMENTS);
         assertThat(trace(analysis, "scope-conflict").reviewReasons())
                 .contains(ReviewReason.GEOGRAPHICAL_UNCERTAINTY, ReviewReason.AMBIGUOUS_ELIGIBILITY);
         assertThat(trace(analysis, "partial").reviewReasons()).contains(ReviewReason.INCOMPLETE_DESCRIPTION);
@@ -147,30 +148,31 @@ class OfflineOpportunityDiagnosticsTest {
         var run = assess(entries);
         var analysis = analyze(run.results());
         assertThat(analysis.ranking()).extracting(Ranking::k).containsExactly(3, 5, 10, null);
-        assertThat(analysis.ranking()).extracting(Ranking::additionalRelevantSincePrevious).containsExactly(null, 0L, 3L, 1L);
+        assertThat(analysis.ranking()).extracting(Ranking::additionalRelevantSincePrevious).containsExactly(null, 1L, 2L, 1L);
         assertThat(analysis.ranking()).extracting(ranking -> ranking.presentation().ids().size()).containsExactly(3, 5, 10, 11);
         var topFive = analysis.ranking().get(1).presentation();
-        assertThat(topFive.recall()).isEqualTo(Fraction.of(3, 11));
-        assertThat(topFive.adjudicatedPrecision()).isEqualTo(Fraction.of(3, 3));
-        assertThat(topFive.confirmedRelevantShare()).isEqualTo(Fraction.of(3, 5));
-        assertThat(topFive.unresolvedShare()).isEqualTo(Fraction.of(2, 5));
+        assertThat(topFive.recall()).isEqualTo(Fraction.of(4, 11));
+        assertThat(topFive.adjudicatedPrecision()).isEqualTo(Fraction.of(4, 4));
+        assertThat(topFive.confirmedRelevantShare()).isEqualTo(Fraction.of(4, 5));
+        assertThat(topFive.unresolvedShare()).isEqualTo(Fraction.of(1, 5));
         assertThat(topFive.upperPrecisionBound()).isEqualTo(Fraction.of(5, 5));
         assertThat(analysis.ranking().getLast().presentation().recall()).isEqualTo(Fraction.of(7, 11));
         assertThat(analysis.ranking().getLast().presentation().recallAmongRoutedRelevant()).isEqualTo(Fraction.of(7, 7));
-        assertThat(analysis.ranking().getFirst().presentation().ids()).containsExactly("syn-java-en", "syn-java-pl", "syn-hybrid-ok");
+        assertThat(analysis.ranking().getFirst().presentation().ids()).containsExactly("syn-legacy-positive", "syn-java-en", "syn-java-pl");
 
         var categories = analysis.categoryComparison();
         assertThat(categories.global().presentation().ids()).hasSize(categories.budget());
         assertThat(categories.categoryAware().presentation().ids()).hasSize(categories.budget()).doesNotHaveDuplicates();
-        assertThat(categories.categoryAware().presentation().recall()).isEqualTo(Fraction.of(4, 11));
+        assertThat(categories.categoryAware().presentation().recall()).isEqualTo(Fraction.of(5, 11));
         assertThat(categories.categoryAware().visibility().get(Category.PREFERRED_EMPLOYMENT).relevantRecall())
-                .isEqualTo(Fraction.of(2, 5));
+                .isEqualTo(Fraction.of(3, 5));
+        assertThat(categories.global().visibility().get(Category.ALTERNATIVE_EMPLOYMENT).returned()).isZero();
+        assertThat(categories.global().visibility().get(Category.FREELANCE).returned()).isOne();
         for (var category : List.of(Category.ALTERNATIVE_EMPLOYMENT, Category.FREELANCE)) {
-            assertThat(categories.global().visibility().get(category).returned()).isZero();
             assertThat(categories.categoryAware().visibility().get(category).returned()).isOne();
         }
-        assertThat(categories.categoryAware().visibility().get(Category.REVIEW_REQUIRED).returned()).isOne();
-        assertThat(categories.categoryAware().visibility().get(Category.REVIEW_REQUIRED).relevantRecall().value()).isNull();
+        assertThat(categories.categoryAware().visibility().get(Category.REVIEW_REQUIRED).returned()).isEqualTo(2);
+        assertThat(categories.categoryAware().visibility().get(Category.REVIEW_REQUIRED).relevantRecall()).isEqualTo(Fraction.of(2, 3));
 
         var relabeled = entries.stream()
                 .map(e -> withLabels(e, new Labels(EligibilityLabel.REVIEW, Usefulness.REVIEW, Reason.MISSING_DETAILS))).toList();

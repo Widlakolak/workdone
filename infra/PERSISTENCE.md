@@ -569,6 +569,22 @@ faktów w ustalonej kolejności, z zachowaniem kontekstu doświadczenia.
 Aplikacja oblicza go w razie potrzeby i buforuje według numeru wersji.
 Tekst dopasowania, wektor i dowody nie trafiają do dostawców ani do AI.
 
+### Wykorzystanie zatwierdzonych faktów w 05D.4d
+
+W ocenie wskazuję numer wersji kandydata i indeksy `candidateEntries`
+liczone od 1 w przekazanej liście. Na tej podstawie mogę odszukać fakt
+i jego dowody `DOCUMENT` lub `OWNER` w konkretnej wersji. Pomijam
+`PROPOSED` i `REJECTED` bez przesuwania indeksów. Raport prywatny
+zachowuje tylko liczbę wskazanych wpisów przy ustaleniu.
+
+`Project` dokumentuje zadania i technologie. Nie ma dat i nie potwierdza
+zatrudnienia. Czas używania konkretnej technologii odczytuję z
+`Skill.documentedMonths` w odpowiednim kontekście. Opisy, nazwy repozytoriów,
+daty ukończenia kursów oraz historia Git nie służą do wyliczania miesięcy.
+Reguły dotyczą wyłącznie odczytu. Schemat faktów, przegląd, aktywacje,
+historia ocen i baza pozostają bez zmian.
+[Sposób oceny dowodów](MATCHING.md#kwalifikacje-05d4d)
+
 ### Odbiór istniejących plików po zmianie parsera
 
 1. Zapisać kopię bazy według procedury wdrożeniowej oraz odnotować aktywny

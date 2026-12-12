@@ -1,0 +1,392 @@
+{
+  "provenance": {
+    "baseRevision": "e1c1e97f77a94141aedf29a942e397e512c17142",
+    "implementationRevision": "8b00fbbd6374cd46ce2ba741c0de5e6434396a2e",
+    "algorithm": "structured-v8",
+    "vocabulary": "pl-en-v4",
+    "corpus": "quality-v1",
+    "corpusSha256": "7f786cd7977f2b70c6ed7b65b146ade6b38b9ac6f6f8413559a1f2e0e6506c4e",
+    "java": "Temurin 21.0.13+9",
+    "gradle": "9.4.1",
+    "command": "env -u WORKDONE_MATCHING_OBSERVATIONS gradle --offline --max-workers=2 -p backend --no-daemon --rerun-tasks test offlineMatchingEvaluation",
+    "testsPassed": 645,
+    "verifiedBy": "bash infra/evaluation/check-synthetic.sh",
+    "limitations": [
+      "Syntetyczny kontekst i jeden symulowany dostawca. Oceniam także kontrolne oferty poza planem.",
+      "Bez prywatnych danych, dostawców, zapisu i wysyłki."
+    ]
+  },
+  "sha256": {
+    "matching-quality-v1.json": "645134f0886895ec759ee91f7f74abbad6db20f8eef141edd53f8038a50e8bd8",
+    "opportunity-coverage-v1.json": "f2743dbd96d3b0af2a67cbf56f62cfd28ca22a6a48a422289534a1c7aadb42f4"
+  },
+  "report": {
+    "categories": [
+      "syn-legacy-positive",
+      "syn-java-en",
+      "syn-java-pl",
+      "syn-project-en",
+      "syn-integration-pl"
+    ],
+    "context": "quality-context-v1",
+    "evaluatedAt": "2026-12-01T12:00:00Z",
+    "global": [
+      "syn-legacy-positive",
+      "syn-java-en",
+      "syn-java-pl",
+      "syn-project-en",
+      "syn-mandatory-unknown"
+    ],
+    "local": "NO_REAL_OFFER_MEASUREMENT",
+    "overall": {
+      "bands": {
+        "ARCHIVED": {
+          "denominator": 20,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "DIGEST": {
+          "denominator": 20,
+          "numerator": 13,
+          "value": 0.65
+        },
+        "INSTANT": {
+          "denominator": 20,
+          "numerator": 0,
+          "value": 0.0
+        },
+        "TRACKING": {
+          "denominator": 20,
+          "numerator": 1,
+          "value": 0.05
+        },
+        "UNSCORED": {
+          "denominator": 20,
+          "numerator": 6,
+          "value": 0.3
+        }
+      },
+      "evidenceCoverage": {
+        "denominator": 15,
+        "meanPercent": 73.23102823102822,
+        "sumPercent": 1098.4654234654233
+      },
+      "labelReview": {
+        "denominator": 22,
+        "numerator": 5,
+        "value": 0.22727272727272727
+      },
+      "missedByStage": {
+        "ELIGIBILITY": 0,
+        "PLANNING": 2,
+        "PROFILE_APPLICABILITY": 1,
+        "QUALIFICATION": 0,
+        "REPORT_LIMIT": 3,
+        "ROUTING": 1
+      },
+      "noApplicableProfile": {
+        "denominator": 20,
+        "numerator": 1,
+        "value": 0.05
+      },
+      "planned": {
+        "denominator": 22,
+        "numerator": 20,
+        "value": 0.9090909090909091
+      },
+      "precisionAtK": {
+        "denominator": 4,
+        "numerator": 4,
+        "value": 1.0
+      },
+      "recommendationsComputed": {
+        "denominator": 22,
+        "numerator": 16,
+        "value": 0.7272727272727273
+      },
+      "relevantMissed": {
+        "denominator": 11,
+        "numerator": 7,
+        "value": 0.6363636363636364
+      },
+      "reportable": {
+        "denominator": 20,
+        "numerator": 11,
+        "value": 0.55
+      },
+      "samples": 22,
+      "systemReview": {
+        "denominator": 20,
+        "numerator": 9,
+        "value": 0.45
+      },
+      "unjudgedInTopK": 1,
+      "wrongHardExclusions": {
+        "denominator": 15,
+        "numerator": 0,
+        "value": 0.0
+      }
+    },
+    "scores": [
+      {
+        "band": "DIGEST",
+        "coverage": 99.99999999999999,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-ai-plan-limit",
+        "mandatoryUncertainty": false,
+        "matchingScore": 77.5,
+        "priorityScore": 77.25,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 59.25925925925925,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-hybrid-ok",
+        "mandatoryUncertainty": true,
+        "matchingScore": 79.0,
+        "priorityScore": 80.25,
+        "reviewReasons": [
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 63.63636363636363,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-integration-en",
+        "mandatoryUncertainty": false,
+        "matchingScore": 67.5,
+        "priorityScore": 72.25,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 63.63636363636363,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-integration-pl",
+        "mandatoryUncertainty": false,
+        "matchingScore": 67.5,
+        "priorityScore": 72.25,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 59.25925925925925,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-java-en",
+        "mandatoryUncertainty": true,
+        "matchingScore": 79.0,
+        "priorityScore": 83.25,
+        "reviewReasons": [
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 99.99999999999999,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-java-only",
+        "mandatoryUncertainty": false,
+        "matchingScore": 77.5,
+        "priorityScore": 78.75,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 59.25925925925925,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-java-pl",
+        "mandatoryUncertainty": true,
+        "matchingScore": 79.0,
+        "priorityScore": 83.25,
+        "reviewReasons": [
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": null,
+        "coverage": 72.22222222222221,
+        "eligibility": "EXCLUDED",
+        "id": "syn-language-level",
+        "mandatoryUncertainty": true,
+        "matchingScore": null,
+        "priorityScore": null,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 100.0,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-legacy-positive",
+        "mandatoryUncertainty": false,
+        "matchingScore": 80.5,
+        "priorityScore": 84.0,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 82.05128205128204,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-mandatory-unknown",
+        "mandatoryUncertainty": true,
+        "matchingScore": 76.66666666666666,
+        "priorityScore": 82.08333333333331,
+        "reviewReasons": [
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": "TRACKING",
+        "coverage": 100.0,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-partial",
+        "mandatoryUncertainty": false,
+        "matchingScore": 60.0,
+        "priorityScore": 60.0,
+        "reviewReasons": [
+          "GEOGRAPHICAL_UNCERTAINTY",
+          "INCOMPLETE_DESCRIPTION",
+          "AMBIGUOUS_ELIGIBILITY"
+        ]
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 59.25925925925925,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-pay-crosses",
+        "mandatoryUncertainty": true,
+        "matchingScore": 79.0,
+        "priorityScore": 79.5,
+        "reviewReasons": [
+          "COMPENSATION_UNCERTAINTY",
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 59.25925925925925,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-pay-fx",
+        "mandatoryUncertainty": true,
+        "matchingScore": 79.0,
+        "priorityScore": 79.5,
+        "reviewReasons": [
+          "COMPENSATION_UNCERTAINTY",
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 99.99999999999999,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-project-en",
+        "mandatoryUncertainty": false,
+        "matchingScore": 77.5,
+        "priorityScore": 82.5,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 25.0,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-qa-commercial",
+        "mandatoryUncertainty": true,
+        "matchingScore": 53.0,
+        "priorityScore": 65.0,
+        "reviewReasons": [
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS"
+        ]
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 100.0,
+        "eligibility": "ELIGIBLE",
+        "id": "syn-qa-project",
+        "mandatoryUncertainty": false,
+        "matchingScore": 84.5,
+        "priorityScore": 80.75,
+        "reviewReasons": []
+      },
+      {
+        "band": "DIGEST",
+        "coverage": 59.25925925925925,
+        "eligibility": "REVIEW_REQUIRED",
+        "id": "syn-scope-conflict",
+        "mandatoryUncertainty": true,
+        "matchingScore": 79.0,
+        "priorityScore": 73.25,
+        "reviewReasons": [
+          "GEOGRAPHICAL_UNCERTAINTY",
+          "MISSING_CANDIDATE_EVIDENCE",
+          "UNRESOLVED_MANDATORY_REQUIREMENTS",
+          "AMBIGUOUS_ELIGIBILITY"
+        ]
+      }
+    ],
+    "stages": {
+      "applicableProfileCoverage": {
+        "denominator": 20,
+        "numerator": 19,
+        "value": 0.95
+      },
+      "assessmentCoverage": {
+        "denominator": 14,
+        "numerator": 14,
+        "value": 1.0
+      },
+      "incorrectHardExclusions": {
+        "denominator": 10,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "incorrectHardInclusions": {
+        "denominator": 5,
+        "numerator": 0,
+        "value": 0.0
+      },
+      "noApplicableProfile": {
+        "denominator": 20,
+        "numerator": 1,
+        "value": 0.05
+      },
+      "planningCoverage": {
+        "denominator": 22,
+        "numerator": 20,
+        "value": 0.9090909090909091
+      },
+      "relevantPlanningCoverage": {
+        "denominator": 11,
+        "numerator": 9,
+        "value": 0.8181818181818182
+      },
+      "routingRecall": {
+        "denominator": 11,
+        "numerator": 7,
+        "value": 0.6363636363636364
+      },
+      "simulatedRetrievalRecall": {
+        "denominator": 11,
+        "numerator": 9,
+        "value": 0.8181818181818182
+      },
+      "simulatedRetrievalRecallAmongPlannedRelevant": {
+        "denominator": 9,
+        "numerator": 9,
+        "value": 1.0
+      },
+      "systemReview": {
+        "denominator": 20,
+        "numerator": 9,
+        "value": 0.45
+      }
+    }
+  }
+}

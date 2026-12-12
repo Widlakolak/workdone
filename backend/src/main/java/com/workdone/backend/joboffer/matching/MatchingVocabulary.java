@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v3";
+    public static final String VERSION = "pl-en-v4";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
@@ -41,14 +41,8 @@ public final class MatchingVocabulary {
 
     private static final List<Alias<Role>> ROLES = roleAliases();
     private static final List<Alias<String>> TECHNOLOGIES = technologies();
-    private static final List<Set<Role>> ROLE_RELATIONS = List.of(
-            Set.of(Role.BACKEND_DEVELOPER, Role.INTEGRATION_SPECIALIST),
-            Set.of(Role.INTEGRATION_SPECIALIST, Role.AUTOMATION_SPECIALIST, Role.IMPLEMENTATION_SPECIALIST),
-            Set.of(Role.FULL_STACK_DEVELOPER, Role.BACKEND_DEVELOPER, Role.FRONTEND_DEVELOPER),
-            Set.of(Role.QA_TESTER, Role.QA_AUTOMATION),
-            Set.of(Role.TECHNICAL_SUPPORT, Role.IMPLEMENTATION_SPECIALIST));
     private static final Set<Role> DEVELOPMENT = Set.of(Role.BACKEND_DEVELOPER, Role.FRONTEND_DEVELOPER,
-            Role.FULL_STACK_DEVELOPER, Role.INTEGRATION_SPECIALIST);
+            Role.FULL_STACK_DEVELOPER, Role.SOFTWARE_DEVELOPER);
     private static final List<Set<String>> TECHNOLOGY_RELATIONS = List.of(
             Set.of("SPRING_FRAMEWORK", "SPRING_BOOT"), Set.of("JPA", "SPRING_DATA_JPA", "HIBERNATE"),
             Set.of("SQL", "POSTGRESQL", "MYSQL", "H2"), Set.of("REST_API", "SOAP"),
@@ -101,9 +95,11 @@ public final class MatchingVocabulary {
     }
 
     static boolean relatedRole(Role requested, Role observed) {
-        return ROLE_RELATIONS.stream().anyMatch(group -> group.contains(requested) && group.contains(observed))
-                || requested == Role.SOFTWARE_DEVELOPER && DEVELOPMENT.contains(observed)
-                || observed == Role.SOFTWARE_DEVELOPER && DEVELOPMENT.contains(requested);
+        // A neighbouring job title alone cannot attest to a different discipline.
+        return requested == Role.QA_TESTER && observed == Role.QA_AUTOMATION
+                || DEVELOPMENT.contains(requested) && DEVELOPMENT.contains(observed)
+                && (requested == Role.SOFTWARE_DEVELOPER || observed == Role.SOFTWARE_DEVELOPER
+                || requested == Role.FULL_STACK_DEVELOPER || observed == Role.FULL_STACK_DEVELOPER);
     }
 
     public static String fold(String value) {
