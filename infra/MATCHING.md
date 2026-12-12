@@ -29,7 +29,7 @@ czeka na zatwierdzenie. Metryki są dostępne w
 
 ## Wymagania i dowody
 
-Słownik `pl-en-v3` grupuje pełne frazy po normalizacji Unicode, wielkości
+Słownik `pl-en-v4` grupuje pełne frazy po normalizacji Unicode, wielkości
 liter, polskich znaków i łączników. Dłuższy alias ma pierwszeństwo. Typowe
 pary to Developer i Programista oraz Software Engineer i Inżynier
 oprogramowania. Java, JavaScript i wymagania dotyczące konkretnych wersji
@@ -40,7 +40,7 @@ Rozpoznanie roli korzysta z tytułu, potwierdzającego go zakresu pracy,
 jawnych wymagań oraz strukturalnych umiejętności z listingu. Ogólny tytuł
 programistyczny wymaga kontekstu backendowego lub pełnego stosu. Zlecenie
 freelance może mieć rolę rozpoznaną z tytułu zadania lub zakresu projektu.
-Wersja algorytmu zapisanej oceny to `structured-v7`. Wartość
+Wersja algorytmu zapisanej oceny to `structured-v8`. Wartość
 `STRUCTURED_V1` pozostaje identyfikatorem istniejącego trybu konfiguracji.
 [Zakres reguł i odbiór 05D.4a](MATCHING-QUALITY.md#odbiór-05d4a)
 
@@ -86,17 +86,8 @@ zawodowy, projektowy, edukacyjny, przenoszalny lub nieokreślony. Parser
 może powiązać jedno wymaganie stażu z bezpośrednio następującą, jawną
 deklaracją równoważności w tej samej sekcji. Sformułowanie `typically`
 pozostawia siłę stażu nieokreśloną przy braku jawnego minimum.
-Jeśli oferta dopuszcza równoważne doświadczenie bez kryteriów i podstawowy
-wariant stażu pozostaje niespełniony lub nieznany, wynik wymaga
-weryfikacji. Ocena używa wyłącznie zaakceptowanych faktów. Nakładające się
-okresy zgodnego wariantu są scalane. Daty z dokładnością do miesiąca lub
-roku wyznaczają dolną i górną granicę stażu. Udokumentowany staż w
-umiejętności może zwiększyć dolną granicę bez doliczania go do tych
-samych okresów. Staż projektowy wymaga zatwierdzonego faktu o czasie
-używania umiejętności w projekcie. Zapis projektu bez dat i lista
-technologii nie potwierdzają miesięcy. Brak progu CEFR w ofercie pozwala
-sprawdzić sam zaakceptowany fakt znajomości języka. Jawny próg wymaga
-porównywalnego poziomu. Stopień wymaga zakończenia i jawnego oznaczenia.
+Warunek zastępczy bez mierzalnego kryterium pozostaje do weryfikacji,
+jeżeli nie da się potwierdzić podstawowego wariantu.
 
 Pole `Role:`, `Job title:` lub `Stanowisko:` na początku opisu może
 rozstrzygnąć ogólny tytuł ogłoszenia lub doprecyzować ogólną rolę
@@ -104,6 +95,109 @@ programistyczną. Polskie sformułowanie rekrutacyjne, np. `poszukujemy
 specjalisty ds. automatyzacji`, może dostarczyć jawnej roli przy ogólnym
 tytule. Sprzeczne pola i instrukcje dla agentów blokują ten sygnał.
 [Weryfikacja 05D.4b](MATCHING-QUALITY.md#odbiór-05d4b)
+
+## Kwalifikacje 05D.4d
+
+W `ApprovedEvidence` używam tylko wpisów `ACCEPTED` z przypiętej wersji.
+Każdy wynik wskazuje wymaganie, powód, stan, punkty i numery wpisów
+`candidateEntries`. [Pochodzenie faktów](PERSISTENCE.md#wykorzystanie-zatwierdzonych-faktów-w-05d4d)
+można sprawdzić bez kopiowania tekstu CV do oceny.
+
+### Rola i zakres pracy
+
+Rozpoznanie roli w ogłoszeniu i wybór profilu poprzedzają ocenę kandydata.
+`WorkActivities` łączy opis, odpowiedzialności i stos w obrębie jednego
+wpisu. Zatrudnienie może potwierdzić rolę zawodową. Zadania wykonane
+w innej roli mogą stanowić dowód przenoszalny. Projekt własny ma osobny
+kod `ROLE_PROJECT`. Nazwa projektu i adres repozytorium nie uczestniczą
+w rozpoznawaniu. W pierwszej kolejności wybieram zgodną rolę zawodową,
+potem zgodną praktykę, rolę pokrewną i udokumentowane zadania przenoszalne.
+
+- Budowa usług lub REST API potwierdza backend. Jednoznaczny opis projektu
+  REST API może też mieć potwierdzenie w stosie Java i Spring Boot. Do pełnego
+  stosu szukam wykonania części serwerowej i klienckiej. Samo React w stosie
+  nie potwierdza budowy interfejsu.
+- Integracja zewnętrznych API i automatyzacja procesu dają odrębne sygnały.
+  Wdrożenie wyszukiwania semantycznego z modelem językowym i embeddings
+  jest dowodem integracji. Nie wywodzę roli ML z użycia modelu, DevOps
+  z Dockera ani data science z Pythona.
+- Testowanie API i regresja wspierają QA. Automatyzacja wymaga osobnego
+  dowodu. Testy API nie potwierdzają budowy backendu. Do wdrożeń szukam
+  konfiguracji i wdrożenia systemu, do analityki łączę SQL, raportowanie
+  i analizę danych. Sama nazwa stanowiska wsparcia nie wystarcza do transferu.
+- Przy braku powiązania zapisuję `ROLE_UNKNOWN` i `UNKNOWN`. Wcześniejsze
+  `ROLE_UNRELATED` przypisywało sprzeczność także przy niepełnym profilu.
+
+### Technologia i obowiązkowe zadania
+
+Zatrudnienie i kontrakt z dowodem dokumentowym potwierdzają kontekst
+komercyjny. Staż zawodowy obejmuje także praktyki i zatwierdzone
+zatrudnienie bez dokumentu. Przy `Skill` z kontekstem `COMMERCIAL`
+wymagam dokumentu lub jawnej liczby miesięcy. Pozostałe takie deklaracje
+traktuję jako `SELF_REPORTED`. Zatwierdzenie wpisu potwierdza jego treść
+w granicach podanego kontekstu.
+
+Dla zwykłego wymogu technologicznego potrzebna jest praktyka. Deklaracja,
+kurs lub edukacja dają częściowe punkty, ale pozostawiają obowiązkowy
+warunek w stanie `UNKNOWN`. Dla preferencji dopuszczam je jako słabsze
+dowody. Jawne `professional` wymaga praktyki zawodowej lub komercyjnej,
+a `commercial` wymaga komercyjnej. Poziom zaawansowany i użycie produkcyjne
+sprawdzam po jednoznacznym oznaczeniu w `documentedProficiency` wpisu
+praktycznego lub zawodowego. Nie ustalam poziomu na podstawie stażu.
+Niejednoznaczne przypisanie różnych określeń do kilku technologii
+pozostawiam do przeglądu.
+
+W każdej gałęzi alternatywy wybieram najpierw adekwatność, potem punkty.
+Wystarczy jeden potwierdzony wariant. Do twardego wykluczenia potrzebuję
+jawnego zaprzeczenia wszystkich wariantów obowiązkowych. Sprzeczne
+dowody zachowują indeksy obu stron i stan `UNKNOWN`. Java 17 potwierdza
+ogólną Javę, a zaprzeczenie dotyczące wyłącznie wersji 17 nie wyklucza
+innych wersji. Ogólnego czasu użycia Javy nie przepisuję na wersje
+odczytane z `sourceLabels`.
+
+Jawne obowiązkowe zadania, np. testowanie API, zachowują wymagany kontekst
+w `requiredTransfers`. Podobne zadanie może dać częściowe punkty. Samo
+podobieństwo nie rozstrzyga warunku obowiązkowego.
+
+### Staż, języki i stopnie
+
+- Dla roli scalam osobno przedziały pewne i możliwe z pasujących wpisów
+  zatrudnienia, do dnia oceny w UTC. Zachowuję precyzję roku, miesiąca
+  lub dnia. Tylko rola potwierdzona w stanowisku dostarcza dat. Zadania
+  przenoszalne ze wsparcia nie dostarczają miesięcy pracy w QA.
+- Dla technologii okres zatrudnienia z wpisem o jej użyciu wyznacza
+  wyłącznie możliwą górną granicę. Bez jawnego czasu użycia dolna granica
+  pozostaje `null`. Wybieram największą udokumentowaną liczbę miesięcy
+  z właściwego kontekstu. Nie dodaję jej do zatrudnienia ani innych
+  niedatowanych liczb. Same deklaracje, data kursu i projekt bez dat
+  nie potwierdzają czasu praktyki.
+- Wymóg wspólny dla Java i Spring Boot oceniam dla obu technologii.
+  Decyduje krótszy potwierdzony czas. Przy braku jednego dowodu nie
+  potwierdzam całości. Nie stwierdzam na tej podstawie równoczesnego użycia.
+  W płaskiej alternatywie wystarczy jeden wariant. Niejasne grupowanie
+  pozostaje w `ambiguous`.
+- Niedobór potwierdzonego stażu pozostaje widoczny, także w granicach
+  `experienceShortfallMonths`. Kod `EXPERIENCE_SHORTFALL_TOLERATED`
+  opisuje preferencję użytkownika. Przy obowiązkowym stażu nadal ustawiam
+  `mandatoryUncertainty`. Jeżeli próg leży wewnątrz przedziału, zapisuję
+  `EXPERIENCE_PRECISION_REVIEW`.
+- Wymagam potwierdzonego ukończenia i rozpoznanego stopnia. Niepełne
+  studia pozostają nierozstrzygnięte. Gdy wszystkie udokumentowane
+  stopnie są niższe od wymaganego, zapisuję `DEGREE_LEVEL_INSUFFICIENT`
+  bez twardego wykluczenia. Przy wyraźnym wyjątku, np. dyplom lub dwa
+  lata praktyki z Javą, sprawdzam zakres i czas wariantu zastępczego
+  oraz `degreeSubstitution`. Nie przenoszę osobnego wymogu stażu na
+  ogólną klauzulę równoważności. Przy nieokreślonych kryteriach potrzebna
+  jest weryfikacja.
+- Bez progu językowego wystarczy zatwierdzony fakt znajomości języka.
+  Dla jawnego minimum porównuję CEFR. Potwierdzony niższy poziom
+  obowiązkowego języka wyklucza ofertę, a brak poziomu lub sprzeczne
+  poziomy wymagają przeglądu.
+
+Reguły PL/EN są ograniczone do rozpoznanych sformułowań. Nie rozstrzygają
+dowolnych opisów, odpowiedzialności podzielonej między osoby, wszystkich
+negacji, wielokrotnie zagnieżdżonych alternatyw ani równoważności
+bez kryteriów pracodawcy.
 
 ## Oceny i rekomendacje
 
@@ -125,18 +219,32 @@ sprawdzana względem czasu oceny, także przy powtórzeniu pomiaru offline.
 
 | Składnik | Punkty |
 | --- | --- |
-| Kompetencje | 100 za udokumentowane zgodne użycie zawodowe, 90 za użycie praktyczne we właściwym kontekście, 70 za deklarację, 60 za kurs lub edukację, 50 za związek pośredni lub brak dowodu, 0 za potwierdzoną niezgodność. Wymaganie ma dwukrotną wagę preferencji. W grupie alternatyw liczy się najsilniejszy wariant. |
-| Doświadczenie | 100 po spełnieniu stażu, proporcja udokumentowanych miesięcy przy niedoborze, 50 przy braku porównywalnych danych. Tolerowane braki i przedziały graniczne pozostają widoczne. |
-| Rola i poziom | Rola 100 za zgodną, 75 za pokrewną, 50 za przenoszalną lub nieznaną, 0 za udokumentowaną niepowiązaną. Poziom 100 za preferowany, 80 za zaakceptowany, 50 za warunkowy lub nieznany. |
-| Kompetencje przenoszalne | 100 za potwierdzone użycie, 75 za wsparcie pośrednie, 50 za brak porównywalnego dowodu. Wykorzystany wpis nie jest ponownie punktowany w tym składniku. |
+| Kompetencje | 100 za właściwe użycie zawodowe lub komercyjne, 90 za praktykę, 70 za deklarację, 60 za kurs lub edukację, 50 za związek pośredni, brak dowodu lub niepotwierdzony wymagany kontekst, 0 za potwierdzoną niezgodność. W tym składniku oceniam też stopnie i języki. |
+| Doświadczenie | 100 po potwierdzeniu minimum. Poniżej progu liczę udział potwierdzonych miesięcy w wymaganym minimum. Brak porównywalnego czasu lub nierozstrzygnięta równoważność daje 50. |
+| Rola i poziom | Rola zawodowa 100, zgodna projektowa lub inna praktyka 90, pokrewna 75, kompetencje przenoszalne 65, brak dowodu 50. Poziom stanowiska odzwierciedla preferencje użytkownika - preferowany 100, zaakceptowany 80, warunkowy lub nieznany 50. |
+| Kompetencje przenoszalne | 100 za zadanie potwierdzone oddzielnym wpisem, 75 za częściowy związek, 50 za brak dowodu. Powtórnie użyty wpis może potwierdzić warunek bez dodatkowych punktów. |
 | Lokalizacja | 100 za potwierdzoną zgodną pracę zdalną, 85 za preferowaną hybrydę, 70 za inną akceptowaną formę, 50 za brak pewności, 25 za tryb awaryjny. |
 | Wynagrodzenie | 100 za zakres powyżej celu, 75 za zakres spełniający minimum, 50 za zakres obejmujący minimum, brak kwoty lub brak porównywalności, 0 przy całym zakresie poniżej minimum. |
 | Priorytet i świeżość | Profil MAIN/HIGH/MEDIUM/LOW daje 100/85/65/40. Publikacja do 24 h, 3, 7 i 14 dni daje odpowiednio 100/85/60/30. Starsza publikacja daje 10, a nieznana lub przyszła 50. |
 
-Pokrycie to udział znanych dowodów w ocenianych pozycjach. Składniki bez
-pozycji są pomijane w mianowniku, a całość jest ważona wagami wzoru M.
-Brak pozycji do zbadania daje pokrycie 0%. Pokrycie i nierozstrzygnięte
-wymagania obowiązkowe są zapisywane oddzielnie od punktacji.
+Wagi pozostają stałe. Brak wymagania daje neutralne 50 i
+`applicable=false`. Przy całkowitym braku dowodów dla istniejącego wymogu
+też przyznaję 50, ale uwzględniam `UNKNOWN` w mianowniku pokrycia.
+Wymaganie obowiązkowe ma dwukrotną wagę preferencji w średniej składnika.
+Niespełniona preferencja może obniżyć średnią bez blokowania kwalifikacji.
+Alternatywę wynikającą już z silniejszego wymogu pojedynczego zachowuję
+w ustaleniach bez ponownego wkładu do średniej i pokrycia. Jeden wpis
+może dokumentować różne rzeczy, np. rolę i konkretne technologie.
+W składniku przenoszalnym pomijam wykorzystane wpisy.
+
+Pokrycie mierzy rozstrzygalność ocenianych pozycji. W każdym składniku
+liczę `(supported + contradicted) / (supported + contradicted + unknown)`.
+Ważę te udziały wagami M tylko wśród składników z ocenianymi pozycjami.
+Przy braku pozycji wynik to 0%. Przykładowo jawnie niższy poziom języka
+może dać 100% pokrycia i 0 punktów. Pokrycie nie mierzy kompletności
+ekstrakcji tekstu ani odsetka spełnionych wymagań. Osobno sprawdzam
+`mandatoryUncertainty`, również dla nierozpoznanych fragmentów
+obowiązkowych w `ambiguous`.
 
 `INSTANT` wymaga P ≥ 85, M ≥ 75, pokrycia ≥ 70%, rozstrzygniętych
 warunków obowiązkowych, kwalifikowalności i uprawnienia do ścieżki

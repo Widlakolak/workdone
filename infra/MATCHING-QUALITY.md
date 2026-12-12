@@ -9,6 +9,10 @@ Z katalogu głównego repozytorium, z JDK 21:
 
 Zadanie zapisuje raport 05D.1 w `backend/build/reports/matching-quality-v1.json`
 oraz diagnostykę 05D.2 w `backend/build/reports/opportunity-coverage-v1.json`.
+Po uruchomieniu zadania sprawdzam obie sumy SHA-256 i skrót wyników przez
+`bash infra/evaluation/check-synthetic.sh` (Bash, jq, diff i sha256sum).
+[Bieżące porównanie 05D.4d](#kwalifikacje-i-punktacja-05d4d) zachowuje
+osobne pliki bazowe 05D.1 i 05D.2.
 Korpus [quality-v1.json](../backend/src/test/resources/matching/quality-v1.json)
 zawiera 22 syntetyczne oferty PL i EN. Domyślna sekcja `local` ma status
 `NO_REAL_OFFER_MEASUREMENT`. Rewizje i zachowane wyniki porównawcze są w
@@ -36,8 +40,10 @@ ofert i zatwierdzonego profilu używam [procedury 05D.3](#realne-oferty-05d3).
 
 - `quality-context-v1` przypina czas `2026-12-01T12:00:00Z`, konfigurację
   i pięć profili w rewizji 1 oraz wersję 1 faktów w stanie `ACCEPTED`.
-  Fakty obejmują cztery lata komercyjnej Javy, Spring Boot i REST API,
-  18 miesięcy projektowego SQL, praktykę oceny odpowiedzi i angielski B2.
+  Fakty obejmują cztery lata zatrudnienia na stanowisku Java Backend
+  Developer z listą Java, Spring Boot i REST API, 18 miesięcy projektowego
+  SQL, praktykę oceny odpowiedzi i angielski B2. Wpis zatrudnienia
+  nie podaje osobnej liczby miesięcy używania Javy.
   Polityka obejmuje pracę zdalną z Polski, jeden dzień biurowy w Warszawie,
   minimum 8000 PLN brutto dla zatrudnienia i 2500 PLN za projekt bez VAT.
   Profil QA ma wyłączone ścieżki powiadomień. Kursy walut mają wartość
@@ -779,8 +785,8 @@ dowodu o miejscu obecności. Szacowane budżety pod nagłówkiem
 `Budżet` oraz oznaczenie `Do negocjacji` mogą współistnieć.
 
 Algorytm ma wersję `structured-v7`, a słownik `pl-en-v3`.
-Korzyść z tych zmian w odniesieniu do czterech ręcznie oznaczonych ofert
-ocenię po drugim lokalnym pomiarze.
+Wyniki drugiego lokalnego pomiaru podaję poniżej. Agregaty nie rozstrzygają
+indywidualnych decyzji dla czterech ręcznie oznaczonych ofert.
 
 Na Temurin 21.0.13 i Gradle 9.4.1 polecenie
 `gradle --offline --no-daemon -p backend --rerun-tasks test offlineMatchingEvaluation`
@@ -793,25 +799,132 @@ sprawdzają test formatu `CALIBRATION` i asercja `infra/smoke-test.sh`.
 
 #### Drugi lokalny pomiar CALIBRATION
 
-Na JDK 21 ustawiam `eval_dir` na bezwzględną ścieżkę do istniejącego
-katalogu poza repozytorium. Używam tych samych plików zatwierdzonych
-w 05D.4b, z tymi samymi identyfikatorami, etykietami, efektywnymi
-profilami i `evaluatedAt`. Ewaluacja korzysta z `exchangeRates = NONE`.
+Zakończyłem odbiór 05D.4c na
+`378a3730abc1743b2a1f0e5753e3692a8ab90e68` (`structured-v7`, `pl-en-v3`).
+PR #27 został scalony na `main` jako `e1c1e97`. Poniżej zapisuję przekazane
+wyniki lokalnego pomiaru `report-calibration-05d4c-r2.json` na zamrożonym
+zbiorze. Pełny raport, obserwacje i kontekst pozostają prywatne.
+
+| Miara | Końcowy CALIBRATION 05D.4c |
+| --- | ---: |
+| Liczba ofert | 35 |
+| Zastosowano profil | 22/35 |
+| Zastosowano profil wśród `RELEVANT` | 8/8 |
+| `NO_APPLICABLE_PROFILE` | 13/35 |
+| `REVIEW_REQUIRED` | 19/35 |
+| `EXCLUDED` | 3/35 |
+| Błędne twarde włączenia | 4/7 |
+| Błędne twarde wykluczenia | 0/1 |
+| `GEOGRAPHICAL_UNCERTAINTY` | 18 |
+| `COMPENSATION_UNCERTAINTY` | 2 |
+| `SALARY_INVALID` | 0 |
+| Średnie pokrycie dowodów | 90,21% |
+| `UNRESOLVED_MANDATORY_REQUIREMENTS` | 10 |
+| Dopuszczone do raportu | 1/35 |
+| Recall routingu | 0/1 |
+
+Wśród 19 ocen kwalifikacji wystąpiło 13 przypadków `ROLE_UNRELATED`,
+3 `ROLE_TRANSFERABLE` i 3 `ROLE_EXACT`. Wszystkie osiem przydatnych ofert
+wymagało przeglądu. Jedyna oferta z etykietą `ELIGIBLE + RELEVANT`
+została pominięta na etapie `QUALIFICATION`. Przy jednym przypadku
+pozytywnym nie da się wiarygodnie dobrać progów.
+
+### Kwalifikacje i punktacja 05D.4d
+
+Podstawą jest `e1c1e97f77a94141aedf29a942e397e512c17142` po PR #27.
+Implementację `8b00fbbd6374cd46ce2ba741c0de5e6434396a2e` oznaczam jako
+`structured-v8` i `pl-en-v4`. Poprzednie reguły pomijały role projektowe,
+traktowały nieznaną rolę jak sprzeczność i zaliczały cały okres zatrudnienia
+dla wymienionej technologii. Tolerowany niedobór stażu mógł usunąć
+obowiązkową weryfikację. [Zasady kwalifikacji i składniki M](MATCHING.md#kwalifikacje-05d4d)
+opisują zmiany. Wagi 35/25/20/10/10, progi, reguły powiadomień i oba
+warianty rankingu pozostały bez zmian.
+
+#### Porównanie syntetyczne
+
+Na JDK 21 (Temurin 21.0.13+9) i Gradle 9.4.1 odtworzyłem bazę po PR #27.
+Obie sumy były zgodne z 05D.4c. Na tej samej wersji `quality-v1`
+(22 oferty, `quality-context-v1`, K=5) wykonałem po zmianach z katalogu
+głównego następujące polecenia.
+
+```bash
+env -u WORKDONE_MATCHING_OBSERVATIONS gradle --offline --max-workers=2 -p backend --no-daemon --rerun-tasks test offlineMatchingEvaluation
+bash infra/evaluation/check-synthetic.sh
+```
+
+Przeszło 645 testów bez błędów i pominięć. Oba pełne pliki z kolejnych
+wykonań są identyczne bajtowo. Kontrola skryptem przeszła.
+[Osobny wynik 05D.4d](benchmarks/05d4d-qualification-v1.json) obejmuje
+wersje, sumy SHA-256, miary i punktację ocen głównych. Zachowałem etykiety,
+dane kandydata, historyczne wyniki 05D.1 i 05D.2 oraz poprzednie pomiary.
+Porównania historycznych projekcji z wcześniejszych sekcji dotyczą
+wskazanych tam rewizji.
+
+| Miara | 05D.4c | 05D.4d |
+| --- | ---: | ---: |
+| Plan | 20/22 | 20/22 |
+| Profil wśród zaplanowanych | 19/20 | 19/20 |
+| Błędne twarde włączenia | 0/5 | 0/5 |
+| Błędne twarde wykluczenia | 0/10 | 0/10 |
+| `REVIEW_REQUIRED` | 6/20 | 9/20 |
+| Średnie pokrycie dowodów w 15 ocenach | 89,91% | 73,23% |
+| Pasmo `INSTANT` | 4/20 | 0/20 |
+| Pasmo `DIGEST` | 8/20 | 13/20 |
+| Pasmo `TRACKING` | 2/20 | 1/20 |
+| Dopuszczone do raportu | 11/20 | 11/20 |
+| Recall routingu | 7/11 | 7/11 |
+| Recall globalnego top 5 | 3/11 | 4/11 |
+| Precyzja rozstrzygniętych w top 5 | 3/3 | 4/4 |
+| Recall z kategoriami przy K=5 | 4/11 | 5/11 |
+
+- Dla ofert Java z wymaganiem 36 miesięcy potwierdzam użycie komercyjne,
+  a 48 miesięcy zatrudnienia traktuję jako możliwą górną granicę.
+  M spadło z 92,5 do 79. Do spadku przyczyniło się też usunięcie podwójnego
+  wkładu `Kotlin or Java` przy silniejszym wymogu Javy. Trzy oferty
+  przeszły z `ELIGIBLE` do przeglądu. Trzy inne już wymagały przeglądu.
+  Spadek pokrycia wynika m.in. z ponownej oceny czasu i niepotwierdzonych
+  ról. Zmieniło się też to, które pozycje wchodzą do mianownika.
+- W ofertach integracyjnych M spadło z 75 do 67,5. Stanowisko backendowe
+  i testowanie API nie dowodzą realizacji integracji. Bez dodatkowego
+  punktowania wykorzystanego już wpisu `syn-legacy-positive` spadło
+  z 83 do 80,5. Priorytet wyniósł 84, co wyjaśnia czwarte przejście
+  z `INSTANT` do `DIGEST`.
+- Testy API dają częściową zgodność roli QA. Dla projektu SQL są też
+  odrębne dowody 18 miesięcy praktyki i testów regresji. M wzrosło
+  z 79 do 84,5. W wariancie komercyjnym M wzrosło z 50 do 53, P wyniosło
+  65. Wymóg pozostaje nierozstrzygnięty. Pasmo `DIGEST` nie daje
+  uprawnienia do wysyłki przy wyłączonych ścieżkach profilu QA.
+- Zmiana kolejności w top 5 wynika z nowych wartości M i P. Do pierwszej
+  piątki weszło zlecenie freelance. Nie przybyło trafień w routingu.
+  Ten korpus nie mierzy jakości na rzeczywistych ofertach.
+
+Dodatkowe testy pełnego przepływu obejmują Java backend, pełny stos,
+wsparcie, manualne QA, automatyzację testów, integracje i automatyzację
+AI, zlecenie freelance, seniora oraz kontrolę z niepowiązaną praktyką.
+W porównaniu tej samej oferty z różnymi warunkami geograficznymi
+M = 95 współistnieje z `REVIEW_REQUIRED`. Wariant wykluczony geograficznie
+kończy ocenę przed naliczeniem M. Testy zgodności z
+`offlineRealMatchingEvaluation` korzystają wyłącznie z syntetycznych danych
+i zachowują schematy wejść oraz `real-opportunity-evaluation-v1`.
+Dodatkowe pola opisują rozpoznane warunki i zadania. Nie zawierają
+surowej treści ani identyfikatorów dokumentów.
+
+#### Następny lokalny pomiar 05D.4d
+
+Pomiar prywatny pozostaje do wykonania lokalnie. Na JDK 21 ustawiam
+`eval_dir` na istniejący katalog prywatny poza repozytorium i używam
+niezmienionych plików, etykiet, identyfikatorów, profili, czasu oceny
+i `exchangeRates = NONE`. Raport zapisuję w nowym pliku.
 
 ```bash
 umask 077
-(cd backend && \
-  WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json" \
-  WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json" \
-  WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4c-r2.json" \
-  WORKDONE_MATCHING_SUBSET=CALIBRATION \
-  bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
+(cd backend &&   WORKDONE_MATCHING_CONTEXT="$eval_dir/context-approved.json"   WORKDONE_MATCHING_REAL_OBSERVATIONS="$eval_dir/observations-approved.json"   WORKDONE_MATCHING_REAL_REPORT="$eval_dir/report-calibration-05d4d.json"   WORKDONE_MATCHING_SUBSET=CALIBRATION   bash ./gradlew --no-daemon offlineRealMatchingEvaluation)
 ```
 
-Porównuję z pierwszym pomiarem 05D.4c decyzje na tych samych 35 ofertach, w tym
-cztery ręczne wykluczenia geograficzne, kody wynagrodzenia, pokrycie
-profili, błędy twardych reguł i routing. Zachowuję zamrożony `HOLDOUT`
-i uruchamiam wyłącznie `CALIBRATION`.
+Porównam z drugim pomiarem 05D.4c rozkład ról, wymagania obowiązkowe,
+powody przeglądu, pokrycie, M, P i routing dla tych samych 35 ofert.
+Sprawdzę oddzielnie wszystkie osiem przydatnych ofert oraz przyczyny
+wykluczeń. `HOLDOUT` pozostaje zamrożony. Nie uruchamiam `ALL`.
 
 ### Odczyt QNAP
 
