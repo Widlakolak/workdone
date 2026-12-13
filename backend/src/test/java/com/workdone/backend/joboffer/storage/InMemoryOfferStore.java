@@ -168,6 +168,16 @@ public class InMemoryOfferStore implements OfferStore {
     }
 
     @Override
+    public List<NotificationCandidate> profileDigestCandidates(DigestCycle cycle, int limit) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
     public List<NotificationCandidate> lockForDelivery(long notificationId, NotificationRoute route) {
         throw new UnsupportedOperationException("Dispatch requires PostgreSQL");
     }

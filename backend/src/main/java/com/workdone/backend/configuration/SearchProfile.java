@@ -1,5 +1,7 @@
 package com.workdone.backend.configuration;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -15,7 +17,13 @@ public final class SearchProfile {
     }
 
     public record Settings(int schemaVersion, String displayName, Boolean enabled, Priority priority, List<Key> roles,
-                           Criteria criteria, Preferences preferences) {
+                           Criteria criteria, Preferences preferences,
+                           @JsonInclude(JsonInclude.Include.NON_NULL) NotificationSettings notifications) {
+        public Settings(int schemaVersion, String displayName, Boolean enabled, Priority priority, List<Key> roles,
+                        Criteria criteria, Preferences preferences) {
+            this(schemaVersion, displayName, enabled, priority, roles, criteria, preferences, null);
+        }
+
         public Settings {
             if (schemaVersion != 1 || enabled == null || priority == null || roles == null || roles.isEmpty()) throw invalid();
             displayName = label(displayName, 100);
@@ -26,7 +34,7 @@ public final class SearchProfile {
 
         public Settings over(SettingsSnapshot global) {
             return new Settings(schemaVersion, displayName, enabled, priority, roles,
-                    criteria.over(global.globalCriteria()), preferences.over(global.globalPreferences()));
+                    criteria.over(global.globalCriteria()), preferences.over(global.globalPreferences()), notifications);
         }
     }
 

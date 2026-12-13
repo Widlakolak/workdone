@@ -7,6 +7,16 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.common.util.RestClientConfig;
+import com.workdone.backend.configuration.ConfigurationJson;
+import com.workdone.backend.configuration.ConfigurationStore;
+import com.workdone.backend.configuration.JdbcConfigurationStore;
+import com.workdone.backend.configuration.LegacySettings;
+import com.workdone.backend.configuration.NotificationSettings;
+import com.workdone.backend.configuration.SearchProfile;
+import com.workdone.backend.configuration.SettingsSnapshot;
+import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore;
@@ -30,6 +40,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.sql.Date;
+import java.time.ZoneOffset;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,7 +54,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static com.workdone.backend.configuration.SearchProfile.Key.*;
 import static com.workdone.backend.joboffer.analysis.MatchingBand.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static com.workdone.backend.joboffer.notification.NotificationAdmin.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -63,6 +81,7 @@ class NotificationPostgresTest {
     private NotificationDispatcher dispatcher;
     private NotificationAdmin admin;
     private OfferNotifications notifications;
+    private ConfigurationStore configurations;
 
     private static DriverManagerDataSource source(String db) {
         return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:55439/" + db, "postgres", "fixture");
@@ -79,7 +98,16 @@ class NotificationPostgresTest {
                 WHERE actionable_url='https://fixture.invalid/pending'
                 """);
         history = snapshot();
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).target("22").load().migrate().migrationsExecuted).isOne();
+        var historical = DB.queryForMap("""
+                INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
+                VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
+                """);
         assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isOne();
+        assertThat(DB.queryForMap("""
+                SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
+                AND delivery_target IS NULL AND transport='BOT' AND attempts=1
+                """)).isEqualTo(historical);
         DB.update("INSERT INTO candidate_profile_version(version,facts) VALUES (1,'{}')");
         DB.update("INSERT INTO candidate_approved VALUES (1,1,1,repeat('a',64))");
         DB.update("INSERT INTO active_candidate_profile(version) VALUES (1)");
@@ -116,25 +144,34 @@ class NotificationPostgresTest {
     void start() {
         requests.clear();
         statuses.clear();
+        DB.update("DELETE FROM notification_instant_quota");
         DB.update("UPDATE notification_control SET cooldown_until=NULL");
         DB.update("UPDATE notification_outbox SET state='CANCELLED',lease_token=NULL,lease_until=NULL WHERE state IN ('CLAIMED','SENDING','QUEUED','RETRY_WAIT')");
         restart();
+        configurations.bootstrap(() -> LegacySettings.from(context.getBean(WorkDoneProperties.class)));
+        var active = configurations.active();
+        if (active.revision().revision() != 1) configurations.activate(1, active.activationVersion());
     }
 
     private void restart() {
+        restart("/fixture", true);
+    }
+
+    private void restart(String webhookPath, boolean globalEnabled) {
         if (context != null) context.close();
         context = new AnnotationConfigApplicationContext();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("fixture", Map.of(
-                "workdone.discord.instant.enabled", "true", "workdone.discord.digest.enabled", "true",
+                "workdone.discord.instant.enabled", globalEnabled, "workdone.discord.digest.enabled", globalEnabled,
                 "workdone.discord.dispatcher-enabled", "true")));
-        var webhook = new WorkDoneProperties.Webhook(true, "http://127.0.0.1:" + server.getAddress().getPort() + "/fixture");
+        var webhook = new WorkDoneProperties.Webhook(globalEnabled, "http://127.0.0.1:" + server.getAddress().getPort() + webhookPath);
         context.registerBean(WorkDoneProperties.class, () -> new WorkDoneProperties(null, null, null,
                 new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null));
         context.registerBean(JdbcTemplate.class, () -> DB);
         context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(DB.getDataSource()));
         context.registerBean(Clock.class, Clock::systemUTC);
-        context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
+        context.registerBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules());
         context.register(Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
+                DiscordDestination.class, ConfigurationJson.class, JdbcConfigurationStore.class,
                 NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
                 DiscordDelivery.class, OfferNotifications.class);
         context.refresh();
@@ -144,6 +181,7 @@ class NotificationPostgresTest {
         dispatcher = context.getBean(NotificationDispatcher.class);
         admin = context.getBean(NotificationAdmin.class);
         notifications = context.getBean(OfferNotifications.class);
+        configurations = context.getBean(ConfigurationStore.class);
     }
 
     @AfterEach
@@ -162,6 +200,226 @@ class NotificationPostgresTest {
         notifications.digest();
         assertThat(queue.claim()).isNull();
         assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isZero();
+    }
+
+    @Test
+    void routesOnlyToThePrimaryProfileAndSupportsSharedChannelsAndTheGlobalDefault() {
+        var active = activate(Map.of(JAVA_BACKEND, instant("111", 20), FULL_STACK, instant("222", 20),
+                QA_TESTING, instant("111", 20), DATA_ANALYST, new NotificationSettings(false, null, null, null, null)),
+                TECHNICAL_SUPPORT);
+        var java = observe("java-profile");
+        var fullStack = observe("full-stack-profile");
+        var qa = observe("qa-profile");
+        var inherited = observe("inherited-profile");
+        var disabled = observe("disabled-profile");
+
+        finishStructured(java, active, INSTANT, JAVA_BACKEND, FULL_STACK);
+        finishStructured(fullStack, active, INSTANT, FULL_STACK, JAVA_BACKEND);
+        finishStructured(qa, active, INSTANT, QA_TESTING);
+        finishStructured(inherited, active, INSTANT, TECHNICAL_SUPPORT);
+        finishStructured(disabled, active, INSTANT, DATA_ANALYST, FULL_STACK);
+        notifications.pending();
+        notifications.digest();
+
+        assertThat(details(java)).containsEntry("profile_key", "JAVA_BACKEND").containsEntry("discord_channel_id", "111")
+                .containsEntry("configuration_revision", active.revision().revision())
+                .containsEntry("configuration_activation_version", active.activationVersion())
+                .containsEntry("search_profile_revision", active.revision().configuration().profiles().get(JAVA_BACKEND));
+        assertThat(details(fullStack)).containsEntry("profile_key", "FULL_STACK").containsEntry("discord_channel_id", "222");
+        assertThat(details(qa)).containsEntry("profile_key", "QA_TESTING").containsEntry("discord_channel_id", "111");
+        assertThat(details(inherited)).containsEntry("profile_key", "TECHNICAL_SUPPORT")
+                .containsEntry("delivery_target", "GLOBAL_INSTANT").containsEntry("discord_channel_id", null);
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id IN (?,?,?,?,?)", Integer.class,
+                java.offerId(), fullStack.offerId(), qa.offerId(), inherited.offerId(), disabled.offerId())).isEqualTo(4);
+
+        var lease = queue.claim();
+        var message = queue.begin(lease);
+        assertThat(message.endpoint().address()).isEqualTo("111");
+        assertThat(message.payload()).containsEntry("enforce_nonce", true);
+        assertThat(message.payload().get("content").toString()).contains("Profil: JAVA_BACKEND");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void explicitInstantIsIndependentOfGlobalFlagsAndSharesItsDailyQuotaWithPendingAfterRestart() {
+        restart("/fixture", false);
+        var active = activate(Map.of(JAVA_BACKEND, instant("111", 1), FULL_STACK, instant("222", 1)), TECHNICAL_SUPPORT);
+        var first = observe("profile-quota-one");
+        var overflow = observe("profile-quota-overflow");
+        var independent = observe("profile-quota-other");
+        var inherited = observe("profile-quota-inherited");
+        finishStructured(first, active, INSTANT, JAVA_BACKEND);
+        finishStructured(overflow, active, INSTANT, JAVA_BACKEND);
+        finishStructured(independent, active, INSTANT, FULL_STACK);
+        finishStructured(inherited, active, INSTANT, TECHNICAL_SUPPORT);
+        restart("/fixture", false);
+        notifications.pending();
+        assertThat(details(first)).containsEntry("discord_channel_id", "111");
+        assertThat(details(independent)).containsEntry("discord_channel_id", "222");
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id IN (?,?)", Integer.class,
+                overflow.offerId(), inherited.offerId())).isZero();
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void profileDigestsRunIndependentlyAndCommitTheirCycleAndItemsOnlyOnceAcrossRestart() throws Exception {
+        var active = activate(Map.of(JAVA_BACKEND, digest("111", "09:00", 1), FULL_STACK, digest("222", "18:00", 2)), null);
+        var java = observe("profile-digest-first");
+        var overflow = observe("profile-digest-overflow");
+        var fullStack = observe("profile-digest-second");
+        finishStructured(java, active, INSTANT, JAVA_BACKEND, FULL_STACK);
+        finishStructured(overflow, active, DIGEST, JAVA_BACKEND);
+        finishStructured(fullStack, active, DIGEST, FULL_STACK, JAVA_BACKEND);
+        notifications.pending();
+        notifications.digest();
+        assertThat(queue.claim()).isNull();
+
+        var morning = Instant.parse("2026-03-30T07:05:00Z");
+        DB.execute("ALTER TABLE notification_item ADD CONSTRAINT fixture_cycle_failure CHECK(false) NOT VALID");
+        try {
+            schedule(morning);
+            assertThat(DB.queryForObject("SELECT count(*) FROM notification_digest_cycle WHERE cycle_date='2026-03-30'",
+                    Integer.class)).isZero();
+        } finally {
+            DB.execute("ALTER TABLE notification_item DROP CONSTRAINT fixture_cycle_failure");
+        }
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = workers.submit(() -> schedule(morning));
+            var b = workers.submit(() -> schedule(morning));
+            a.get();
+            b.get();
+        }
+        var javaId = id(java);
+        assertThat(details(java)).containsEntry("delivery_target", "PROFILE_CHANNEL")
+                .containsEntry("cycle_date", Date.valueOf("2026-03-30")).containsEntry("discord_channel_id", "111");
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id IN (?,?)", Integer.class,
+                overflow.offerId(), fullStack.offerId())).isZero();
+        restart();
+        schedule(Instant.parse("2026-03-30T16:01:00Z"));
+        assertThat(id(java)).isEqualTo(javaId);
+        assertThat(details(fullStack)).containsEntry("discord_channel_id", "222");
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id=?", Integer.class,
+                overflow.offerId())).isZero();
+        assertThat(admin.status(0).getBody().toString()).contains("profileDigestCycles", "JAVA_BACKEND", "FULL_STACK");
+
+        var firstPart = queue.claim();
+        assertThat(firstPart.id()).isEqualTo(javaId);
+        assertThat(queue.begin(firstPart)).isNotNull();
+        queue.settle(firstPart, new DiscordDelivery.Outcome(DiscordDelivery.State.RETRY_WAIT, "CONNECT_FAILED", null, 0));
+        DB.update("UPDATE notification_outbox SET due_at=now()+interval '1 hour' WHERE id=?", javaId);
+        assertThat(queue.claim().id()).isEqualTo(id(fullStack));
+
+        var updated = activate(Map.of(JAVA_BACKEND, digest("555", "09:01", 1)), null);
+        var newOffer = observe("profile-digest-after-activation");
+        finishStructured(newOffer, updated, DIGEST, JAVA_BACKEND);
+        schedule(Instant.parse("2026-03-30T16:05:00Z"));
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id=?", Integer.class,
+                newOffer.offerId())).isZero();
+        restart();
+        schedule(Instant.parse("2026-04-06T08:00:00Z"));
+        assertThat(details(newOffer)).containsEntry("discord_channel_id", "555");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void activationCancelsAnOldStructuredReservationAndOnlyNewOffersUseTheNewChannel() {
+        var old = activate(Map.of(JAVA_BACKEND, instant("111", 20)), null);
+        var first = observe("old-profile-channel");
+        finishStructured(first, old, INSTANT, JAVA_BACKEND);
+        var lease = queue.claim();
+        var started = queue.begin(lease);
+        assertThat(started.endpoint().address()).isEqualTo("111");
+        queue.settle(lease, new DiscordDelivery.Outcome(DiscordDelivery.State.RETRY_WAIT, "HTTP_429", null, 0));
+
+        var updated = activate(Map.of(JAVA_BACKEND, instant("555", 20)), null);
+        var second = observe("new-profile-channel");
+        finishStructured(second, updated, INSTANT, JAVA_BACKEND);
+        DB.update("UPDATE notification_outbox SET due_at=now()-interval '1 hour' WHERE id=?", lease.id());
+        restart();
+        var retry = queue.claim();
+        assertThat(retry.id()).isEqualTo(lease.id());
+        assertThat(queue.begin(retry)).isNull();
+        assertThat(state(lease.id())).isEqualTo("CANCELLED");
+        assertThat(details(first)).containsEntry("discord_channel_id", "111");
+        assertThat(queue.begin(queue.claim()).endpoint().address()).isEqualTo("555");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void globalWebhookChangeAfterAnAttemptCannotRedirectEvenASafeRetry() {
+        var first = observe("old-global-webhook");
+        finish(first, INSTANT, 99);
+        var lease = queue.claim();
+        assertThat(queue.begin(lease)).isNotNull();
+        queue.settle(lease, new DiscordDelivery.Outcome(DiscordDelivery.State.RETRY_WAIT, "CONNECT_FAILED", null, 0));
+        DB.update("UPDATE notification_outbox SET due_at=now()-interval '1 hour' WHERE id=?", lease.id());
+        restart("/different-webhook", true);
+        assertThat(queue.begin(queue.claim())).isNull();
+        assertThat(state(lease.id())).isEqualTo("DEAD_LETTER");
+        assertThat(admin.detail(lease.id()).getBody().toString()).contains("DESTINATION_CHANGED", "GLOBAL_INSTANT")
+                .doesNotContain("different-webhook", "destination_sha256", "http://");
+        assertThat(requests).isEmpty();
+    }
+
+    private ConfigurationStore.Active activate(Map<SearchProfile.Key, NotificationSettings> overrides, SearchProfile.Key inherited) {
+        var previous = configurations.active();
+        var draft = previous.revision().configuration();
+        var profiles = new EnumMap<SearchProfile.Key, Integer>(SearchProfile.Key.class);
+        profiles.putAll(draft.profiles());
+        for (var profile : configurations.profiles()) {
+            if (profile.key() != inherited && !overrides.containsKey(profile.key())) continue;
+            var settings = profile.settings();
+            var updated = configurations.createProfile(profile.key(), new SearchProfile.NewRevision(profile.revision(),
+                    new SearchProfile.Settings(1, settings.displayName(), true, settings.priority(), settings.roles(),
+                            settings.criteria(), settings.preferences(), overrides.get(profile.key()))));
+            profiles.put(profile.key(), updated.revision());
+        }
+        var settings = draft.settings();
+        var next = configurations.create(new ConfigurationStore.Draft(new SettingsSnapshot(1, settings.legacy(),
+                settings.globalPreferences(), settings.globalCriteria(), SettingsSnapshot.MatchingMode.STRUCTURED_V1), profiles));
+        return configurations.activate(next.revision(), previous.activationVersion());
+    }
+
+    private static NotificationSettings instant(String channel, int limit) {
+        return new NotificationSettings(true, channel, NotificationSettings.Mode.INSTANT, null, limit);
+    }
+
+    private static NotificationSettings digest(String channel, String time, int limit) {
+        return new NotificationSettings(true, channel, NotificationSettings.Mode.DIGEST,
+                new NotificationSettings.Schedule(List.of(DayOfWeek.MONDAY), time), limit);
+    }
+
+    private void finishStructured(OfferStore.Claim claim, ConfigurationStore.Active active, MatchingBand band,
+                                  SearchProfile.Key primary, SearchProfile.Key... secondary) {
+        var keys = new java.util.ArrayList<SearchProfile.Key>();
+        keys.add(primary);
+        keys.addAll(List.of(secondary));
+        var assessments = keys.stream().map(key -> {
+            var profile = configurations.profile(key, active.revision().configuration().profiles().get(key));
+            return new AssessmentBatch.Assessment(key, profile.id(), profile.revision(), profile.settings().priority(),
+                    Eligibility.Outcome.ELIGIBLE, List.of(), null, 95d, null, band == INSTANT ? 95d : 80d, band,
+                    new AssessmentBatch.Restrictions(band == INSTANT, band == INSTANT, true, List.of()), List.of());
+        }).toList();
+        var batch = new AssessmentBatch(active.revision().revision(), active.activationVersion(), 1,
+                DB.queryForObject("SELECT activation_version FROM active_candidate_profile", Long.class),
+                Instant.parse("2026-03-30T06:00:00Z"), "fixture", "fixture", AssessmentBatch.Status.RECOMMENDATION,
+                null, assessments, primary, List.of(), false);
+        assertThat(offers.finishStructured(claim, batch)).isEqualTo(OfferStore.Completion.NOTIFICATION_ELIGIBLE);
+    }
+
+    private void schedule(Instant now) {
+        var candidate = mock(CandidateProfileService.class);
+        when(candidate.hasApprovedProfile()).thenReturn(true);
+        new ProfileDigestScheduler(configurations, candidate, offers, notifications, Clock.fixed(now, ZoneOffset.UTC)).enqueueDue();
+    }
+
+    private Map<String, Object> details(OfferStore.Claim claim) {
+        return DB.queryForMap("""
+                SELECT p.profile_key,n.discord_channel_id,n.delivery_target,n.configuration_revision,
+                    n.configuration_activation_version,n.search_profile_revision,n.cycle_date
+                FROM notification_outbox n JOIN notification_item i ON i.notification_id=n.id
+                LEFT JOIN search_profile p ON p.id=n.search_profile_id WHERE i.offer_id=?
+                """, claim.offerId());
     }
 
     @Test
@@ -421,7 +679,7 @@ class NotificationPostgresTest {
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/slow-rate-limit");
             var properties = new WorkDoneProperties(null, null, null,
                     new WorkDoneProperties.Discord(null, null, channel, channel), null, null);
-            var transport = new DiscordDelivery(properties, new OfferContentBuilder(), new ObjectMapper(),
+            var transport = new DiscordDelivery(new DiscordDestination(properties), new OfferContentBuilder(), new ObjectMapper(),
                     context.getBean("jobProviderHttpClient", CloseableHttpClient.class));
             var message = transport.render(OfferStore.NotificationRoute.INSTANT, UUID.randomUUID(),
                     List.of(new OfferStore.NotificationCandidate(item.revisionId(), item.offer())));

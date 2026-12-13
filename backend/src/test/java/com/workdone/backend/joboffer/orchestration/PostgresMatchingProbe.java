@@ -34,6 +34,7 @@ import com.workdone.backend.joboffer.matching.semantic.SemanticCache;
 import com.workdone.backend.joboffer.matching.semantic.SemanticWorkerClient;
 import com.workdone.backend.joboffer.matching.semantic.Embedding;
 import com.workdone.backend.joboffer.matching.semantic.EmbeddingIdentity;
+import com.workdone.backend.joboffer.notification.DiscordDestination;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
@@ -95,6 +96,9 @@ public final class PostgresMatchingProbe {
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "semantic-fixture", java.util.Map.of("workdone.semantic.enabled", "true", "workdone.discord.instant.enabled", "true")));
+            var webhook = new WorkDoneProperties.Webhook(true, null);
+            context.registerBean(DiscordDestination.class, () -> new DiscordDestination(new WorkDoneProperties(
+                    null, null, null, new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null)));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, StructuredMatching.class, AssessmentHistory.class,
                     SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);

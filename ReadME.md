@@ -133,6 +133,8 @@ administracyjnych i profilu wymaga ograniczenia ich do zaufanej sieci.
 Od V22 rekomendacje trafiają do [outboxa w PostgreSQL](infra/PERSISTENCE.md#v22---trwała-kolejka-rekomendacji).
 Dispatcher jest domyślnie wyłączony. [Przełączenie i odbiór](infra/DEPLOYMENT.md#przełączenie-powiadomień-v22)
 obejmują osobną kontrolę stanu kolejki. Panel i alerty systemowe pozostają poza nią.
+Ustawienia powiadomień profilu, w tym kanał i harmonogram, zapisuje się w rewizjach
+profilu. [Konfiguracja i zachowanie dostawy](infra/PERSISTENCE.md#v23---powiadomienia-dla-profili-wyszukiwania).
 
 ### Panel
 Aby wysłać panel sterowania przy włączonym transporcie, użyj nagłówka właściciela:
@@ -431,10 +433,10 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.4e - scalone w [PR #29](https://github.com/Widlakolak/workdone/pull/29).** Porównałem trzy widoki offline i oznaczyłem w digescie oferty do weryfikacji. Progi i uprawnienia do wysyłki pozostały bez zmian. Po pierwszych pomiarach CALIBRATION obu profili oddzieliłem wybór ofert od grupowania w sekcje. [Korekta R2](infra/MATCHING-QUALITY.md#korekta-rankingu-05d4e-r2) została objęta końcowymi pomiarami offline. [Wyniki i procedura](infra/MATCHING-QUALITY.md#routing-i-ranking-05d4e)
   - **05D.4f.1 - scalone w [PR #30](https://github.com/Widlakolak/workdone/pull/30).** Dodałem [narzędzia i protokół niezależnej walidacji](infra/evaluation/INDEPENDENT.md). Sprawdziłem je na danych syntetycznych.
   - **05D.4f.5 - [podsumowanie walidacji](infra/MATCHING-QUALITY.md#podsumowanie-walidacji-05d4f5).** Porównałem profile v1 i v2 na HOLDOUT (15 ofert) i Independent (42 z planowanych 50). W obu próbach zabrakło ofert `ELIGIBLE + RELEVANT`. W sekcjach R2 Top 5 dla HOLDOUT v2 znalazły się 3 oferty `INELIGIBLE` przy wymaganym zerze.
-- [ ] **06A - Durable notification outbox.** Implementacja do przeglądu i scalenia.
+- [x] **06A - Durable notification outbox.** Scalony w PR #37.
   [Kolejka, rozliczenia i odzyskiwanie wiadomości](infra/PERSISTENCE.md#v22---trwała-kolejka-rekomendacji).
   Bez aktywacji dispatchera i wdrożenia na QNAP.
-- [ ] **06B - następny etap.** Kanały i harmonogramy Discord dla poszczególnych profili.
+- [ ] **06B.** Kanały i harmonogramy Discord dla poszczególnych profili. Implementacja do przeglądu.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [ ] **06D** Raportowanie powiadomień i dostawców.
 - [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,

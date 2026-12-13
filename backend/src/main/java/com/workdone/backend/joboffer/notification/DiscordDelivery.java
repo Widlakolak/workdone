@@ -5,8 +5,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.util.OfferContentBuilder;
+import com.workdone.backend.configuration.SearchProfile.Key;
+import com.workdone.backend.joboffer.notification.DiscordDestination.Endpoint;
+import com.workdone.backend.joboffer.notification.DiscordDestination.Target;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationCandidate;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
@@ -39,6 +41,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
+import static com.workdone.backend.joboffer.notification.DiscordDestination.Kind.PROFILE_CHANNEL;
+import static com.workdone.backend.joboffer.notification.DiscordDestination.present;
 import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.*;
 
 @Component
@@ -50,18 +54,20 @@ class DiscordDelivery {
             return new Outcome(state, code, null, 0);
         }
     }
-    record Message(Transport transport, Map<String, Object> payload, NotificationRoute route) {}
+    record Message(Endpoint endpoint, Map<String, Object> payload) {
+        Transport transport() { return endpoint.transport(); }
+    }
 
-    private final WorkDoneProperties.Discord discord;
+    private final DiscordDestination destinations;
     static final int HTTP_BUDGET_SECONDS = 25;
     private final CloseableHttpClient client;
     private final OfferContentBuilder content;
     private final ObjectMapper json;
     private final ObjectWriter canonicalJson;
 
-    DiscordDelivery(WorkDoneProperties properties, OfferContentBuilder content, ObjectMapper json,
+    DiscordDelivery(DiscordDestination destinations, OfferContentBuilder content, ObjectMapper json,
                     @Qualifier("jobProviderHttpClient") CloseableHttpClient client) {
-        this.discord = properties.discord();
+        this.destinations = destinations;
         this.content = content;
         this.json = json;
         // The shared Apache client disables automatic retries and redirects.
@@ -69,39 +75,49 @@ class DiscordDelivery {
         this.canonicalJson = json.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
     }
 
-    private WorkDoneProperties.Webhook channel(NotificationRoute route) {
-        return route == DIGEST ? discord.digest() : discord.instant();
+    boolean enabled(NotificationRoute route, Target target) {
+        return target != null && target.kind() == PROFILE_CHANNEL || destinations.globalEnabled(route);
     }
 
-    boolean enabled(NotificationRoute route) {
-        return channel(route).enabled();
+    boolean matches(NotificationRoute route, Target target) {
+        return target == null || target.equals(destinations.snapshot(route, profileChannel(target)));
+    }
+
+    private static String profileChannel(Target target) {
+        return target != null && target.kind() == PROFILE_CHANNEL ? target.channelId() : null;
     }
 
     Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items) {
+        return render(route, nonce, items, null, null);
+    }
+
+    Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target, Key profile) {
+        var endpoint = destinations.endpoint(route, profileChannel(target));
         var payload = new HashMap<String, Object>();
         if (route == DIGEST) {
-            payload.put("content", content.buildDigestMessage(items.stream().map(OfferNotifications::digestEntry).toList()));
+            payload.put("content", content.buildDigestMessage(items.stream().map(OfferNotifications::digestEntry).toList(),
+                    OfferNotifications.digestHeader(profile)));
         } else {
             var offer = items.getFirst().offer();
             String heading = route == LEGACY_FALLBACK ? "**Rekomendacja awaryjna z podsumowania**\n" : "";
-            String body = OfferContentBuilder.shorten(heading + content.buildInstantMessage(offer), OfferContentBuilder.MESSAGE_LIMIT);
+            String body = OfferContentBuilder.shorten(OfferNotifications.profileLabel(profile) + heading
+                    + content.buildInstantMessage(offer), OfferContentBuilder.MESSAGE_LIMIT);
             payload.putAll(DiscordNotifier.instantPayload(body, offer));
         }
         payload.put("allowed_mentions", Map.of("parse", List.of()));
-        if (present(discord.token()) && present(discord.channelId())) {
+        if (endpoint.transport() == Transport.BOT) {
             byte[] bytes = ByteBuffer.allocate(16).putLong(nonce.getMostSignificantBits()).putLong(nonce.getLeastSignificantBits()).array();
             payload.put("nonce", Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
             payload.put("enforce_nonce", true);
-            return new Message(Transport.BOT, payload, route);
         }
-        return new Message(Transport.WEBHOOK, payload, route);
+        return new Message(endpoint, payload);
     }
 
     String fingerprint(Message message, List<NotificationCandidate> items) {
         var members = items.stream().map(item -> List.of(item.offer().id(), item.revisionId())).toList();
         var destination = message.transport() == Transport.BOT
-                ? List.of(discord.channelId(), discord.token())
-                : List.of(Objects.toString(channel(message.route()).url(), ""));
+                ? List.of(message.endpoint().address(), Objects.toString(destinations.token(), ""))
+                : List.of(message.endpoint().address());
         // Store only a digest of the destination, exact JSON and ordered offer revisions.
         try {
             var bytes = canonicalJson.writeValueAsBytes(List.of(message.transport(), destination, message.payload(), members));
@@ -121,12 +137,13 @@ class DiscordDelivery {
         HttpPost request;
         try {
             if (message.transport() == Transport.BOT) {
+                if (!present(destinations.token())) return Outcome.failure(State.DEAD_LETTER, "NO_ENDPOINT");
                 var target = UriComponentsBuilder.fromUriString("https://discord.com/api/v10/channels/{channel}/messages")
-                        .buildAndExpand(discord.channelId()).encode().toUri();
+                        .buildAndExpand(message.endpoint().address()).encode().toUri();
                 request = new HttpPost(target);
-                request.setHeader("Authorization", "Bot " + discord.token());
+                request.setHeader("Authorization", "Bot " + destinations.token());
             } else {
-                String url = channel(message.route()).url();
+                String url = message.endpoint().address();
                 if (!present(url)) return Outcome.failure(State.DEAD_LETTER, "NO_ENDPOINT");
                 URI target = UriComponentsBuilder.fromUri(URI.create(url)).replaceQueryParam("wait", true).build(true).toUri();
                 request = new HttpPost(target);
@@ -211,7 +228,4 @@ class DiscordDelivery {
         }
     }
 
-    private static boolean present(String value) {
-        return value != null && !value.isBlank();
-    }
 }

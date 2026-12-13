@@ -1,6 +1,8 @@
 package com.workdone.backend.joboffer.notification;
 
 import com.workdone.backend.common.model.Opportunity;
+import com.workdone.backend.configuration.SearchProfile;
+import com.workdone.backend.joboffer.notification.DiscordDestination.Target;
 import com.workdone.backend.joboffer.notification.DiscordDelivery.Message;
 import com.workdone.backend.joboffer.notification.DiscordDelivery.Outcome;
 import com.workdone.backend.joboffer.storage.OfferStore;
@@ -23,7 +25,7 @@ import static com.workdone.backend.joboffer.notification.DiscordDelivery.State.*
 @RequiredArgsConstructor
 class NotificationOutbox {
     record Lease(long id, UUID token, UUID nonce, NotificationRoute route, int attempts, String transport,
-                 int generation, String payloadHash, boolean retryUnknown) {}
+                 int generation, String payloadHash, boolean retryUnknown, Target target, SearchProfile.Key profile) {}
 
     private final JdbcTemplate db;
     private final OfferStore offers;
@@ -54,16 +56,28 @@ class NotificationOutbox {
                         AND (candidate.route <> 'DIGEST' OR NOT EXISTS (
                             SELECT FROM notification_outbox earlier WHERE earlier.route='DIGEST'
                                 AND earlier.state IN ('QUEUED','RETRY_WAIT') AND earlier.id<candidate.id
+                                AND CASE WHEN candidate.delivery_target='PROFILE_CHANNEL'
+                                    THEN earlier.delivery_target='PROFILE_CHANNEL' AND earlier.search_profile_id=candidate.search_profile_id
+                                    ELSE earlier.delivery_target IS DISTINCT FROM 'PROFILE_CHANNEL'
+                                END
                         ))
                     ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
                 )
                 UPDATE notification_outbox n SET state='CLAIMED', lease_token=gen_random_uuid(),
                     lease_until=clock_timestamp()+interval '60 seconds'
-                FROM next WHERE n.id=next.id RETURNING n.*
-                """, (rs, row) -> new Lease(rs.getLong("id"), rs.getObject("lease_token", UUID.class),
-                rs.getObject("nonce", UUID.class), NotificationRoute.valueOf(rs.getString("route")),
-                rs.getInt("attempts"), rs.getString("transport"), rs.getInt("generation"),
-                rs.getString("payload_sha256"), rs.getBoolean("retry_unknown"))).stream().findFirst().orElse(null);
+                FROM next WHERE n.id=next.id RETURNING n.*,
+                    (SELECT profile_key FROM search_profile WHERE id=n.search_profile_id) AS profile_key
+                """, (rs, row) -> {
+            var kind = rs.getString("delivery_target");
+            var target = kind == null ? null : new Target(DiscordDestination.Kind.valueOf(kind),
+                    rs.getString("discord_channel_id"), rs.getString("destination_sha256"));
+            var profile = rs.getString("profile_key");
+            return new Lease(rs.getLong("id"), rs.getObject("lease_token", UUID.class),
+                    rs.getObject("nonce", UUID.class), NotificationRoute.valueOf(rs.getString("route")),
+                    rs.getInt("attempts"), rs.getString("transport"), rs.getInt("generation"),
+                    rs.getString("payload_sha256"), rs.getBoolean("retry_unknown"), target,
+                    profile == null ? null : SearchProfile.Key.valueOf(profile));
+        }).stream().findFirst().orElse(null);
     }
 
     @Transactional
@@ -74,11 +88,15 @@ class NotificationOutbox {
                 """, Long.class, lease.id(), lease.token());
         if (locked.isEmpty()) return null;
         var valid = offers.lockForDelivery(lease.id(), lease.route()).stream().filter(this::current).toList();
-        if (valid.isEmpty() || !discord.enabled(lease.route())) {
+        if (valid.isEmpty() || !discord.enabled(lease.route(), lease.target())) {
             stopBeforeHttp(lease, valid.isEmpty() ? "INELIGIBLE" : "ROUTE_DISABLED", "CANCELLED");
             return null;
         }
-        var message = discord.render(lease.route(), lease.nonce(), valid);
+        if (!discord.matches(lease.route(), lease.target())) {
+            stopBeforeHttp(lease, "DESTINATION_CHANGED", "DEAD_LETTER");
+            return null;
+        }
+        var message = discord.render(lease.route(), lease.nonce(), valid, lease.target(), lease.profile());
         if (lease.transport() != null && !message.transport().name().equals(lease.transport())) {
             stopBeforeHttp(lease, "TRANSPORT_CHANGED", "DEAD_LETTER");
             return null;
@@ -87,13 +105,14 @@ class NotificationOutbox {
         String payloadHash = discord.fingerprint(message, valid);
         UUID nonce = lease.nonce();
         if (!payloadHash.equals(lease.payloadHash())) {
-            if (lease.retryUnknown()) {
+            // V22 jobs have no pinned destination outside their original payload fingerprint.
+            if (lease.retryUnknown() || lease.target() == null && lease.payloadHash() != null) {
                 stopBeforeHttp(lease, "PAYLOAD_CHANGED", "DEAD_LETTER");
                 return null;
             }
             if (lease.payloadHash() != null) {
                 nonce = UUID.randomUUID();
-                message = discord.render(lease.route(), nonce, valid);
+                message = discord.render(lease.route(), nonce, valid, lease.target(), lease.profile());
                 payloadHash = discord.fingerprint(message, valid);
             }
         }

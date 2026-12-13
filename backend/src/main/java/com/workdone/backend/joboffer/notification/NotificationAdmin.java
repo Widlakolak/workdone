@@ -33,19 +33,31 @@ class NotificationAdmin {
         var counts = db.queryForList("SELECT state,count(*) AS total FROM notification_outbox GROUP BY state");
         var control = db.queryForMap("SELECT cooldown_until FROM notification_control");
         var unresolved = db.queryForList("""
-                SELECT id,route,state,generation,attempts,transport,last_error,created_at
-                FROM notification_outbox WHERE state IN ('UNKNOWN','DEAD_LETTER') AND id>? ORDER BY id LIMIT 20
+                SELECT n.id,n.route,n.state,n.generation,n.attempts,n.transport,n.last_error,n.created_at,
+                    p.profile_key,n.search_profile_revision,n.configuration_revision,n.configuration_activation_version,
+                    n.delivery_target,n.discord_channel_id,n.cycle_date
+                FROM notification_outbox n LEFT JOIN search_profile p ON p.id=n.search_profile_id
+                WHERE n.state IN ('UNKNOWN','DEAD_LETTER') AND n.id>? ORDER BY n.id LIMIT 20
                 """, after);
+        var cycles = db.queryForList("""
+                SELECT DISTINCT ON (p.profile_key) p.profile_key,c.cycle_date,c.due_at,
+                    c.configuration_revision,c.configuration_activation_version
+                FROM notification_digest_cycle c JOIN search_profile p ON p.id=c.search_profile_id
+                ORDER BY p.profile_key,c.cycle_date DESC
+                """);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
-                "dispatcherEnabled", enabled, "counts", counts, "control", control, "unresolved", unresolved));
+                "dispatcherEnabled", enabled, "counts", counts, "control", control, "unresolved", unresolved,
+                "profileDigestCycles", cycles));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<?> detail(@PathVariable long id) {
         var items = db.queryForList("""
                 SELECT n.route,n.state,n.generation,n.attempts,n.transport,n.last_error,n.message_id,n.sent_at,
-                    i.offer_id,i.revision_id,i.position,i.cancelled
+                    p.profile_key,n.search_profile_revision,n.configuration_revision,n.configuration_activation_version,
+                    n.delivery_target,n.discord_channel_id,n.cycle_date,i.offer_id,i.revision_id,i.position,i.cancelled
                 FROM notification_outbox n JOIN notification_item i ON i.notification_id=n.id
+                LEFT JOIN search_profile p ON p.id=n.search_profile_id
                 WHERE n.id=? ORDER BY i.position
                 """, id);
         if (items.isEmpty()) return ResponseEntity.notFound().build();

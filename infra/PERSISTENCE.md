@@ -188,6 +188,73 @@ Sukces zwraca 204, błędna decyzja 400, a niezgodność ID, stanu lub generacji
 liczbę prób i decyzję w nieedytowalnym `notification_recovery`.
 Nie zapisuję treści HTTP, tokenów ani adresów webhooków w outboxie.
 
+### V23 - powiadomienia dla profili wyszukiwania
+
+Pole `settings.notifications` jest opcjonalne w rewizji profilu. Brak pola
+lub `null` dziedziczy dotychczasowe ustawienia globalne Discorda i globalny
+harmonogram digestu. `{"enabled":false}` wyłącza dostawy dla profilu.
+Ustawienia profilu dotyczą aktualnych ocen strukturalnych. W trybie LEGACY
+obowiązuje globalny routing.
+
+Utwórz rewizję przez `POST /api/admin/config/profiles/{key}/revisions` z
+`expectedLatestRevision` oraz pełnym obiektem `settings`. Przykładowe
+`settings.notifications` dla digestu wygląda tak.
+
+```json
+{
+  "enabled": true,
+  "channelId": "123456789012345678",
+  "mode": "DIGEST",
+  "schedule": {"days": ["MONDAY", "FRIDAY"], "time": "18:00"},
+  "maxOffers": 10
+}
+```
+
+Wskaż rewizję profilu w nowej rewizji konfiguracji i aktywuj ją przez
+dotychczasowe API. `GET /api/admin/config/revisions/{revision}/profiles/{key}`
+pokazuje ustawienia zapisane dla danego profilu. Kanał jest identyfikatorem
+kanału Discord używanym przez Bot API. Token bota pochodzi z bieżących
+ustawień środowiskowych. Kilka profili może podać ten sam kanał.
+
+- `INSTANT` rezerwuje oferty z istniejącą zgodą na trasę natychmiastową.
+  Limit `maxOffers` od 1 do 20 dotyczy rezerwacji w dobie warszawskiej i
+  obejmuje także trasę `PENDING` z panelu. Limit pozostaje w bazie po
+  restarcie i zmianie rewizji. Pomiń `schedule` dla `INSTANT`.
+- `DIGEST` zbiera do `maxOffers` ofert z istniejącą zgodą na digest,
+  według priorytetu i UUID. Wymaga jednego czasu `HH:mm` oraz listy od
+  jednego do siedmiu różnych dni tygodnia. Obie wartości odnoszą się do
+  `Europe/Warsaw`. Brakująca przy wiosennej zmianie czasu godzina
+  przesuwa się o długość przerwy. Jesienią obowiązuje pierwsze wystąpienie
+  powtórzonej godziny.
+- Scheduler co minutę sprawdza ostatni należny termin każdego profilu,
+  także po restarcie. Bierze pod uwagę oferty ocenione do czasu tego
+  terminu. Starszych cykli po dłuższej przerwie nie odtwarza. Klucz cyklu
+  to profil i lokalna data. Zapis cyklu, także pustego, oraz rezerwacje
+  jego ofert zatwierdzają się razem. Kolejna aktywacja konfiguracji tego
+  samego dnia nie uruchamia drugi raz zakończonego cyklu profilu.
+
+Oferta trafia wyłącznie do profilu głównego z bieżącej zapisanej oceny.
+Wspólny klucz oferty w `notification_item` chroni przed ponowną rezerwacją
+na innej trasie i po zmianie profilu. Wiadomości zawierają klucz profilu.
+Digest dziedziczony wybiera łącznie do 20 ofert, a części przypisuje
+poszczególnym profilom, również gdy współdzielą kanał. Ponowienie części
+digestu profilowego zachowuje kolejność w obrębie tego profilu. Wspólny
+cooldown po odpowiedzi 429 obowiązuje dla wszystkich tras.
+
+Nowe wpisy outboxa zapisują wersję aktywacji konfiguracji, rewizję profilu,
+logiczny cel (`PROFILE_CHANNEL`, `GLOBAL_INSTANT` lub `GLOBAL_DIGEST`) i
+skrót adresu dostawy. Zmiana aktywacji unieważnia stary wpis strukturalny
+przed kolejną próbą zgodnie z kontrolą bieżącej oceny z 06A. Zmiana
+globalnego adresu blokuje wysyłkę oczekującego wpisu ze skrótem poprzedniego
+adresu. Rozpoczęte żądanie używa przypiętego adresu. Wpisy V22 zachowują
+stan i skład. Jeżeli podjęły już próbę, ponowienie wymaga zgodności
+oryginalnego skrótu żądania.
+
+Diagnostyka `GET /api/admin/notifications` pokazuje ostatnie cykle
+profili w `profileDigestCycles`. W tym widoku i w szczegółach wpisu
+`GET /api/admin/notifications/{id}` widać wersje konfiguracji, profil
+i cel dostawy. Adresy webhooków i tokeny pozostają w środowisku aplikacji.
+
 ## V9 i okno przełączenia
 
 V1–V8 są zachowane. Podczas V9 zostaje dodana jedna migawka
@@ -232,9 +299,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22 → V23. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V22.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V23.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh

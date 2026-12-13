@@ -1,10 +1,13 @@
 package com.workdone.backend.joboffer.storage;
 
 import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +40,10 @@ public interface OfferStore {
     List<NotificationCandidate> notificationCandidates(MatchingBand band);
 
     void enqueueDigest(List<List<NotificationCandidate>> parts);
+
+    List<NotificationCandidate> profileDigestCandidates(DigestCycle cycle, int limit);
+
+    void enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts);
 
     List<NotificationCandidate> lockForDelivery(long notificationId, NotificationRoute route);
 
@@ -71,7 +78,14 @@ public interface OfferStore {
         }
     }
 
-    record NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility) {
+    record DigestCycle(UUID profileId, long activationVersion, LocalDate date, Instant dueAt) {}
+
+    record NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility,
+                                 SearchProfile.Key profile) {
+        public NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility) {
+            this(revisionId, offer, eligibility, null);
+        }
+
         public NotificationCandidate(long revisionId, JobOfferRecord offer) { this(revisionId, offer, null); }
     }
 
