@@ -6,6 +6,10 @@ SET LOCAL IntervalStyle = 'iso_8601';
 SET LOCAL extra_float_digits = 3;
 SET LOCAL bytea_output = 'hex';
 
+-- Versions are checked by extensions.sql. Only pgvector changes version on restore.
+SELECT 'extension', extname, extnamespace::regnamespace
+FROM pg_catalog.pg_extension ORDER BY extname COLLATE "C";
+
 -- Hash complete rows without exporting their content. Process fixed batches of
 -- distinct hashes so that string_agg remains bounded even for large tables.
 SELECT format($sql$

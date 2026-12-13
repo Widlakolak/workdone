@@ -6,7 +6,17 @@ Przełączenie produkcji wymaga osobnego okna i decyzji właściciela.
 
 ## Zgodność
 
-WorkDone używa rozszerzeń `uuid-ossp` i `vector`. V1 tworzy indeks HNSW
+W czystej bazie z obrazu PostgreSQL 15.4 jest `plpgsql` 1.0.
+Migracja V1 dodaje `uuid-ossp` 1.1 i `vector`. Po starcie backendu
+z inicjalizacją magazynu wektorów Spring AI występuje także `hstore` 1.8.
+Preflight dopuszcza zarówno obecność, jak i brak `hstore`. Sprawdza wersje
+i schematy rozszerzeń oraz pliki i wersje domyślne w obrazie PG17.
+Obsługiwane źródłowe wersje pgvector to 0.5.x, 0.6.x, 0.7.x i 0.8.0–0.8.2.
+W przypadku innego rozszerzenia skrypt podaje jego nazwę, wersję i schemat.
+Przed ponowieniem próby sprawdź jego zgodność z PG17 i sposób odtworzenia
+na osobnej kopii. Zachowaj rozszerzenia źródła.
+
+V1 tworzy indeks HNSW
 `idx_offers_embedding` z `vector_cosine_ops` i wektorem 768D. V3 zmienia
 go na 1024D, V6 dodaje cache 1024D, a V18 cache semantyczny 384D.
 `pg_restore` odbudowuje indeksy pod PostgreSQL 17 z pgvector 0.8.2.

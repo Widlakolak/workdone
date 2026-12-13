@@ -73,6 +73,19 @@ sql -f - < "$infra/test/current-offer-fixture.sql"
 sql -f - < "$infra/test/pg17-rehearsal-fixture.sql"
 [ "$(sql -c "SELECT vector_dims(embedding) FROM job_offers WHERE fingerprint='fixture-07a-embedding'")" = 1024 ]
 
+# Probe extension policy in a separate database. The real source includes Spring AI's hstore.
+sql -c 'CREATE DATABASE extension_fixture'
+extension_sql() {
+    d exec -i "$source" psql -X -v ON_ERROR_STOP=1 -Atq -U fixture -d extension_fixture "$@"
+}
+reject 'Missing required extension uuid-ossp' prepare "$source" extension_fixture fixture "$scratch" "$backend"
+extension_sql -c 'CREATE EXTENSION "uuid-ossp"'
+reject 'Missing required extension vector' prepare "$source" extension_fixture fixture "$scratch" "$backend"
+extension_sql -c 'CREATE EXTENSION vector'
+extension_sql -f - < "$infra/pg17/extensions.sql"
+extension_sql -c 'CREATE EXTENSION pgcrypto'
+reject 'Unreviewed extension pgcrypto version 1.3 in schema public' prepare "$source" extension_fixture fixture "$scratch" "$backend"
+
 ln -s "$scratch/pg15" "$scratch/production-alias"
 reject 'inside PGDATA' prepare "$source" workdone fixture "$scratch/production-alias" "$backend"
 run=$(rehearse prepare "$source" workdone fixture "$scratch" "$backend")
@@ -90,6 +103,7 @@ rehearse restore "$run"
 target=$(cat "$run/target.id")
 [ "$(d inspect --format '{{.HostConfig.NetworkMode}}' "$target")" = none ]
 [ "$(d exec "$target" psql -X -Atqc 'SHOW server_version_num' -U fixture -d workdone_rehearsal | cut -c1-2)" = 17 ]
+grep -Fxq "$(printf 'extension\thstore\t1.8')" "$run/restored.validation"
 grep -Fq "$(printf 'state\tnotification_outbox.state\tUNKNOWN\t1')" "$run/restored.tsv"
 grep -Fq "$(printf 'state\toffer_ai_attempt.state\tUNKNOWN\t1')" "$run/restored.tsv"
 reject 'Target already exists' restore "$run"

@@ -86,15 +86,9 @@ prepare() {
     # No relocation or role/ACL replay is attempted by the rehearsal.
     [ "$(source_sql -c "SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default','pg_global')")" = 0 ] \
         || fail 'Custom tablespaces require a separate migration plan'
+    source_sql -f - < "$here/extensions.sql"
     [ "$(source_sql -c "SELECT count(*) FROM pg_namespace WHERE nspname NOT IN ('public','information_schema') AND nspname !~ '^pg_'")" = 0 ] \
         || fail 'Non-public schemas require a separate migration plan'
-    [ "$(source_sql -c "SELECT string_agg(extname, ',' ORDER BY extname COLLATE \"C\") FROM pg_extension")" = 'plpgsql,uuid-ossp,vector' ] \
-        || fail 'Unexpected extension inventory'
-    source_vector=$(source_sql -c "SELECT extversion FROM pg_extension WHERE extname='vector'")
-    case "$source_vector" in
-        0.[5-7].[0-9]*|0.8.[012]) ;;
-        *) fail "Source pgvector $source_vector is outside the supported upgrade range";;
-    esac
     [ "$(source_sql -c "SELECT count(*) FROM public.flyway_schema_history WHERE success AND version IS NOT NULL")" -gt 0 ] \
         || fail 'Successful Flyway history is required'
     [ "$(source_sql -c 'SELECT count(*) FROM public.flyway_schema_history WHERE NOT success')" = 0 ] \
@@ -112,15 +106,35 @@ EOF_LOCALE
     done
     probe=$(d run --rm --pull never --network none --read-only --entrypoint sh "$image" -ec '
         postgres --version
-        grep -E "^default_version[[:space:]]*=" "$(pg_config --sharedir)/extension/vector.control"
-        test -r "$(pg_config --sharedir)/extension/uuid-ossp.control"
-        for value in "$@"; do
-            result=$(LC_ALL="$value" locale charmap 2>&1)
-            case "$result" in *"Cannot set"*) exit 1;; esac
+        share=$(pg_config --sharedir)
+        lib=$(pg_config --pkglibdir)
+        for extension in plpgsql uuid-ossp vector hstore; do
+            control="$share/extension/$extension.control"
+            for file in "$control" "$lib/$extension.so"; do
+                if [ ! -r "$file" ]; then
+                    echo "PG17: Missing target extension file $file" >&2
+                    exit 1
+                fi
+            done
+            version=$(grep -E "^default_version[[:space:]]*=" "$control") || {
+                echo "PG17: Missing default_version in $control" >&2
+                exit 1
+            }
+            printf "%s:" "$extension"
+            printf "%s\n" "$version" | grep -Eo "[0-9]+([.][0-9]+)+"
         done
-    ' sh "$collate" "$ctype") || fail 'Target image is missing an extension or source locale'
-    printf '%s\n' "$probe" | grep -Eq '^postgres \(PostgreSQL\) 17\.' || fail 'Expected PostgreSQL 17 image'
-    printf '%s\n' "$probe" | grep -Eq "^default_version *= *'0[.]8[.]2'$" || fail 'Expected pgvector 0.8.2 image'
+        for value in "$@"; do
+            if ! error=$(LC_ALL="$value" locale charmap 2>&1 >/dev/null) || [ -n "$error" ]; then
+                echo "PG17: Target locale $value is unavailable: $error" >&2
+                exit 1
+            fi
+        done
+    ' sh "$collate" "$ctype") || fail 'Target image probe failed'
+    printf '%s\n' "$probe" | grep -Eq '^postgres \(PostgreSQL\) 17\.' || fail "Expected PostgreSQL 17 image, found $probe"
+    for spec in plpgsql:1.0 uuid-ossp:1.1 vector:0.8.2 hstore:1.8; do
+        printf '%s\n' "$probe" | grep -Fxq "$spec" \
+            || fail "Expected target extension $spec, found $probe"
+    done
 
     available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
     [ "${available:-0}" -ge 1310720 ] || fail 'Require at least 1280 MiB of currently available host RAM'
@@ -224,7 +238,7 @@ write_snapshot() {
     (
         printf 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n'
         if [ -n "$snapshot" ]; then printf "SET TRANSACTION SNAPSHOT '%s';\n" "$snapshot"; fi
-        cat "$here/snapshot.sql"
+        cat "$here/extensions.sql" "$here/snapshot.sql"
         printf 'COMMIT;\n'
     ) | "$client" > "$output"
 }
