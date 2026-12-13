@@ -50,7 +50,7 @@ public class DiscordInteractionController {
     private final String guildId;
     private final String channelId;
     private final Semaphore backgroundSlot = new Semaphore(1);
-    private final Semaphore offerSlots = new Semaphore(4);
+    private final Semaphore deferredSlots = new Semaphore(4);
     private static final Map<String, Object> DEFERRED = Map.of("type", 5, "data", Map.of("flags", 64));
 
     public DiscordInteractionController(DiscordInteractionService interactionService,
@@ -120,23 +120,26 @@ public class DiscordInteractionController {
         var offers = offerActions.orElse(null);
         if (offers != null) {
             if (interaction.type() == 5 && DiscordOfferActions.isForm(action)) {
-                return defer(interaction, timestamp, response,
+                return defer(interaction, timestamp, response, action,
                         () -> offers.submit(interaction.id(), action, interaction.data().path("components")));
             }
             if (interaction.type() == 3) {
                 var modal = DiscordOfferActions.modal(action);
                 if (modal != null) return ResponseEntity.ok(modal);
                 if (decision != null) {
-                    return defer(interaction, timestamp, response, () -> offers.decide(interaction.id(), decision,
+                    return defer(interaction, timestamp, response, action, () -> offers.decide(interaction.id(), decision,
                             interaction.messageId(), controlChannel ? null : interaction.actualChannelId()));
                 }
                 if (DiscordOfferActions.isRead(action)) {
-                    return defer(interaction, timestamp, response, () -> offers.read(action));
+                    return defer(interaction, timestamp, response, action, () -> offers.read(action));
                 }
             }
         }
         if (interaction.type() != 3 || !controlChannel) return ResponseEntity.badRequest().build();
-        if (DiscordInteractionService.STATUS_ACTION.equals(action)) return respond(action);
+        if (DiscordInteractionService.STATUS_ACTION.equals(action)) {
+            return defer(interaction, timestamp, response, action,
+                    () -> message(interactionService.handleCustomId(action)));
+        }
         if (!dedupService.markIfNew(interaction.id())) {
             return ResponseEntity.ok(ephemeral("Interaction already received or temporarily unavailable."));
         }
@@ -144,16 +147,12 @@ public class DiscordInteractionController {
         if (interactionService.requiresBackground(action)) {
             return acknowledgeAndRun(action, response);
         }
-        return respond(action);
-    }
 
-    private ResponseEntity<Map<String, Object>> respond(String action) {
         try {
             return ResponseEntity.ok(ephemeral(interactionService.handleCustomId(action)));
         } catch (RuntimeException e) {
             log.warn("Discord action failed ({})", e.getClass().getSimpleName());
-            return ResponseEntity.ok(ephemeral(DiscordInteractionService.STATUS_ACTION.equals(action)
-                    ? "Raport jest chwilowo niedostępny." : "Action could not be completed."));
+            return ResponseEntity.ok(ephemeral("Action could not be completed."));
         }
     }
 
@@ -189,17 +188,20 @@ public class DiscordInteractionController {
     }
 
     private ResponseEntity<Map<String, Object>> defer(Interaction interaction, String timestamp,
-            HttpServletResponse response, Supplier<Map<String, Object>> work) throws IOException {
+            HttpServletResponse response, String action, Supplier<Map<String, Object>> work) throws IOException {
+        boolean status = DiscordInteractionService.STATUS_ACTION.equals(action);
         if (!isId(interaction.applicationId()) || interaction.token() == null
                 || !interaction.token().matches("[A-Za-z0-9._-]{1,512}")) {
             return ResponseEntity.badRequest().build();
         }
-        if (!offerSlots.tryAcquire()) {
-            return ResponseEntity.ok(ephemeral("Trwa obsługa innych ofert. Spróbuj ponownie za chwilę."));
+        if (!deferredSlots.tryAcquire()) {
+            return ResponseEntity.ok(ephemeral(status ? "Trwa obsługa innych akcji. Spróbuj ponownie za chwilę."
+                    : "Trwa obsługa innych ofert. Spróbuj ponownie za chwilę."));
         }
         boolean started = false;
         try {
-            if (!dedupService.markIfNew(interaction.id())) return ResponseEntity.ok(DEFERRED);
+            // Status is read-only and can be acknowledged without a database round trip.
+            if (!status && !dedupService.markIfNew(interaction.id())) return ResponseEntity.ok(DEFERRED);
             response.setStatus(HttpServletResponse.SC_OK);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.getOutputStream().write(objectMapper.writeValueAsBytes(DEFERRED));
@@ -211,22 +213,23 @@ public class DiscordInteractionController {
                     try {
                         message = work.get();
                     } catch (RuntimeException error) {
-                        log.warn("Discord offer action failed ({})", error.getClass().getSimpleName());
-                        message = message("Akcja jest chwilowo niedostępna. Spróbuj ponownie.");
+                        log.warn("Discord deferred action failed ({})", error.getClass().getSimpleName());
+                        message = message(status ? "Raport jest chwilowo niedostępny."
+                                : "Akcja jest chwilowo niedostępna. Spróbuj ponownie.");
                     }
                     if (message != null && clock.instant().isBefore(expires)) {
                         replies.editOriginal(interaction.applicationId(), interaction.token(), message);
                     }
                 } catch (RuntimeException error) {
-                    log.warn("Discord offer response failed ({})", error.getClass().getSimpleName());
+                    log.warn("Discord deferred response failed ({})", error.getClass().getSimpleName());
                 } finally {
-                    offerSlots.release();
+                    deferredSlots.release();
                 }
             });
             started = true;
             return null;
         } finally {
-            if (!started) offerSlots.release();
+            if (!started) deferredSlots.release();
         }
     }
 
