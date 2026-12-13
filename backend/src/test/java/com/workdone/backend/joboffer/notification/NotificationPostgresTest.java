@@ -10,8 +10,11 @@ import com.workdone.backend.common.util.RestClientConfig;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.dao.DataAccessException;
@@ -19,20 +22,22 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.client.RestClient;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static com.workdone.backend.joboffer.analysis.MatchingBand.*;
 import static com.workdone.backend.joboffer.notification.NotificationAdmin.*;
@@ -54,6 +59,7 @@ class NotificationPostgresTest {
     private AnnotationConfigApplicationContext context;
     private OfferStore offers;
     private NotificationOutbox queue;
+    private DiscordDelivery delivery;
     private NotificationDispatcher dispatcher;
     private NotificationAdmin admin;
     private OfferNotifications notifications;
@@ -81,6 +87,7 @@ class NotificationPostgresTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/fixture", http -> {
             try (http) {
+                assertThat(DB.queryForObject("SELECT count(*) FROM notification_outbox WHERE state='SENDING'", Integer.class)).isOne();
                 requests.add(http.getRequestURI() + " " + new String(http.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 var status = statuses.remove();
                 String body = status == 429 ? "{\"retry_after\": 12.5}" : "{\"id\":\"1234567\"}";
@@ -128,19 +135,12 @@ class NotificationPostgresTest {
         context.registerBean(Clock.class, Clock::systemUTC);
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.register(Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
-                NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class, OfferNotifications.class);
-        context.registerBean(DiscordDelivery.class, () -> {
-            var builder = context.getBean("jobProviderRestClientBuilder", RestClient.Builder.class).clone();
-            builder.requestInterceptor((request, body, execution) -> {
-                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-                assertThat(DB.queryForObject("SELECT count(*) FROM notification_outbox WHERE state='SENDING'", Integer.class)).isOne();
-                return execution.execute(request, body);
-            });
-            return new DiscordDelivery(context.getBean(WorkDoneProperties.class), new OfferContentBuilder(), new ObjectMapper(), builder);
-        });
+                NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
+                DiscordDelivery.class, OfferNotifications.class);
         context.refresh();
         offers = context.getBean(OfferStore.class);
         queue = context.getBean(NotificationOutbox.class);
+        delivery = context.getBean(DiscordDelivery.class);
         dispatcher = context.getBean(NotificationDispatcher.class);
         admin = context.getBean(NotificationAdmin.class);
         notifications = context.getBean(OfferNotifications.class);
@@ -214,8 +214,9 @@ class NotificationPostgresTest {
             expire(next);
             restart();
             assertThat(queue.claim()).isNull();
-            queue.settle(next, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "42", 0));
             assertThat(state(old.id())).isEqualTo("UNKNOWN");
+            queue.settle(next, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "42", 0));
+            assertThat(state(old.id())).isEqualTo("SENT");
             assertThat(requests).isEmpty();
         }
     }
@@ -338,7 +339,7 @@ class NotificationPostgresTest {
         assertThat(admin.recover(id, retry, () -> "owner").getStatusCode().value()).isEqualTo(204);
         dispatcher.dispatch();
         assertThat(requests).isEmpty();
-        assertThat(state(id)).isEqualTo("DEAD_LETTER");
+        assertThat(state(id)).isEqualTo("UNKNOWN");
     }
 
     @Test
@@ -378,6 +379,138 @@ class NotificationPostgresTest {
                 .isEqualTo("owner");
         assertThatThrownBy(() -> DB.update("DELETE FROM notification_recovery WHERE notification_id=?", id))
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void expiredLeaseCannotStartHttpAfterSendingWasCommitted() {
+        var item = observe("stale sender");
+        finish(item, INSTANT, 90);
+        var lease = queue.claim();
+        var message = queue.begin(lease);
+        assertThat(message).isNotNull();
+        expire(lease);
+
+        var outcome = delivery.send(message, DiscordDelivery.deadline(), () -> queue.canSend(lease));
+
+        assertThat(outcome.error()).isEqualTo("HTTP_NOT_STARTED");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void wholeHttpDeadlineCancelsTricklingBodyAndPreservesRateLimitHeader() throws Exception {
+        var streamClosed = new CountDownLatch(1);
+        server.createContext("/slow-rate-limit", http -> {
+            try (http) {
+                http.getRequestBody().readAllBytes();
+                http.getResponseHeaders().set("Retry-After", "30");
+                http.sendResponseHeaders(429, 0);
+                for (int i = 0; i < 80; i++) {
+                    http.getResponseBody().write(' ');
+                    http.getResponseBody().flush();
+                    Thread.sleep(100);
+                }
+            } catch (IOException cancelled) {
+                streamClosed.countDown();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            var item = observe("slow response");
+            var channel = new WorkDoneProperties.Webhook(true,
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/slow-rate-limit");
+            var properties = new WorkDoneProperties(null, null, null,
+                    new WorkDoneProperties.Discord(null, null, channel, channel), null, null);
+            var transport = new DiscordDelivery(properties, new OfferContentBuilder(), new ObjectMapper(),
+                    context.getBean("jobProviderHttpClient", CloseableHttpClient.class));
+            var message = transport.render(OfferStore.NotificationRoute.INSTANT, UUID.randomUUID(),
+                    List.of(new OfferStore.NotificationCandidate(item.revisionId(), item.offer())));
+            long start = System.nanoTime();
+            var outcome = transport.send(message, start + Duration.ofSeconds(2).toNanos(), () -> true);
+
+            assertThat(outcome.error()).isEqualTo("HTTP_429");
+            assertThat(outcome.cooldownSeconds()).isEqualTo(30);
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+            assertThat(streamClosed.await(3, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            server.removeContext("/slow-rate-limit");
+        }
+    }
+
+    @Test
+    void lateResponseCannotOverwriteRecoveredGenerationAndLate429StillSetsCooldown() {
+        var item = observe("late");
+        finish(item, INSTANT, 90);
+        var original = queue.claim();
+        assertThat(queue.begin(original)).isNotNull();
+        expire(original);
+        assertThat(queue.claim()).isNull();
+        var retry = new Decision(Unresolved.UNKNOWN, 0, Action.RETRY, true, null);
+        assertThat(admin.recover(original.id(), retry, () -> "owner").getStatusCode().value()).isEqualTo(204);
+        var replacement = queue.claim();
+        assertThat(queue.begin(replacement)).isNotNull();
+
+        queue.settle(original, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "42", 0));
+        queue.settle(original, new DiscordDelivery.Outcome(DiscordDelivery.State.RETRY_WAIT, "HTTP_429", null, 30));
+
+        assertThat(state(original.id())).isEqualTo("SENDING");
+        assertThat(DB.queryForObject("SELECT message_id FROM notification_outbox WHERE id=?", String.class, original.id())).isNull();
+        assertThat(DB.queryForObject("SELECT cooldown_until > now()+interval '20 seconds' FROM notification_control",
+                Boolean.class)).isTrue();
+        queue.settle(replacement, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "43", 0));
+        assertThat(DB.queryForObject("SELECT message_id FROM notification_outbox WHERE id=?", String.class, replacement.id()))
+                .isEqualTo("43");
+    }
+
+    @Test
+    void late429ForExpiredCurrentAttemptMakesItSafeToRetry() {
+        var item = observe("late rate limit");
+        finish(item, INSTANT, 90);
+        var lease = queue.claim();
+        assertThat(queue.begin(lease)).isNotNull();
+        expire(lease);
+
+        queue.settle(lease, new DiscordDelivery.Outcome(DiscordDelivery.State.RETRY_WAIT, "HTTP_429", null, 30));
+
+        assertThat(state(lease.id())).isEqualTo("RETRY_WAIT");
+        assertThat(queue.claim()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void changedDigestCannotReuseUncertainSendAndKeepsOriginalMembershipForConfirmation(boolean removeMember) {
+        var first = observe("first stable member");
+        var second = observe("second stable member");
+        finish(first, DIGEST, 83);
+        finish(second, DIGEST, 82);
+        notifications.digest();
+        statuses.add(502);
+        dispatcher.dispatch();
+        long id = id(first);
+        assertThat(state(id)).isEqualTo("UNKNOWN");
+        assertThat(id(second)).isEqualTo(id);
+        var nonce = DB.queryForObject("SELECT nonce FROM notification_outbox WHERE id=?", UUID.class, id);
+        var fingerprint = DB.queryForObject("SELECT payload_sha256 FROM notification_outbox WHERE id=?", String.class, id);
+        if (removeMember) offers.decideById(second.offerId(), OfferStore.Decision.REJECTED);
+        else DB.update("UPDATE offer_lifecycle SET priority_score=79 WHERE offer_id=?", second.offerId());
+        var retry = new Decision(Unresolved.UNKNOWN, 0, Action.RETRY, true, null);
+        assertThat(admin.recover(id, retry, () -> "owner").getStatusCode().value()).isEqualTo(204);
+
+        restart();
+        dispatcher.dispatch();
+
+        assertThat(requests).hasSize(1);
+        assertThat(state(id)).isEqualTo("UNKNOWN");
+        assertThat(DB.queryForObject("SELECT nonce FROM notification_outbox WHERE id=?", UUID.class, id)).isEqualTo(nonce);
+        assertThat(DB.queryForObject("SELECT payload_sha256 FROM notification_outbox WHERE id=?", String.class, id))
+                .isEqualTo(fingerprint);
+        assertThat(DB.queryForObject("SELECT cancelled FROM notification_item WHERE offer_id=?", Boolean.class, second.offerId())).isFalse();
+        var confirm = new Decision(Unresolved.UNKNOWN, 1, Action.CONFIRM_SENT, false, "12345");
+        assertThat(admin.recover(id, confirm, () -> "owner").getStatusCode().value()).isEqualTo(204);
+        assertThat(DB.queryForObject("SELECT notification_state FROM offer_lifecycle WHERE offer_id=?", String.class, second.offerId()))
+                .isEqualTo("DELIVERED");
+        assertThat(DB.queryForList("SELECT action FROM notification_recovery WHERE notification_id=? ORDER BY generation", String.class, id))
+                .containsExactly("RETRY", "CONFIRM_SENT");
     }
 
     private OfferStore.Claim observe(String title) {

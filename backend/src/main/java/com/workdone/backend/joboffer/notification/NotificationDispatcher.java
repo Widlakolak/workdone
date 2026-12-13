@@ -19,7 +19,8 @@ class NotificationDispatcher {
     public void dispatch() {
         var lease = outbox.claim();
         if (lease == null) return;
+        long deadline = DiscordDelivery.deadline();
         var message = outbox.begin(lease);
-        if (message != null) outbox.settle(lease, discord.send(message));
+        if (message != null) outbox.settle(lease, discord.send(message, deadline, () -> outbox.canSend(lease)));
     }
 }

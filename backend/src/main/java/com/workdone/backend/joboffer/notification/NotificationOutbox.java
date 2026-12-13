@@ -16,12 +16,14 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
+import static com.workdone.backend.joboffer.notification.DiscordDelivery.HTTP_BUDGET_SECONDS;
 import static com.workdone.backend.joboffer.notification.DiscordDelivery.State.*;
 
 @Repository
 @RequiredArgsConstructor
 class NotificationOutbox {
-    record Lease(long id, UUID token, UUID nonce, NotificationRoute route, int attempts, String transport) {}
+    record Lease(long id, UUID token, UUID nonce, NotificationRoute route, int attempts, String transport,
+                 int generation, String payloadHash, boolean retryUnknown) {}
 
     private final JdbcTemplate db;
     private final OfferStore offers;
@@ -60,7 +62,8 @@ class NotificationOutbox {
                 FROM next WHERE n.id=next.id RETURNING n.*
                 """, (rs, row) -> new Lease(rs.getLong("id"), rs.getObject("lease_token", UUID.class),
                 rs.getObject("nonce", UUID.class), NotificationRoute.valueOf(rs.getString("route")),
-                rs.getInt("attempts"), rs.getString("transport"))).stream().findFirst().orElse(null);
+                rs.getInt("attempts"), rs.getString("transport"), rs.getInt("generation"),
+                rs.getString("payload_sha256"), rs.getBoolean("retry_unknown"))).stream().findFirst().orElse(null);
     }
 
     @Transactional
@@ -72,39 +75,61 @@ class NotificationOutbox {
         if (locked.isEmpty()) return null;
         var valid = offers.lockForDelivery(lease.id(), lease.route()).stream().filter(this::current).toList();
         if (valid.isEmpty() || !discord.enabled(lease.route())) {
-            db.update("""
-                    UPDATE notification_outbox SET state='CANCELLED', lease_token=NULL, lease_until=NULL, last_error=?
-                    WHERE id=?
-                    """, valid.isEmpty() ? "INELIGIBLE" : "ROUTE_DISABLED", lease.id());
+            stopBeforeHttp(lease, valid.isEmpty() ? "INELIGIBLE" : "ROUTE_DISABLED", "CANCELLED");
             return null;
         }
-        // Persist exactly which lines participate in this attempt, even if a
-        // decision or a new revision arrives during HTTP.
+        var message = discord.render(lease.route(), lease.nonce(), valid);
+        if (lease.transport() != null && !message.transport().name().equals(lease.transport())) {
+            stopBeforeHttp(lease, "TRANSPORT_CHANGED", "DEAD_LETTER");
+            return null;
+        }
         var included = valid.stream().map(item -> UUID.fromString(item.offer().id())).toList();
+        String payloadHash = discord.fingerprint(message, valid);
+        UUID nonce = lease.nonce();
+        if (!payloadHash.equals(lease.payloadHash())) {
+            if (lease.retryUnknown()) {
+                stopBeforeHttp(lease, "PAYLOAD_CHANGED", "DEAD_LETTER");
+                return null;
+            }
+            if (lease.payloadHash() != null) {
+                nonce = UUID.randomUUID();
+                message = discord.render(lease.route(), nonce, valid);
+                payloadHash = discord.fingerprint(message, valid);
+            }
+        }
+        int started = db.update("""
+                UPDATE notification_outbox SET state='SENDING', lease_until=clock_timestamp()+interval '60 seconds',
+                    attempts=attempts+1, transport=?, send_token=lease_token, nonce=?, payload_sha256=?
+                WHERE id=? AND lease_token=? AND generation=? AND lease_until>clock_timestamp()
+                """, message.transport().name(), nonce, payloadHash, lease.id(), lease.token(), lease.generation());
+        if (started == 0) return null;
+        // Keep the original membership if an unresolved message can no longer be replayed.
         var members = db.queryForList("SELECT offer_id FROM notification_item WHERE notification_id=? AND NOT cancelled",
                 UUID.class, lease.id());
         for (var member : members) {
             if (!included.contains(member)) db.update("UPDATE notification_item SET cancelled=true WHERE offer_id=?", member);
         }
-        var message = discord.render(lease.route(), lease.nonce(), valid);
-        if (lease.transport() != null && !message.transport().name().equals(lease.transport())) {
-            db.update("""
-                    UPDATE notification_outbox SET state='DEAD_LETTER', lease_token=NULL, lease_until=NULL,
-                        last_error='TRANSPORT_CHANGED' WHERE id=?
-                    """, lease.id());
-            return null;
-        }
-        int started = db.update("""
-                UPDATE notification_outbox SET state='SENDING', lease_until=clock_timestamp()+interval '60 seconds',
-                    attempts=attempts+1, transport=?
-                WHERE id=? AND lease_token=? AND lease_until>clock_timestamp()
-                """, message.transport().name(), lease.id(), lease.token());
-        if (started == 0) return null;
         db.update("""
                 UPDATE offer_lifecycle l SET notification_state='UNKNOWN', notification_attempted_at=statement_timestamp()
                 FROM notification_item i WHERE i.offer_id=l.offer_id AND i.notification_id=? AND NOT i.cancelled
                 """, lease.id());
         return message;
+    }
+
+    private void stopBeforeHttp(Lease lease, String error, String state) {
+        db.update("""
+                UPDATE notification_outbox SET state=?, lease_token=NULL, lease_until=NULL, last_error=?
+                WHERE id=? AND lease_token=? AND lease_until>clock_timestamp()
+                """, lease.retryUnknown() ? "UNKNOWN" : state, error, lease.id(), lease.token());
+    }
+
+    public boolean canSend(Lease lease) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS (SELECT FROM notification_outbox n CROSS JOIN notification_control c
+                    WHERE n.id=? AND n.generation=? AND n.lease_token=? AND n.state='SENDING'
+                        AND n.lease_until>clock_timestamp()+? * interval '1 second'
+                        AND (c.cooldown_until IS NULL OR c.cooldown_until<=clock_timestamp()))
+                """, Boolean.class, lease.id(), lease.generation(), lease.token(), HTTP_BUDGET_SECONDS));
     }
 
     private boolean current(NotificationCandidate item) {
@@ -128,22 +153,23 @@ class NotificationOutbox {
         var state = outcome.state();
         if (state == RETRY_WAIT && lease.attempts() + 1 >= 4) state = DEAD_LETTER;
         long delay = Math.max(outcome.cooldownSeconds(), 5L << lease.attempts());
-        if (outcome.cooldownSeconds() > 0) {
-            db.queryForObject("SELECT singleton FROM notification_control FOR UPDATE", Boolean.class);
-        }
-        int changed = db.update("""
-                UPDATE notification_outbox SET state=?, lease_token=NULL, lease_until=NULL,
-                    message_id=?, last_error=?, sent_at=CASE WHEN ? THEN statement_timestamp() END,
-                    due_at=statement_timestamp()+? * interval '1 second'
-                WHERE id=? AND lease_token=? AND state='SENDING' AND lease_until>clock_timestamp()
-                """, state.name(), outcome.messageId(), outcome.error(), state == SENT, delay, lease.id(), lease.token());
-        if (changed == 0) return;
+        // A 429 remains authoritative for the shared cooldown even after operator recovery.
         if (outcome.cooldownSeconds() > 0) {
             db.update("""
                     UPDATE notification_control SET cooldown_until=greatest(cooldown_until,
                         clock_timestamp()+? * interval '1 second')
                     """, outcome.cooldownSeconds());
         }
+        if (lease.retryUnknown() && state == DEAD_LETTER) state = UNKNOWN;
+        int changed = db.update("""
+                UPDATE notification_outbox SET state=?, lease_token=NULL, lease_until=NULL, send_token=NULL,
+                    message_id=?, last_error=?, sent_at=CASE WHEN ? THEN statement_timestamp() END,
+                    due_at=statement_timestamp()+? * interval '1 second'
+                WHERE id=? AND generation=? AND send_token=?
+                    AND (state='SENDING' OR (state='UNKNOWN' AND last_error='SEND_EXPIRED'))
+                """, state.name(), outcome.messageId(), outcome.error(), state == SENT, delay,
+                lease.id(), lease.generation(), lease.token());
+        if (changed == 0) return;
         if (state == SENT) markDelivered(db, lease.id());
     }
 

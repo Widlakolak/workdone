@@ -12,10 +12,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -27,17 +30,14 @@ import static com.workdone.backend.joboffer.notification.DiscordDelivery.State.*
 import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class OfferNotificationsTest {
     private static final String WEBHOOK = "https://discard.test/webhook?wait=false&thread_id=1";
     private static final String BOT_URL = "https://discord.com/api/v10/channels/42/messages";
     private final OfferStore store = mock(OfferStore.class);
     private final OfferContentBuilder content = new OfferContentBuilder();
-    private final RestClient.Builder builder = RestClient.builder();
-    private final MockRestServiceServer http = MockRestServiceServer.bindTo(builder).build();
-    private final DiscordDelivery discord = new DiscordDelivery(properties("bot"), content, new ObjectMapper(), builder);
+    private final CloseableHttpClient http = mock(CloseableHttpClient.class);
+    private final DiscordDelivery discord = new DiscordDelivery(properties("bot"), content, new ObjectMapper(), http);
 
     @Test
     void splitsTopTwentyInStableOrderAtWholeOfferBoundariesIncludingSurrogatePairs() {
@@ -58,17 +58,20 @@ class OfferNotificationsTest {
     }
 
     @Test
-    void labelsReviewAndEmergencyAndRequestsAConfirmedWebhookMessage() {
-        var webhook = new DiscordDelivery(properties(null), content, new ObjectMapper(), builder);
+    void labelsReviewAndEmergencyAndRequestsAConfirmedWebhookMessage() throws Exception {
+        var webhook = new DiscordDelivery(properties(null), content, new ObjectMapper(), http);
         var message = webhook.render(DIGEST, UUID.randomUUID(), List.of(
                 new NotificationCandidate(31, candidate("review", 31).offer(), Eligibility.Outcome.REVIEW_REQUIRED),
                 new NotificationCandidate(32, candidate("emergency", 32).offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
         assertThat(message.payload()).doesNotContainKeys("nonce", "enforce_nonce");
         assertThat(message.payload().get("content").toString()).contains("[Do weryfikacji] review", "[Tryb awaryjny] emergency");
-        http.expect(requestTo("https://discard.test/webhook?thread_id=1&wait=true"))
-                .andRespond(withSuccess("{\"id\":\"123\"}", MediaType.APPLICATION_JSON));
-        assertThat(webhook.send(message).messageId()).isEqualTo("123");
-        http.verify();
+        when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
+            ClassicHttpRequest request = call.getArgument(0);
+            assertThat(request.getUri().toString()).isEqualTo("https://discard.test/webhook?thread_id=1&wait=true");
+            return reply(call.getArgument(1), 200, "{\"id\":\"123\"}");
+        });
+        assertThat(webhook.send(message, DiscordDelivery.deadline(), () -> true).messageId()).isEqualTo("123");
+        verify(http).execute(any(ClassicHttpRequest.class), anyHandler());
     }
 
     @Test
@@ -82,35 +85,53 @@ class OfferNotificationsTest {
 
     @ParameterizedTest
     @ValueSource(ints = {200, 204, 408, 500, 503})
-    void ambiguousBotResultDoesNotFallBackToWebhook(int status) {
+    void ambiguousBotResultDoesNotFallBackToWebhook(int status) throws Exception {
         var nonce = UUID.randomUUID();
         var items = List.of(candidate("one", 1));
         var message = discord.render(INSTANT, nonce, items);
         assertThat(message.payload()).containsEntry("enforce_nonce", true)
                 .containsEntry("nonce", discord.render(INSTANT, nonce, items).payload().get("nonce"));
         assertThat(message.payload().get("nonce").toString()).hasSize(22);
-        http.expect(requestTo(BOT_URL)).andExpect(header("Authorization", "Bot bot"))
-                .andExpect(jsonPath("$.allowed_mentions.parse").isEmpty())
-                .andExpect(jsonPath("$.components[0].components[0].custom_id").value("applied|https://jobs.test/1"))
-                .andRespond(withStatus(HttpStatusCode.valueOf(status)).body("{}"));
-        assertThat(discord.send(message).state()).isEqualTo(UNKNOWN);
-        http.verify();
+        when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
+            ClassicHttpRequest request = call.getArgument(0);
+            assertThat(request.getUri().toString()).isEqualTo(BOT_URL);
+            assertThat(request.getFirstHeader("Authorization").getValue()).isEqualTo("Bot bot");
+            var payload = new ObjectMapper().readTree(EntityUtils.toString(request.getEntity()));
+            assertThat(payload.at("/allowed_mentions/parse").isArray()).isTrue();
+            assertThat(payload.at("/allowed_mentions/parse").isEmpty()).isTrue();
+            assertThat(payload.at("/components/0/components/0/custom_id").asText()).isEqualTo("applied|https://jobs.test/1");
+            return reply(call.getArgument(1), status, "{}");
+        });
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(UNKNOWN);
+        verify(http).execute(any(ClassicHttpRequest.class), anyHandler());
     }
 
     @Test
-    void retriesOnlySafeTransportFailuresAndHonorsBothRateLimitHints() {
+    void retriesOnlySafeTransportFailuresAndHonorsBothRateLimitHints() throws Exception {
         var message = discord.render(LEGACY_FALLBACK, UUID.randomUUID(), List.of(candidate("one", 1)));
         assertThat(message.payload().get("content").toString()).contains("Rekomendacja awaryjna");
-        http.expect(requestTo(BOT_URL)).andRespond(withException(new SocketTimeoutException()));
-        http.expect(requestTo(BOT_URL)).andRespond(withException(new ConnectException()));
-        http.expect(requestTo(BOT_URL)).andRespond(withStatus(HttpStatusCode.valueOf(429)).header("Retry-After", "3")
-                .body("{\"retry_after\": 4.2}"));
-        http.expect(requestTo(BOT_URL)).andRespond(withForbiddenRequest());
-        assertThat(discord.send(message).state()).isEqualTo(UNKNOWN);
-        assertThat(discord.send(message).state()).isEqualTo(RETRY_WAIT);
-        assertThat(discord.send(message).cooldownSeconds()).isEqualTo(5);
-        assertThat(discord.send(message).state()).isEqualTo(DEAD_LETTER);
-        http.verify();
+        when(http.execute(any(ClassicHttpRequest.class), anyHandler()))
+                .thenThrow(new SocketTimeoutException(), new ConnectException())
+                .thenAnswer(call -> reply(call.getArgument(1), 429, "{\"retry_after\": 4.2}"))
+                .thenAnswer(call -> reply(call.getArgument(1), 403, "{}"));
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(UNKNOWN);
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(RETRY_WAIT);
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).cooldownSeconds()).isEqualTo(5);
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(DEAD_LETTER);
+        verify(http, times(4)).execute(any(ClassicHttpRequest.class), anyHandler());
+    }
+
+    private static HttpClientResponseHandler<DiscordDelivery.Outcome> anyHandler() {
+        return any();
+    }
+
+    private static DiscordDelivery.Outcome reply(HttpClientResponseHandler<DiscordDelivery.Outcome> handler,
+                                                   int status, String body) throws Exception {
+        try (var response = new BasicClassicHttpResponse(status)) {
+            if (status == 429) response.setHeader("Retry-After", "3");
+            response.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
+            return handler.handleResponse(response);
+        }
     }
 
     private WorkDoneProperties properties(String token) {

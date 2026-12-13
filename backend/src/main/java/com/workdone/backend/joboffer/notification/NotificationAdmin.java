@@ -82,11 +82,13 @@ class NotificationAdmin {
             case CANCEL -> "CANCELLED";
             case CONFIRM_SENT -> "SENT";
         };
+        boolean retry = request.action() == Action.RETRY;
         db.update("""
                 UPDATE notification_outbox SET state=?, generation=generation+1, last_error=NULL,
                     attempts=CASE WHEN ? THEN 0 ELSE attempts END, due_at=statement_timestamp(),
+                    retry_unknown=retry_unknown OR (? AND state='UNKNOWN'),
                     message_id=?, sent_at=CASE WHEN ? THEN statement_timestamp() END WHERE id=?
-                """, next, request.action() == Action.RETRY, request.messageId(), confirm, id);
+                """, next, retry, retry, request.messageId(), confirm, id);
         if (confirm) NotificationOutbox.markDelivered(db, id);
         return ResponseEntity.noContent().build();
     }

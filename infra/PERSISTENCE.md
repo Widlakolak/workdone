@@ -117,12 +117,15 @@ Kolejna część czeka na zakończenie automatycznych prób poprzedniej.
    aktywację profilu, dostępność i termin. Dla ocen strukturalnych
    sprawdzam też powiązanie z aktualną partią, konfiguracją i kandydatem.
    Zapisuję skład części i próbę w bazie, po czym zwalniam transakcję.
+   Tuż przed HTTP ponownie sprawdzam w bazie token, czas pozostały na
+   wysyłkę i cooldown. Budżet 25 sekund obejmuje nawiązanie połączenia
+   i odbiór całej odpowiedzi. Po jego upływie anuluję żądanie.
    Decyzja podjęta już podczas HTTP może minąć się z wysyłką.
-3. Dzierżawa trwa 60 sekund od rezerwacji i kolejne 60 od rozpoczęcia
-   wysyłki. Po wygaśnięciu `CLAIMED` odzyskuję zadanie. Po wygaśnięciu
-   `SENDING` ustawiam `UNKNOWN`. Spóźniona odpowiedź nie rozliczy nowej
-   rezerwacji. Dotyczy to również awarii po przyjęciu wiadomości przez
-   Discord, zanim udało się zapisać odpowiedź.
+3. Dzierżawa trwa 60 sekund od rezerwacji i kolejne 60 od przejścia do
+   `SENDING`. Po wygaśnięciu `CLAIMED` odzyskuję zadanie. Po wygaśnięciu
+   `SENDING` ustawiam `UNKNOWN` i zachowuję token rozpoczętej próby.
+   Spóźnioną odpowiedź zapisuję tylko dla tej próby i generacji. Potwierdzone
+   429 aktualizuje wspólny cooldown także po zmianie generacji.
 4. Tylko potwierdzenie z ID ustawia `SENT` i `DELIVERED` na powiązanych
    ofertach. Szczegółowy stan prób przechowuje outbox. Pole
    `offer_lifecycle.notification_state` po rozpoczęciu próby ma wartość
@@ -173,7 +176,12 @@ Przykład potwierdzenia dostawy z ID odczytanym w Discordzie
 - `CANCEL` zamyka `UNKNOWN` lub `DEAD_LETTER` bez ponowienia.
 - `RETRY` przywraca jedną wiadomość do kolejki z nowym budżetem prób.
   Dla `UNKNOWN` wymaga `"acknowledgeDuplicateRisk":true`. Może powstać
-  duplikat. Ponownie obowiązują kwalifikacja, kontrola transportu i cooldown.
+  duplikat. Przy ponowieniu `UNKNOWN` zachowuję nonce i porównuję skrót
+  treści, celu wysyłki i uporządkowanego składu. Jeśli oferta wypadnie albo
+  wiadomość się zmieni, wpis wraca do `UNKNOWN` bez wysyłki. Pierwotny
+  skład pozostaje dostępny do potwierdzenia. Przy zmianie treści po
+  jednoznacznym niepowodzeniu używam nowego nonce. Nadal obowiązują
+  kwalifikacja, kontrola transportu i cooldown.
 
 Sukces zwraca 204, błędna decyzja 400, a niezgodność ID, stanu lub generacji
 409. W tej samej transakcji zapisuję autora, czas, poprzedni stan, błąd,

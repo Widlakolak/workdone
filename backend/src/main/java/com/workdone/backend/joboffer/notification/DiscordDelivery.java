@@ -1,25 +1,43 @@
 package com.workdone.backend.joboffer.notification;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationCandidate;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.*;
 
@@ -35,17 +53,20 @@ class DiscordDelivery {
     record Message(Transport transport, Map<String, Object> payload, NotificationRoute route) {}
 
     private final WorkDoneProperties.Discord discord;
-    private final RestClient client;
+    static final int HTTP_BUDGET_SECONDS = 25;
+    private final CloseableHttpClient client;
     private final OfferContentBuilder content;
     private final ObjectMapper json;
+    private final ObjectWriter canonicalJson;
 
     DiscordDelivery(WorkDoneProperties properties, OfferContentBuilder content, ObjectMapper json,
-                    @Qualifier("jobProviderRestClientBuilder") RestClient.Builder builder) {
+                    @Qualifier("jobProviderHttpClient") CloseableHttpClient client) {
         this.discord = properties.discord();
         this.content = content;
         this.json = json;
         // The shared Apache client disables automatic retries and redirects.
-        this.client = builder.clone().build();
+        this.client = client;
+        this.canonicalJson = json.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
     }
 
     private WorkDoneProperties.Webhook channel(NotificationRoute route) {
@@ -76,52 +97,108 @@ class DiscordDelivery {
         return new Message(Transport.WEBHOOK, payload, route);
     }
 
-    Outcome send(Message message) {
+    String fingerprint(Message message, List<NotificationCandidate> items) {
+        var members = items.stream().map(item -> List.of(item.offer().id(), item.revisionId())).toList();
+        var destination = message.transport() == Transport.BOT
+                ? List.of(discord.channelId(), discord.token())
+                : List.of(Objects.toString(channel(message.route()).url(), ""));
+        // Store only a digest of the destination, exact JSON and ordered offer revisions.
+        try {
+            var bytes = canonicalJson.writeValueAsBytes(List.of(message.transport(), destination, message.payload(), members));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (JsonProcessingException | NoSuchAlgorithmException error) {
+            throw new IllegalStateException("Cannot fingerprint Discord message", error);
+        }
+    }
+
+    static long deadline() {
+        return System.nanoTime() + TimeUnit.SECONDS.toNanos(HTTP_BUDGET_SECONDS);
+    }
+
+    Outcome send(Message message, long deadline, BooleanSupplier canSend) {
         if (message.payload().get("content").toString().length() > OfferContentBuilder.MESSAGE_LIMIT)
             return Outcome.failure(State.DEAD_LETTER, "CONTENT_TOO_LONG");
-        RestClient.RequestBodySpec request;
+        HttpPost request;
         try {
             if (message.transport() == Transport.BOT) {
-                request = client.post().uri("https://discord.com/api/v10/channels/{channel}/messages", discord.channelId())
-                        .header("Authorization", "Bot " + discord.token());
+                var target = UriComponentsBuilder.fromUriString("https://discord.com/api/v10/channels/{channel}/messages")
+                        .buildAndExpand(discord.channelId()).encode().toUri();
+                request = new HttpPost(target);
+                request.setHeader("Authorization", "Bot " + discord.token());
             } else {
                 String url = channel(message.route()).url();
                 if (!present(url)) return Outcome.failure(State.DEAD_LETTER, "NO_ENDPOINT");
                 URI target = UriComponentsBuilder.fromUri(URI.create(url)).replaceQueryParam("wait", true).build(true).toUri();
-                request = client.post().uri(target);
+                request = new HttpPost(target);
             }
-        } catch (IllegalArgumentException invalid) {
-            return Outcome.failure(State.DEAD_LETTER, "INVALID_ENDPOINT");
+            request.setEntity(new ByteArrayEntity(canonicalJson.writeValueAsBytes(message.payload()), ContentType.APPLICATION_JSON));
+        } catch (IllegalArgumentException | JsonProcessingException invalid) {
+            return Outcome.failure(State.DEAD_LETTER, "INVALID_REQUEST");
         }
-        try {
-            return request.contentType(MediaType.APPLICATION_JSON).body(message.payload()).exchange((req, response) -> {
-                int status = response.getStatusCode().value();
-                if (status == 429) {
-                    long delay = seconds(response.getHeaders().getFirst("Retry-After"));
-                    try {
-                        var body = json.readTree(response.getBody().readNBytes(65536));
-                        delay = Math.max(delay, seconds(body.path("retry_after").asText()));
-                    } catch (Exception ignored) {
-                        // A broken error body does not invalidate an explicit rate limit.
-                    }
-                    return new Outcome(State.RETRY_WAIT, "HTTP_429", null, delay == 0 ? 60 : delay);
-                }
-                if (status >= 200 && status < 300) {
-                    var body = json.readTree(response.getBody().readNBytes(65536));
-                    var id = body == null ? null : body.path("id").asText();
-                    if (id != null && id.matches("[1-9][0-9]{0,19}")) return new Outcome(State.SENT, null, id, 0);
-                    return Outcome.failure(State.UNKNOWN, "NO_MESSAGE_ID");
-                }
-                return Outcome.failure(status >= 400 && status < 500 && status != 408 ? State.DEAD_LETTER : State.UNKNOWN,
-                        "HTTP_" + status);
+
+        if (deadline - System.nanoTime() <= 0) return Outcome.failure(State.RETRY_WAIT, "HTTP_NOT_STARTED");
+        var confirmed = new AtomicReference<Outcome>();
+        var task = new FutureTask<>(() -> {
+            // Check the database from the sending thread, after the SENDING transaction commits.
+            if (!canSend.getAsBoolean() || deadline - System.nanoTime() <= 0)
+                return Outcome.failure(State.RETRY_WAIT, "HTTP_NOT_STARTED");
+            return client.execute(request, response -> {
+                var outcome = response(response, confirmed);
+                confirmed.set(outcome);
+                return outcome;
             });
-        } catch (Exception error) {
-            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConnectException || cause instanceof UnknownHostException)
-                    return Outcome.failure(State.RETRY_WAIT, "CONNECT_FAILED");
-            }
+        });
+        Thread.startVirtualThread(task);
+        try {
+            return task.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException | InterruptedException error) {
+            // Cancel Apache's actual exchange as well as the wait. This bounds slow
+            // streaming bodies, pool waits and connection setup under one deadline.
+            request.cancel();
+            task.cancel(true);
+            if (error instanceof InterruptedException) Thread.currentThread().interrupt();
+            var outcome = confirmed.get();
+            return outcome == null ? Outcome.failure(State.UNKNOWN, "HTTP_DEADLINE") : outcome;
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof Error fatal) throw fatal;
+            var outcome = confirmed.get();
+            if (outcome != null) return outcome;
+            if (error.getCause() instanceof ConnectException || error.getCause() instanceof UnknownHostException)
+                return Outcome.failure(State.RETRY_WAIT, "CONNECT_FAILED");
             return Outcome.failure(State.UNKNOWN, "UNCONFIRMED");
         }
+    }
+
+    private Outcome response(ClassicHttpResponse response, AtomicReference<Outcome> confirmed) throws IOException {
+        int status = response.getCode();
+        if (status == 429) {
+            var header = response.getFirstHeader("Retry-After");
+            long delay = header == null ? 0 : seconds(header.getValue());
+            confirmed.set(rateLimit(delay));
+            try {
+                var body = readBody(response);
+                if (body != null) delay = Math.max(delay, seconds(body.path("retry_after").asText()));
+            } catch (IOException ignored) {
+                // A broken error body does not invalidate an explicit rate limit.
+            }
+            return rateLimit(delay);
+        }
+        if (status >= 200 && status < 300) {
+            var body = readBody(response);
+            var id = body == null ? null : body.path("id").asText();
+            if (id != null && id.matches("[1-9][0-9]{0,19}")) return new Outcome(State.SENT, null, id, 0);
+            return Outcome.failure(State.UNKNOWN, "NO_MESSAGE_ID");
+        }
+        return Outcome.failure(status >= 400 && status < 500 && status != 408 ? State.DEAD_LETTER : State.UNKNOWN,
+                "HTTP_" + status);
+    }
+
+    private JsonNode readBody(ClassicHttpResponse response) throws IOException {
+        return response.getEntity() == null ? null : json.readTree(response.getEntity().getContent().readNBytes(65536));
+    }
+
+    private static Outcome rateLimit(long seconds) {
+        return new Outcome(State.RETRY_WAIT, "HTTP_429", null, seconds == 0 ? 60 : seconds);
     }
 
     private static long seconds(String value) {
