@@ -100,7 +100,7 @@ class OfferNotificationsTest {
             var payload = new ObjectMapper().readTree(EntityUtils.toString(request.getEntity()));
             assertThat(payload.at("/allowed_mentions/parse").isArray()).isTrue();
             assertThat(payload.at("/allowed_mentions/parse").isEmpty()).isTrue();
-            assertThat(payload.at("/components/0/components/0/custom_id").asText()).isEqualTo("applied|https://jobs.test/1");
+            assertThat(payload.at("/components/0/components/0/custom_id").asText()).isEqualTo("applied|id:" + items.getFirst().offer().id() + ":1");
             return reply(call.getArgument(1), status, "{}");
         });
         assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(UNKNOWN);

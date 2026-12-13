@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.workdone.backend.common.util.OfferContentBuilder;
+import com.workdone.backend.interaction.discord.DiscordOfferButtons;
 import com.workdone.backend.configuration.SearchProfile.Key;
 import com.workdone.backend.joboffer.notification.DiscordDestination.Endpoint;
 import com.workdone.backend.joboffer.notification.DiscordDestination.Target;
@@ -92,17 +93,32 @@ class DiscordDelivery {
     }
 
     Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target, Key profile) {
+        return render(route, nonce, items, target, profile, false);
+    }
+
+    Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target,
+                   Key profile, boolean legacyButtons) {
         var endpoint = destinations.endpoint(route, profileChannel(target));
         var payload = new HashMap<String, Object>();
         if (route == DIGEST) {
             payload.put("content", content.buildDigestMessage(items.stream().map(OfferNotifications::digestEntry).toList(),
                     OfferNotifications.digestHeader(profile)));
         } else {
-            var offer = items.getFirst().offer();
+            var item = items.getFirst();
+            var offer = item.offer();
             String heading = route == LEGACY_FALLBACK ? "**Rekomendacja awaryjna z podsumowania**\n" : "";
             String body = OfferContentBuilder.shorten(OfferNotifications.profileLabel(profile) + heading
                     + content.buildInstantMessage(offer), OfferContentBuilder.MESSAGE_LIMIT);
-            payload.putAll(DiscordNotifier.instantPayload(body, offer));
+            payload.put("content", body);
+            if (legacyButtons) {
+                String url = offer.sourceUrl();
+                String legacyTarget = url != null && url.length() <= 92 ? url : "id:" + offer.id();
+                payload.put("components", List.of(Map.of("type", 1, "components", List.of(
+                        Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + legacyTarget),
+                        Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + legacyTarget)))));
+            } else {
+                payload.put("components", DiscordOfferButtons.decisions(UUID.fromString(offer.id()), item.revisionId()));
+            }
         }
         payload.put("allowed_mentions", Map.of("parse", List.of()));
         if (endpoint.transport() == Transport.BOT) {

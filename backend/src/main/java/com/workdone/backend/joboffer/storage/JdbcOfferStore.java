@@ -432,6 +432,58 @@ public class JdbcOfferStore implements OfferStore {
                 """, decision.name(), offerId) == 1;
     }
 
+    public enum DiscordDecisionResult { SAVED, ALREADY_SAVED, ALREADY_DECIDED, STALE, MISSING, FORBIDDEN }
+
+    private record DecisionTarget(UUID offerId, long revision, String decision) {}
+
+    @Transactional
+    public DiscordDecisionResult decideFromDiscord(UUID offerId, String alias, Long revision, Decision decision,
+                                                    String messageId, String profileChannel) {
+        var row = jdbc.query("""
+                SELECT l.offer_id, l.current_revision_id, l.user_decision
+                FROM offer_lifecycle l WHERE l.offer_id=COALESCE(?,
+                    (SELECT a.offer_id FROM offer_url_alias a WHERE a.source_url=?))
+                FOR UPDATE OF l
+                """, (rs, index) -> new DecisionTarget(rs.getObject(1, UUID.class), rs.getLong(2), rs.getString(3)),
+                offerId, alias).stream().findFirst().orElse(null);
+        if (row == null) return profileChannel == null ? DiscordDecisionResult.MISSING : DiscordDecisionResult.FORBIDDEN;
+        Long delivered = messageId == null ? null : jdbc.query("""
+                SELECT i.revision_id FROM notification_item i JOIN notification_outbox n ON n.id=i.notification_id
+                WHERE i.offer_id=? AND NOT i.cancelled AND n.state='SENT' AND n.route<>'DIGEST' AND n.message_id=?
+                    AND (? = '' OR n.discord_channel_id=?)
+                """, (rs, index) -> rs.getLong(1), row.offerId(), messageId,
+                profileChannel == null ? "" : profileChannel, profileChannel).stream().findFirst().orElse(null);
+        if (profileChannel != null && delivered == null) return DiscordDecisionResult.FORBIDDEN;
+        if (revision == null) {
+            // Buttons sent before revision IDs existed can only act on a provable revision.
+            revision = delivered != null ? delivered : jdbc.queryForObject("""
+                    SELECT CASE WHEN count(*)=1 THEN min(id) END FROM offer_content_revision WHERE offer_id=?
+                    """, Long.class, row.offerId());
+        }
+        if (revision == null || revision != row.revision() || delivered != null && !delivered.equals(revision)) {
+            return DiscordDecisionResult.STALE;
+        }
+        if (decision.name().equals(row.decision())) return DiscordDecisionResult.ALREADY_SAVED;
+        if (!"NONE".equals(row.decision()) && !"UNKNOWN".equals(row.decision())) {
+            return DiscordDecisionResult.ALREADY_DECIDED;
+        }
+        decideById(row.offerId(), decision);
+        return DiscordDecisionResult.SAVED;
+    }
+
+    public record ManualDecisionCandidate(UUID offerId, long revision, String title) {}
+
+    public List<ManualDecisionCandidate> manualForDecision(UUID after, int limit) {
+        return jdbc.query("""
+                SELECT l.offer_id,l.current_revision_id,
+                    coalesce(r.title, nullif(split_part(left(r.description, 80), E'\\n', 1), ''))
+                FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
+                WHERE r.provenance='MANUAL' AND l.user_decision='NONE' AND l.offer_id>?
+                ORDER BY l.offer_id LIMIT ?
+                """, (rs, index) -> new ManualDecisionCandidate(rs.getObject(1, UUID.class), rs.getLong(2), rs.getString(3)),
+                after == null ? new UUID(0, 0) : after, limit);
+    }
+
     private static final String NOTIFICATION_PROFILE = """
             LEFT JOIN offer_assessment_batch batch ON batch.id=l.current_assessment_batch_id
             LEFT JOIN search_profile sp ON sp.id=batch.primary_profile_id

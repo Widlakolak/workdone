@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class StructuredMatching {
@@ -69,6 +70,11 @@ public class StructuredMatching {
 
     public AssessmentBatch preview(JobOfferRecord offer, int configurationRevision, int candidateVersion) {
         return engine.evaluate(offer, previewContext(configurationRevision, candidateVersion));
+    }
+
+    public Optional<AssessmentBatch> previewWithActiveProfile(JobOfferRecord offer) {
+        var active = configurations.active();
+        return candidates.active().map(candidate -> preview(offer, active.revision().revision(), candidate.version()));
     }
 
     public AssessmentBatch semanticPreview(JobOfferRecord offer, long offerRevision, int configurationRevision, int candidateVersion) {

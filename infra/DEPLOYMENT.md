@@ -77,8 +77,10 @@ włączyć lub wyłączyć We Work Remotely i Remote OK. Zobacz
 [ustawienia i diagnostykę](../ReadME.md#źródła-i-diagnostyka). Aby przyjmować akcje Discord,
 skonfiguruj publiczny klucz aplikacji i identyfikatory właściciela, gildii
 oraz kanału interakcji. Kanał wysyłki bota ma osobny identyfikator.
-Przekaż callback przez TLS bez zmiany treści i nagłówków podpisu. Ruch do
-tras administracyjnych ogranicz do zaufanych klientów. Health ujawnia sam
+Przekaż callback przez TLS bez zmiany treści i nagłówków podpisu.
+Import i decyzje edytują prywatną odpowiedź interakcji przez `discord.com`.
+Panel z formularzem opisano w [instrukcji ręcznego importu](MANUAL-IMPORT.md#import-i-decyzje-w-discordzie).
+Ruch do tras administracyjnych ogranicz do zaufanych klientów. Health ujawnia sam
 status.
 
 Freelancehunt wymaga `WORKDONE_FREELANCEHUNT_ENABLED=true`,

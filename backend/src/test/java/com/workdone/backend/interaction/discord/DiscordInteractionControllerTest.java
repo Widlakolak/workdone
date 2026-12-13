@@ -16,6 +16,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +39,8 @@ class DiscordInteractionControllerTest {
     private static final String PING = "{ \"type\": 1, \"extra\": \"zażółć\" }";
 
     private final DiscordInteractionService service = mock(DiscordInteractionService.class);
+    private final DiscordOfferActions offers = mock(DiscordOfferActions.class);
+    private final DiscordInteractionReplies replies = mock(DiscordInteractionReplies.class);
     private KeyPair keyPair;
     private String publicKey;
     private MockMvc mvc;
@@ -143,9 +147,59 @@ class DiscordInteractionControllerTest {
         verify(service, never()).handleCustomId(refresh);
     }
 
+    @Test
+    void modalRequiresSignedOwnerAndControlChannel() throws Exception {
+        String trigger = action("123", OWNER, GUILD, CHANNEL, "offer|import");
+        mvc.perform(post(PATH).content(trigger)).andExpect(status().isUnauthorized());
+        mvc.perform(signed(action("123", "999", GUILD, CHANNEL, "offer|import"), NOW))
+                .andExpect(status().isForbidden());
+        mvc.perform(signed(action("123", OWNER, GUILD, "999", "offer|import"), NOW))
+                .andExpect(status().isForbidden());
+        mvc.perform(signed(trigger, NOW)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value(9))
+                .andExpect(jsonPath("$.data.components[1].component.max_length").value(4000));
+        verifyNoInteractions(offers, replies);
+    }
+
+    @Test
+    void signedSubmissionAcknowledgesBeforeWorkAndEditsOriginalOnce() throws Exception {
+        var release = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        var result = Map.<String, Object>of("content", "Szkic zapisany");
+        when(offers.submit(eq("124"), eq("offer|submit"), any())).thenAnswer(call -> {
+            release.await(5, TimeUnit.SECONDS);
+            return result;
+        });
+        doAnswer(call -> {
+            finished.countDown();
+            return null;
+        }).when(replies).editOriginal("432", "test-token", result);
+        String submission = """
+                {"type":5,"id":"124","guild_id":"222","channel_id":"333","application_id":"432","token":"test-token",
+                 "member":{"user":{"id":"111"}},"data":{"custom_id":"offer|submit","components":[]}}
+                """;
+        mvc.perform(signed(submission.replace("111", "999"), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(submission.replace("333", "444"), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(submission, NOW).content(submission.replace("111", "999"))).andExpect(status().isUnauthorized());
+        verifyNoInteractions(offers, replies);
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                mvc.perform(signed(submission, NOW)).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.type").value(5)).andExpect(jsonPath("$.data.flags").value(64));
+            }
+            verifyNoInteractions(replies);
+        } finally {
+            release.countDown();
+        }
+        org.assertj.core.api.Assertions.assertThat(finished.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(offers, times(1)).submit(eq("124"), eq("offer|submit"), any());
+        verify(replies, times(1)).editOriginal("432", "test-token", result);
+    }
+
     private MockMvc callback(String key, String owner, String guild, String channel) {
         return MockMvcBuilders.standaloneSetup(new DiscordInteractionController(service,
-                new DiscordInteractionDedupService(CLOCK), new ObjectMapper(), CLOCK, key, owner, guild, channel))
+                new DiscordInteractionDedupService(CLOCK), Optional.of(offers), replies,
+                new ObjectMapper(), CLOCK, key, owner, guild, channel))
                 .build();
     }
 

@@ -141,6 +141,17 @@ public record ManualOfferRequest(
                 && opportunityType == null && project == null;
     }
 
+    public static ManualOfferRequest fromText(String url, String description) {
+        return new ManualOfferRequest(url, null, null, null, description, null, null, null,
+                null, null, null, null, null, null);
+    }
+
+    public ManualOfferRequest withDescription(String text) {
+        return new ManualOfferRequest(sourceUrl, sourcePlatform, title, company, text, employerLocation,
+                candidateLocation, workMode, employmentTypes, seniority, salaryText, salary, publishedDate, technologies,
+                opportunityType, project);
+    }
+
     public ManualOfferRequest withSourceUrl(String url) {
         return new ManualOfferRequest(url, sourcePlatform, title, company, description, employerLocation,
                 candidateLocation, workMode, employmentTypes, seniority, salaryText, salary, publishedDate, technologies,
