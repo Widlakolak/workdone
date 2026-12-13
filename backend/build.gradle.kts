@@ -74,12 +74,16 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-tasks.test {
-    useJUnitPlatform { excludeTags("live", "ai-postgres") }
+fun Test.isolateRuntime() {
     // A developer's runtime configuration must not select real endpoints or databases in tests.
     val runtimePrefixes = listOf("SPRING_", "WORKDONE_", "DB_", "DISCORD_", "JOOBLE_",
         "OPENAI_", "GEMINI_", "GROQ_", "COHERE_")
     setEnvironment(environment.filterKeys { name -> runtimePrefixes.none { name.startsWith(it, ignoreCase = true) } })
+}
+
+tasks.test {
+    useJUnitPlatform { excludeTags("live", "ai-postgres") }
+    isolateRuntime()
 }
 
 tasks.register<Test>("liveTest") {
@@ -142,10 +146,11 @@ tasks.register<JavaExec>("validateIndependentInputs") {
 }
 
 tasks.register<Test>("aiBudgetPostgresTest") {
-    description = "Checks AI reservations and cache against a disposable local PostgreSQL with pgvector"
+    description = "Checks AI reservations, cache and administration against a disposable local PostgreSQL with pgvector"
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("ai-postgres") }
+    isolateRuntime()
     outputs.upToDateWhen { false }
 }

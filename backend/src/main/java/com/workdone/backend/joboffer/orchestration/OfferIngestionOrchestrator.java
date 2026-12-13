@@ -77,7 +77,7 @@ public class OfferIngestionOrchestrator {
 
     private void runIngestion(boolean manual) {
         if (!running.compareAndSet(false, true)) return;
-        var metrics = new IngestionMetrics();
+        var metrics = new IngestionMetrics(manual);
         boolean completed = false;
         try {
             var active = structured == null ? null : config.active();
@@ -327,14 +327,9 @@ public class OfferIngestionOrchestrator {
                 best = new Prepared(work.claim(), graded, work.row());
             }
             try {
-                switch (processor.analyze(work.offer(), budget).status()) {
-                    case AI -> metrics.aiSuccesses++;
-                    case FAILED -> metrics.aiFailures++;
-                    case SKIPPED -> metrics.aiSkips++;
-                    case LOCAL_ONLY -> metrics.localOnly++;
-                }
+                metrics.analyzed(processor.analyze(work.offer(), budget));
             } catch (RuntimeException e) {
-                metrics.aiFailures++;
+                metrics.analysisFailed("INTERNAL");
                 log.warn("Optional offer analysis failed ({})", e.getClass().getSimpleName());
             }
         }

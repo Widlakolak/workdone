@@ -75,7 +75,7 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 `test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
 zadaniu opt-in `liveTest`. CI buduje jeden obraz. Pull requesty, push do
 `main` i harmonogram sprawdzają PostgreSQL 15.4 z pgvector 0.5.1.
-Każdy build w CI obejmuje [testy budżetu i cache AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
+Każdy build w CI obejmuje [testy budżetu, cache i administracji AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
 na izolowanym PostgreSQL 15.4. Zakres regresji Compose zależy od zmian. W GitHub Actions opcja
 `postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 17
 albo na obu wersjach. Ręczne uruchomienia służą weryfikacji. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
@@ -293,9 +293,18 @@ Zmienne `WORKDONE_OFFER_AI_CACHE_TTL_HOURS` (domyślnie 168) i
 sprzątania od zapisu. Podaj całkowite godziny od 1 do 2160. Retencja musi
 być co najmniej tak długa jak ważność. Zmiana dotyczy nowych zapisów.
 Przy błędnych ustawieniach pozostaję przy ocenie lokalnej. Terminy ważności
-i retencji nie zwalniają klucza po nierozstrzygniętej wysyłce. Do czasu
-rozliczenia próby również ręczny skan pomija identyczne żądanie.
+i retencji nie zwalniają klucza po nierozstrzygniętej wysyłce. Również ręczny skan pomija
+identyczne żądanie do rozliczenia próby lub jawnej decyzji o zwolnieniu blokady.
 [Zasady przechowywania](infra/PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20)
+
+### Diagnostyka AI
+
+[API właściciela](infra/AI-API.md) pod `/api/admin/ai` działa również bez profilu
+eksperymentalnego. Sprawdzam konfigurację, budżety, cache, historię prób
+i blokady bez wysyłania zapytań do dostawców. Rozliczone tokeny i rezerwacje
+pokazuję oddzielnie. Koszt finansowy pozostaje nieznany. V21 zapisuje decyzję
+o zwolnieniu pojedynczej blokady. Nie ponawia wysyłki.
+[Procedura odbioru 05C na QNAP](infra/DEPLOYMENT.md#odbiór-05c-na-qnap)
 
 ### Konfiguracja próby
 
@@ -380,11 +389,12 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   opcjonalny worker, osobny cache i dwujęzyczny korpus syntetyczny.
   Aktywacja pozostaje związana z pomiarem jakości i odbiorem na QNAP.
   [Konfiguracja, pomiary i ograniczenia](infra/EMBEDDINGS.md)
-- [ ] **05C - w toku.** Budżety i koszty AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
+- [x] **05C - implementacja zakończona, odbiór produkcyjny otwarty.** Budżety i diagnostyka AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
   - **05C.1 - scalone w PR #32.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Odbiór produkcyjny pozostaje otwarty.
-  - **05C.2 - poprawki po przeglądzie w [PR #33](https://github.com/Widlakolak/workdone/pull/33).** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna. Bez scalenia, wdrożenia i weryfikacji produkcyjnej.
-  - **05C.3 - planowane.** Publiczny interfejs diagnostyczny.
+  - **05C.2 - scalone w [PR #33](https://github.com/Widlakolak/workdone/pull/33).** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna.
+  - **05C.3 - do przeglądu i scalenia.** [Diagnostyka i decyzje właściciela](infra/AI-API.md),
+    raport przebiegu i regresja techniczna. Bez wdrożenia na QNAP.
 - [x] **05D - prace zakończone.** Pełna walidacja jakości pozostaje nierozstrzygnięta. Odbiór produkcyjny `STRUCTURED_V1` pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
   - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).
@@ -396,7 +406,7 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.4e - scalone w [PR #29](https://github.com/Widlakolak/workdone/pull/29).** Porównałem trzy widoki offline i oznaczyłem w digescie oferty do weryfikacji. Progi i uprawnienia do wysyłki pozostały bez zmian. Po pierwszych pomiarach CALIBRATION obu profili oddzieliłem wybór ofert od grupowania w sekcje. [Korekta R2](infra/MATCHING-QUALITY.md#korekta-rankingu-05d4e-r2) została objęta końcowymi pomiarami offline. [Wyniki i procedura](infra/MATCHING-QUALITY.md#routing-i-ranking-05d4e)
   - **05D.4f.1 - scalone w [PR #30](https://github.com/Widlakolak/workdone/pull/30).** Dodałem [narzędzia i protokół niezależnej walidacji](infra/evaluation/INDEPENDENT.md). Sprawdziłem je na danych syntetycznych.
   - **05D.4f.5 - [podsumowanie walidacji](infra/MATCHING-QUALITY.md#podsumowanie-walidacji-05d4f5).** Porównałem profile v1 i v2 na HOLDOUT (15 ofert) i Independent (42 z planowanych 50). W obu próbach zabrakło ofert `ELIGIBLE + RELEVANT`. W sekcjach R2 Top 5 dla HOLDOUT v2 znalazły się 3 oferty `INELIGIBLE` przy wymaganym zerze.
-- [ ] **06A** Trwały outbox powiadomień.
+- [ ] **06A - Durable notification outbox.** Następny etap. Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [ ] **06D** Raportowanie powiadomień i dostawców.

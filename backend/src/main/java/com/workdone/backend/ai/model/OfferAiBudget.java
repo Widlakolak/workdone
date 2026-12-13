@@ -2,7 +2,6 @@ package com.workdone.backend.ai.model;
 
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.RunBudget;
 import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -18,14 +17,15 @@ import java.util.function.Function;
 
 /** One row lock per provider/account. Never hold it across the HTTP exchange. */
 @Component
-@Profile("offer-ai-experiment")
 public class OfferAiBudget {
+    static final int RECOVERY_SECONDS = 30;
+
     enum Pooling { MODEL, ACCOUNT }
 
     record Policy(OfferAiClient.Id provider, String account, String model, Pooling pooling,
                   int rpm, int rpd, int automatic, int manual, int tpm, int tpd) {
         static Policy parse(OfferAiClient.Id id, OfferAiProperties.Provider p) {
-            if (!p.model().equals(p.confirmedModel()) || p.accountScope() == null
+            if (p.model() == null || p.model().isBlank() || !p.model().equals(p.confirmedModel()) || p.accountScope() == null
                     || !p.accountScope().matches("[a-z0-9][a-z0-9._-]{0,95}")
                     || p.accountScope().equals(p.apiKey()) || p.pooling() == null) {
                 throw new IllegalArgumentException();
@@ -48,10 +48,12 @@ public class OfferAiBudget {
 
     record Reservation(UUID id, Reason denial) {}
 
+    public record Attempts(long RESERVED, long SENDING, long SUCCESS, long ERROR, long UNKNOWN) {}
+
     public record Snapshot(long minute, long daily, long automatic, long manual,
                            long usedMinute, long reservedMinute, long usedDaily, long reservedDaily,
                            long remainingMinute, long remainingDaily, long remainingAutomatic, long remainingManual,
-                           long remainingTokensMinute, long remainingTokensDaily, Instant cooldownUntil) {
+                           long remainingTokensMinute, long remainingTokensDaily, Instant cooldownUntil, Attempts statesDaily) {
         Reason denial(boolean isManual, int tokens) {
             if (cooldownUntil != null) return Reason.COOLDOWN;
             if (remainingMinute == 0) return Reason.RPM;
@@ -95,7 +97,7 @@ public class OfferAiBudget {
             return new Reservation(null, Reason.BUDGET_UNAVAILABLE);
         return locked(p, now -> {
             // A late dispatch starts its own recovery interval.
-            Timestamp cutoff = Timestamp.from(now.minusSeconds(30));
+            Timestamp cutoff = Timestamp.from(now.minusSeconds(RECOVERY_SECONDS));
             db.update("""
                     UPDATE offer_ai_attempt SET state='UNKNOWN', finished_at=?, failure=state
                     WHERE provider=? AND account_scope=?
@@ -118,7 +120,7 @@ public class OfferAiBudget {
         return locked(p, now -> cooldown(p, now) == null && claimLease.getAsBoolean() && db.update("""
                 UPDATE offer_ai_attempt SET state='SENDING', sent_at=?
                 WHERE id=? AND state='RESERVED' AND reserved_at > ?
-                """, Timestamp.from(now), id, Timestamp.from(now.minusSeconds(30))) == 1);
+                """, Timestamp.from(now), id, Timestamp.from(now.minusSeconds(RECOVERY_SECONDS))) == 1);
     }
 
     void finish(Policy p, UUID id, OfferAiClient.Result result) {
@@ -153,7 +155,16 @@ public class OfferAiBudget {
     }
 
     Snapshot inspect(Policy p) {
-        return locked(p, now -> snapshot(p, now));
+        return inspect(p, clock.instant());
+    }
+
+    // Diagnostics must neither create/lock an account nor recover abandoned attempts.
+    Snapshot inspect(Policy p, Instant now) {
+        var modes = db.queryForList("""
+                SELECT pooling FROM offer_ai_account WHERE provider=? AND account_scope=?
+                """, String.class, p.provider.name(), p.account);
+        if (!modes.isEmpty() && !p.pooling.name().equals(modes.getFirst())) return null;
+        return snapshot(p, now);
     }
 
     private Snapshot snapshot(Policy p, Instant now) {
@@ -162,7 +173,10 @@ public class OfferAiBudget {
                 SELECT count(*) FILTER (WHERE recent), count(*), count(*) FILTER (WHERE manual),
                        sum(actual_tokens) FILTER (WHERE recent),
                        sum(reserved_tokens) FILTER (WHERE recent AND actual_tokens IS NULL),
-                       sum(actual_tokens), sum(reserved_tokens) FILTER (WHERE actual_tokens IS NULL)
+                       sum(actual_tokens), sum(reserved_tokens) FILTER (WHERE actual_tokens IS NULL),
+                       count(*) FILTER (WHERE state='RESERVED'), count(*) FILTER (WHERE state='SENDING'),
+                       count(*) FILTER (WHERE state='SUCCESS'), count(*) FILTER (WHERE state='ERROR'),
+                       count(*) FILTER (WHERE state='UNKNOWN')
                 FROM (SELECT *, coalesce(sent_at, reserved_at) > ? AS recent FROM offer_ai_attempt
                       WHERE provider=? AND account_scope=? AND (?='*' OR model=?)
                       AND coalesce(sent_at, reserved_at) > ?) a
@@ -172,7 +186,8 @@ public class OfferAiBudget {
             return new Snapshot(minute, day, day - manual, manual, used, held, dailyUsed, dailyHeld,
                     Math.max(0, p.rpm - minute), Math.max(0, p.rpd - day),
                     Math.max(0, p.automatic - (day - manual)), Math.max(0, p.manual - manual),
-                    Math.max(0, p.tpm - used - held), Math.max(0, p.tpd - dailyUsed - dailyHeld), until);
+                    Math.max(0, p.tpm - used - held), Math.max(0, p.tpd - dailyUsed - dailyHeld), until,
+                    new Attempts(rs.getLong(8), rs.getLong(9), rs.getLong(10), rs.getLong(11), rs.getLong(12)));
         }, Timestamp.from(now.minusSeconds(60)), p.provider.name(), p.account, p.filterModel(), p.model,
                 Timestamp.from(now.minusSeconds(86400)));
     }

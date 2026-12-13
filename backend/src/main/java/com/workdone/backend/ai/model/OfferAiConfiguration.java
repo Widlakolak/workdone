@@ -95,8 +95,8 @@ public class OfferAiConfiguration {
     @Bean
     OfferScoringService offerScorer(OfferAiProperties properties, ObjectProvider<OfferAiClient> clients) {
         List<OfferAiClient> configured = clients.stream().filter(Objects::nonNull).toList();
-        List<OfferAiClient.Id> order = properties.order().stream().map(OfferAiClient.Id::parse).toList();
-        if (order.contains(null) || new HashSet<>(order).size() != order.size()) {
+        var order = order(properties);
+        if (!validOrder(order)) {
             log.warn("Offer AI disabled: invalid provider order");
             return new OfferScoringService(List.of());
         }
@@ -108,27 +108,44 @@ public class OfferAiConfiguration {
 
     private OfferAiClient client(OfferAiClient.Id id, OfferAiProperties.Provider config,
                                  CloseableHttpClient transport, ObjectMapper mapper) {
-        if (config == null) {
-            return null;
-        }
-        URI base = baseUri(config.baseUrl());
-        String modelPattern = id == GEMINI ? "[A-Za-z0-9._-]{1,120}" : "[A-Za-z0-9._:/-]{1,120}";
-        if (base == null || config.model() == null || !config.model().matches(modelPattern)
-                || config.apiKey() == null || !config.apiKey().matches("[!-~]{1,1024}")
-                || config.model().equals(config.apiKey()) || base.getPath().contains(config.apiKey())) {
+        var policy = policy(id, config);
+        if (policy == null || !validConnection(id, config)) {
             log.warn("Offer AI provider {} disabled: incomplete or invalid configuration", id);
             return null;
         }
+        return new OfferAiClient(policy, baseUri(config.baseUrl()), config.apiKey(), transport, mapper, budget, clock, cache);
+    }
+
+    static List<OfferAiClient.Id> order(OfferAiProperties properties) {
+        return properties.order().stream().map(OfferAiClient.Id::parse).toList();
+    }
+
+    static boolean validOrder(List<OfferAiClient.Id> order) {
+        return !order.contains(null) && new HashSet<>(order).size() == order.size();
+    }
+
+    static OfferAiBudget.Policy policy(OfferAiClient.Id id, OfferAiProperties.Provider config) {
+        if (config == null || !validModel(id, config.model())) return null;
         try {
-            var policy = OfferAiBudget.Policy.parse(id, config);
-            return new OfferAiClient(policy, base, config.apiKey(), transport, mapper, budget, clock, cache);
+            return OfferAiBudget.Policy.parse(id, config);
         } catch (IllegalArgumentException invalid) {
-            log.warn("Offer AI provider {} disabled: invalid budget or unconfirmed model", id);
             return null;
         }
     }
 
-    private URI baseUri(String baseUrl) {
+    static boolean validModel(OfferAiClient.Id id, String model) {
+        String pattern = id == GEMINI ? "[A-Za-z0-9._-]{1,120}" : "[A-Za-z0-9._:/-]{1,120}";
+        return model != null && model.matches(pattern);
+    }
+
+    static boolean validConnection(OfferAiClient.Id id, OfferAiProperties.Provider config) {
+        if (config == null || !validModel(id, config.model())) return false;
+        URI base = baseUri(config.baseUrl());
+        return base != null && config.apiKey() != null && config.apiKey().matches("[!-~]{1,1024}")
+                && !config.model().equals(config.apiKey()) && !base.getPath().contains(config.apiKey());
+    }
+
+    private static URI baseUri(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) return null;
         try {
             URI uri = URI.create(baseUrl);

@@ -419,8 +419,7 @@ po korekcie konfiguracji. Skan nie czeka na reset.
 
 `OfferAiClient.snapshot()` udostępnia liczniki, wolne limity, tokeny
 rozliczone i nadal zarezerwowane oraz koniec przerwy. `OfferScoringResult`
-zwraca powód pominięcia lub błąd ostatniej próby. Nie ma nowego publicznego
-endpointu. [Konfiguracja i wyłączenie](../ReadME.md#eksperymentalna-ocena-treści-ofert)
+zwraca powód pominięcia lub błąd ostatniej próby. Stan puli sprawdzam w [API właściciela](AI-API.md). [Konfiguracja i wyłączenie](../ReadME.md#eksperymentalna-ocena-treści-ofert)
 pozostają oddzielone od ustawień rankingu.
 
 ### 05C.2 - wejście i cache oceny ogłoszenia
@@ -474,5 +473,22 @@ po walidacji.
 W procesie liczę osobno dla każdego klienta `CACHE_HIT`, `CACHE_MISS`,
 `CACHE_EXPIRED` (odświeżenie przeterminowanego wyniku), `CACHE_IN_FLIGHT`,
 `CACHE_UNRESOLVED`, `CACHE_ERROR`, `INPUT_REJECTED`, obcięcia i udane zapisy. Do unikniętych
-wywołań HTTP zaliczam tylko trafienia. Restart zeruje te liczniki. Publiczna
-diagnostyka pozostaje w zakresie 05C.3.
+wywołań HTTP zaliczam tylko trafienia. Restart zeruje te liczniki.
+
+### 05C.3 - diagnostyka przebiegu
+
+W `GET /api/admin/test/ingestion-metrics` pozostawiam ostatni raport w pamięci.
+Pole `scanType` wskazuje `AUTOMATIC` lub `MANUAL`. W ścieżce legacy po lokalnym
+zapisie i ustaleniu powiadomień liczę końcowy wynik analizy każdej przetworzonej
+oferty. `localOnly` oznacza ścieżkę bez eksperymentu, `aiSuccesses` nowe oceny,
+a `aiCached` oceny z cache. Pominięcia grupuję w `aiSkipReasons`, błędy
+w `aiErrorReasons`. Zachowuję sumy `aiSkips` i `aiFailures`. Błąd obsłużony
+przejściem do kolejnego dostawcy widać w historii prób, nawet jeśli ostatecznie
+otrzymałem ocenę. `aiAttempts` pokazuje wykorzystanie limitu przebiegu. Jedna
+oferta może zużyć kilka prób. Trafienie nie zużywa kolejnej.
+
+[API diagnostyczne](AI-API.md) pokazuje też kwarantannę bieżącego procesu
+i przerwy zapisane w bazie. Dostępność rzeczywistego API pozostaje
+niezweryfikowana. Wskaźnik trafień liczę jako `HIT / (HIT + MISS + EXPIRED)`.
+Pominięcia, odrzucenia przed odczytem i osobne liczniki błędów nie zwiększają
+mianownika. Gdy nie ma obserwacji, zwracam `null`.

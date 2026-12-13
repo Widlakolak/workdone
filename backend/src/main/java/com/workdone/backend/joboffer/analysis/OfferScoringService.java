@@ -21,6 +21,10 @@ public class OfferScoringService {
         this.providers = clients.stream().map(ProviderState::new).toList();
     }
 
+    public boolean quarantined(OfferAiClient.Id id) {
+        return providers.stream().anyMatch(provider -> provider.client.id() == id && provider.quarantined);
+    }
+
     public OfferScoringResult score(JobOfferRecord offer, RunBudget budget) {
         if (budget == null) return OfferScoringResult.skipped(Reason.NO_RUN);
 
