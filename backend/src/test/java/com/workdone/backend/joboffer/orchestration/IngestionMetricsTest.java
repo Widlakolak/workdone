@@ -3,13 +3,59 @@ package com.workdone.backend.joboffer.orchestration;
 import com.workdone.backend.ai.model.OfferAiClient.Id;
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.ScanType;
 import com.workdone.backend.joboffer.analysis.OfferScoringResult;
+import com.workdone.backend.configuration.SearchProfile.Key;
+import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.AssessmentBatch.Assessment;
+import com.workdone.backend.joboffer.matching.AssessmentBatch.Restrictions;
 import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
+import static com.workdone.backend.joboffer.analysis.MatchingBand.*;
+import static com.workdone.backend.joboffer.eligibility.Eligibility.Outcome.*;
 
 import static com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason.*;
 import static com.workdone.backend.joboffer.analysis.OfferScoringResult.Status.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class IngestionMetricsTest {
+    @Test
+    void separatesProfileEvaluationsFromStoredPrimaryBandsAndAggregatesProviderSources() {
+        var metrics = new IngestionMetrics(false);
+        var source = metrics.providers.row("ATS", "board-1");
+        source.add(RECEIVED_OFFERS, 4);
+        source.increment(DUPLICATES);
+        var second = metrics.providers.row("ATS", "board-2");
+        second.add(RECEIVED_OFFERS, 3);
+
+        var java = new Assessment(Key.JAVA_BACKEND, null, 1, null, REVIEW_REQUIRED, List.of(),
+                null, 70d, null, 80d, DIGEST, new Restrictions(false, true, true, List.of()), List.of());
+        var fullStack = new Assessment(Key.FULL_STACK, null, 1, null, EXCLUDED, List.of(),
+                null, null, null, null, null, new Restrictions(false, false, false, List.of()), List.of());
+        metrics.evaluated(new AssessmentBatch(1, 1L, 1, 1L, Instant.EPOCH, "fixture", "fixture",
+                AssessmentBatch.Status.RECOMMENDATION, null, List.of(java, fullStack), Key.JAVA_BACKEND, List.of(), false));
+        metrics.evaluated(new AssessmentBatch(1, 1L, 1, 1L, Instant.EPOCH, "fixture", "fixture",
+                AssessmentBatch.Status.NO_APPLICABLE_PROFILE, null, List.of(), null, List.of(), false));
+        metrics.matched(DIGEST, source);
+        metrics.matched(TRACKING, second);
+
+        var report = metrics.report(true);
+        assertThat(report.startedAt()).isBeforeOrEqualTo(report.finishedAt());
+        assertThat(report.receivedOffers()).isEqualTo(7);
+        assertThat(report.storedBands()).containsEntry(DIGEST, 1).containsEntry(TRACKING, 1);
+        assertThat(report.assessments().evaluatedOffers()).isEqualTo(2);
+        assertThat(report.assessments().noApplicableProfile()).isOne();
+        assertThat(report.assessments().profiles().get(Key.JAVA_BACKEND).eligibility()).containsOnlyKeys(REVIEW_REQUIRED);
+        assertThat(report.assessments().profiles().get(Key.FULL_STACK).bands()).isEmpty();
+        assertThat(report.assessments().profiles().get(Key.FULL_STACK).eligibility()).containsEntry(EXCLUDED, 1);
+        var provider = report.providers().get("ATS");
+        assertThat(provider.total().storedBands()).containsEntry(DIGEST, 1L).containsEntry(TRACKING, 1L);
+        assertThat(provider.total().counts()).containsEntry(DUPLICATES, 1L).containsEntry(RECEIVED_OFFERS, 7L);
+        assertThat(provider.sources().get("board-2").storedBands()).containsOnlyKeys(TRACKING);
+    }
+
     @Test
     void reportsFinalOutcomesSeparatelyFromReservations() {
         var metrics = new IngestionMetrics(true);

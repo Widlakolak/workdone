@@ -111,6 +111,29 @@ class DiscordInteractionControllerTest {
     }
 
     @Test
+    void statusIsPrivateAndRepliesWithoutClaimingAnInteractionOrSendingAFollowup() throws Exception {
+        String action = DiscordInteractionService.STATUS_ACTION;
+        var dedup = mock(DiscordInteractionDedupService.class);
+        mvc = MockMvcBuilders.standaloneSetup(new DiscordInteractionController(service, dedup,
+                Optional.of(offers), replies, new ObjectMapper(), CLOCK, publicKey, OWNER, GUILD, CHANNEL)).build();
+        when(service.handleCustomId(action)).thenReturn("Status WorkDone");
+
+        mvc.perform(signed(action("765", "999", GUILD, CHANNEL, action), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(action("765", OWNER, "999", CHANNEL, action), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(action("765", OWNER, GUILD, "999", action), NOW)).andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+
+        mvc.perform(signed(action("765", OWNER, GUILD, CHANNEL, action), NOW))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value(4))
+                .andExpect(jsonPath("$.data.flags").value(64))
+                .andExpect(jsonPath("$.data.allowed_mentions.parse").isEmpty())
+                .andExpect(jsonPath("$.data.content").value("Status WorkDone"));
+        verify(service).handleCustomId(action);
+        verifyNoMoreInteractions(service);
+        verifyNoInteractions(dedup, offers, replies);
+    }
+
+    @Test
     void concurrentDuplicateCallbacksExecuteOneAction() throws Exception {
         when(service.handleCustomId(ACTION)).thenReturn("updated");
         var start = new CountDownLatch(1);

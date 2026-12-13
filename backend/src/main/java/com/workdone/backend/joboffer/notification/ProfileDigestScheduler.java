@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.notification;
 
 import com.workdone.backend.configuration.ConfigurationStore;
 import com.workdone.backend.configuration.NotificationSettings;
+import com.workdone.backend.configuration.SearchProfile.Key;
 import com.workdone.backend.configuration.SettingsSnapshot.MatchingMode;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore.DigestCycle;
@@ -14,6 +15,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.workdone.backend.configuration.NotificationSettings.ZONE;
 
@@ -27,6 +31,13 @@ class ProfileDigestScheduler {
     private final OfferStore offers;
     private final OfferNotifications notifications;
     private final Clock clock;
+    private final Map<Key, CompletedCycle> completed = new ConcurrentHashMap<>();
+
+    record CompletedCycle(LocalDate date, long activationVersion, Instant finishedAt) {}
+
+    Map<Key, CompletedCycle> completedCycles() {
+        return Map.copyOf(completed);
+    }
 
     @Scheduled(fixedDelay = 60000)
     public void enqueueDue() {
@@ -43,7 +54,9 @@ class ProfileDigestScheduler {
                 var due = latestDue(settings.schedule(), now);
                 var cycle = new DigestCycle(profile.id(), active.activationVersion(), due.atZone(ZONE).toLocalDate(), due);
                 var items = offers.profileDigestCandidates(cycle, settings.maxOffers());
-                offers.enqueueProfileDigest(cycle, notifications.digestParts(items));
+                if (offers.enqueueProfileDigest(cycle, notifications.digestParts(items))) {
+                    completed.put(key, new CompletedCycle(cycle.date(), cycle.activationVersion(), clock.instant()));
+                }
             } catch (RuntimeException error) {
                 log.warn("Discord digest for profile {} failed ({})", key, error.getClass().getSimpleName());
             }

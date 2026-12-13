@@ -1,5 +1,7 @@
 package com.workdone.backend.common.util;
 
+import com.workdone.backend.joboffer.analysis.MatchingBand;
+
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,11 +41,13 @@ public final class ProviderRunMetrics {
 
     public record ProviderSummary(Summary total, Map<String, Summary> sources) {}
 
-    public record Summary(Map<Counter, Long> counts, Map<ProviderErrorType, Long> errors, long executionMillis) {}
+    public record Summary(Map<Counter, Long> counts, Map<ProviderErrorType, Long> errors, long executionMillis,
+                          Map<MatchingBand, Long> storedBands) {}
 
     public static final class Row {
         private final EnumMap<Counter, Long> counts = new EnumMap<>(Counter.class);
         private final EnumMap<ProviderErrorType, Long> errors = new EnumMap<>(ProviderErrorType.class);
+        private final EnumMap<MatchingBand, Long> storedBands = new EnumMap<>(MatchingBand.class);
         private long executionNanos;
 
         public long count(Counter counter) { return counts.getOrDefault(counter, 0L); }
@@ -60,6 +64,10 @@ public final class ProviderRunMetrics {
             errors.merge(type, 1L, Long::sum);
         }
 
+        public void matched(MatchingBand band) {
+            storedBands.merge(band, 1L, Long::sum);
+        }
+
         public void addElapsed(long startedNanos) {
             executionNanos += System.nanoTime() - startedNanos;
         }
@@ -67,6 +75,7 @@ public final class ProviderRunMetrics {
         private void merge(Row other) {
             other.counts.forEach(this::add);
             other.errors.forEach((type, count) -> errors.merge(type, count, Long::sum));
+            other.storedBands.forEach((band, count) -> storedBands.merge(band, count, Long::sum));
             executionNanos += other.executionNanos;
         }
 
@@ -74,7 +83,7 @@ public final class ProviderRunMetrics {
             var values = new EnumMap<Counter, Long>(Counter.class);
             for (Counter counter : Counter.values()) values.put(counter, counts.getOrDefault(counter, 0L));
             return new Summary(Map.copyOf(values), Map.copyOf(errors),
-                    TimeUnit.NANOSECONDS.toMillis(executionNanos));
+                    TimeUnit.NANOSECONDS.toMillis(executionNanos), Map.copyOf(storedBands));
         }
     }
 }

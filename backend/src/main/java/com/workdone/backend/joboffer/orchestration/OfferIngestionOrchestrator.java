@@ -28,6 +28,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -56,6 +57,7 @@ public class OfferIngestionOrchestrator {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile IngestionMetrics.Report lastReport;
+    private volatile DigestReport lastGlobalDigest;
 
     @Autowired
     void initializeStructuredMatching(StructuredMatching matching) {
@@ -164,8 +166,9 @@ public class OfferIngestionOrchestrator {
                 metrics.processed++;
                 work.row().increment(PROCESSED);
                 var primary = batch.primary();
-                if (primary != null && primary.band() == MatchingBand.INSTANT) {
-                    metrics.instantFound++;
+                if (primary != null && primary.band() != null) {
+                    metrics.matched(primary.band(), work.row());
+                    if (primary.band() == MatchingBand.INSTANT) metrics.instantFound++;
                 }
             } catch (RuntimeException e) {
                 metrics.assessmentWriteFailures++;
@@ -181,11 +184,30 @@ public class OfferIngestionOrchestrator {
         }
     }
 
+    public enum DigestState { WAITING_FOR_PROFILE, DISABLED, NO_CANDIDATES, RESERVATION_CHECKED, FAILED }
+
+    public record DigestReport(Instant finishedAt, DigestState state, Integer selectedOffers) {}
+
+    public DigestReport lastGlobalDigest() {
+        return lastGlobalDigest;
+    }
+
     @Scheduled(cron = "${workdone.scheduling.digest-cron}", zone = "${workdone.scheduling.zone-id}")
     public void sendDailyDigest() {
         try {
-            if (candidateProfile.hasApprovedProfile()) notifications.digest();
+            if (!candidateProfile.hasApprovedProfile()) {
+                lastGlobalDigest = new DigestReport(Instant.now(), DigestState.WAITING_FOR_PROFILE, null);
+                return;
+            }
+            var selection = notifications.digest();
+            var state = switch (selection) {
+                case null -> DigestState.DISABLED;
+                case 0 -> DigestState.NO_CANDIDATES;
+                default -> DigestState.RESERVATION_CHECKED;
+            };
+            lastGlobalDigest = new DigestReport(Instant.now(), state, selection);
         } catch (RuntimeException e) {
+            lastGlobalDigest = new DigestReport(Instant.now(), DigestState.FAILED, null);
             log.warn("Digest cycle failed ({})", e.getClass().getSimpleName());
         }
     }
@@ -312,6 +334,7 @@ public class OfferIngestionOrchestrator {
             }
             metrics.processed++;
             work.row().increment(PROCESSED);
+            metrics.matched(band, work.row());
             boolean notificationEligible = completion == Completion.NOTIFICATION_ELIGIBLE;
             if (band == MatchingBand.INSTANT) {
                 metrics.instantFound++;

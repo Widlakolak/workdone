@@ -39,12 +39,7 @@ class NotificationAdmin {
                 FROM notification_outbox n LEFT JOIN search_profile p ON p.id=n.search_profile_id
                 WHERE n.state IN ('UNKNOWN','DEAD_LETTER') AND n.id>? ORDER BY n.id LIMIT 20
                 """, after);
-        var cycles = db.queryForList("""
-                SELECT DISTINCT ON (p.profile_key) p.profile_key,c.cycle_date,c.due_at,
-                    c.configuration_revision,c.configuration_activation_version
-                FROM notification_digest_cycle c JOIN search_profile p ON p.id=c.search_profile_id
-                ORDER BY p.profile_key,c.cycle_date DESC
-                """);
+        var cycles = db.queryForList(NotificationReporting.LATEST_PROFILE_CYCLES);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
                 "dispatcherEnabled", enabled, "counts", counts, "control", control, "unresolved", unresolved,
                 "profileDigestCycles", cycles));

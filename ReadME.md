@@ -143,6 +143,29 @@ Aby wysłać panel sterowania przy włączonym transporcie, użyj nagłówka wł
 POST /api/admin/test/show-panel
 ```
 
+### Raport Status
+
+**Status** pokazuje właścicielowi w prywatnej odpowiedzi ostatni skan, wyniki
+dostawców i dostępne oceny profili, cykle digestu, kolejkę oraz diagnostykę AI.
+Pełny odczyt zwraca `GET /api/admin/test/status` z nagłówkiem
+`X-WorkDone-Owner-Token`. Raport nie uruchamia skanu, wysyłki ani wywołań AI.
+
+- `lastScan` i `lastGlobalDigest` opisują ostatnie wykonania w bieżącym
+  procesie, także nieukończony skan lub błąd digestu. `null` oznacza brak
+  przebiegu od startu procesu. Wybrane oferty digestu mogą zostać pominięte
+  przy rezerwacji.
+- `outbox` zlicza aktualne stany w zachowanej kolejce w podziale na trasy
+  i profile. Historyczne dostawy obejmują wiadomości `SENT` i ich
+  nieanulowane oferty, także po potwierdzeniu przez właściciela. `null`
+  w `cooldownUntil` oznacza brak aktywnej blokady.
+- `outbox.latestProfileDigests` pokazuje ostatni trwały znacznik cyklu
+  dla każdego profilu, także cyklu bez wiadomości. `dueAt` to termin
+  harmonogramu. `finishedAt` jest dostępne, gdy bieżący proces zapisał
+  ten cykl. Pusta lista oznacza brak zapisanych cykli profili.
+- `providerErrorsSinceRestart` obejmuje błędy z bieżącego procesu.
+  `ai` zawiera ustawienia, budżety, cache i blokady z istniejącej
+  [diagnostyki AI](infra/AI-API.md).
+
 ### Import i decyzje właściciela
 
 Wybierz **Importuj ofertę** i wklej URL oraz treść. Brak treści przy poprawnym
@@ -445,7 +468,7 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   Bez aktywacji dispatchera i wdrożenia na QNAP.
 - [x] **06B.** Kanały i harmonogramy Discord dla poszczególnych profili. Scalony w PR #38.
 - [x] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
-- [ ] **06D** Raportowanie powiadomień i dostawców.
+- [x] **06D** [Raportowanie powiadomień i dostawców](#raport-status).
 - [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,
   weryfikacja pgvector, sprzętu, zużycia zasobów i odłożonej regresji.
   Zachować pierwotny PGDATA do akceptacji. Zmienić domyślną wersję CI

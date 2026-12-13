@@ -43,7 +43,7 @@ public interface OfferStore {
 
     List<NotificationCandidate> profileDigestCandidates(DigestCycle cycle, int limit);
 
-    void enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts);
+    boolean enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts);
 
     List<NotificationCandidate> lockForDelivery(long notificationId, NotificationRoute route);
 

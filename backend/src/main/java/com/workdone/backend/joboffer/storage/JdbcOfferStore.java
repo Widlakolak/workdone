@@ -583,19 +583,21 @@ public class JdbcOfferStore implements OfferStore {
 
     @Override
     @Transactional
-    public void enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts) {
+    public boolean enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts) {
         // Keep activation stable until the cycle marker and all of its items commit together.
         var revision = jdbc.queryForList("""
                 SELECT revision FROM active_configuration WHERE singleton AND activation_version=? FOR SHARE
                 """, Integer.class, cycle.activationVersion());
-        if (revision.isEmpty()) return;
+        if (revision.isEmpty()) return false;
         int marked = jdbc.update("""
                 INSERT INTO notification_digest_cycle(search_profile_id,cycle_date,due_at,
                     configuration_revision,configuration_activation_version)
                 VALUES (?,?,?,?,?) ON CONFLICT (search_profile_id,cycle_date) DO NOTHING
                 """, cycle.profileId(), cycle.date(), cycle.dueAt().atOffset(ZoneOffset.UTC), revision.getFirst(),
                 cycle.activationVersion());
-        if (marked == 1) appendDigest(parts, cycle);
+        if (marked == 0) return false;
+        appendDigest(parts, cycle);
+        return true;
     }
 
     private void appendDigest(List<List<NotificationCandidate>> parts, DigestCycle cycle) {

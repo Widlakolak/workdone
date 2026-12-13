@@ -131,11 +131,33 @@ class OfferAiAdminPostgresTest {
     }
 
     @Test
+    void workDoneStatusRequiresOwnerAndReadsTheSameAiDiagnosticsWithoutWrites() throws Exception {
+        String path = "/api/admin/test/status";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header(HEADER, "x".repeat(TOKEN.length()))).andExpect(status().isUnauthorized());
+        String before = snapshot(db);
+        mvc.perform(get(path).header(HEADER, TOKEN))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.lastScan").doesNotExist())
+                .andExpect(jsonPath("$.lastGlobalDigest").doesNotExist())
+                .andExpect(jsonPath("$.outbox.dispatcherEnabled").value(false))
+                .andExpect(jsonPath("$.outbox.counts.SENT").value(0))
+                .andExpect(jsonPath("$.ai.status.apiAvailability").value("UNVERIFIED"))
+                .andExpect(jsonPath("$.ai.budgets.pools[0].limits.rpd").value(80))
+                .andExpect(jsonPath("$.ai.cache.postgres.currentResults").value(0))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .doesNotContain("synthetic-secret", "private-scope", "private-path", TOKEN));
+        assertThat(snapshot(db)).isEqualTo(before);
+    }
+
+    @Test
     void openApiDistinguishesProcessCountersBudgetAndProfileStatus() throws Exception {
         mvc.perform(get("/v3/api-docs").header(HEADER, TOKEN)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.schemas.AiStatus.properties.experimentActive").exists())
                 .andExpect(jsonPath("$.components.schemas.CacheCounters.properties.hitRate").exists())
                 .andExpect(jsonPath("$.components.schemas.Snapshot.properties.reservedDaily").exists())
+                .andExpect(jsonPath("$.components.schemas.WorkDoneStatus.properties.lastScan").exists())
+                .andExpect(jsonPath("$.components.schemas.NotificationReport.properties.counts").exists())
                 .andExpect(jsonPath("$.components.schemas.AiReleaseDecision.properties.expectedCacheKey").exists())
                 .andExpect(jsonPath("$.paths['/api/admin/ai/unresolved/{attemptId}/release'].post.requestBody.required").value(true));
     }

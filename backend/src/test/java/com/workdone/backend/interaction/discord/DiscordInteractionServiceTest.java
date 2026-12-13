@@ -1,5 +1,6 @@
 package com.workdone.backend.interaction.discord;
 
+import com.workdone.backend.interaction.OperationalReporting;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
@@ -20,7 +21,7 @@ class DiscordInteractionServiceTest {
         config.init();
         var service = new DiscordInteractionService(config,
                 Mockito.mock(CandidateProfileService.class), Mockito.mock(OfferIngestionOrchestrator.class),
-                Mockito.mock(OfferNotifications.class));
+                Mockito.mock(OfferNotifications.class), Mockito.mock(OperationalReporting.class));
 
         assertThat(service.handleCustomId("config|instant|0.8")).contains("0–100");
         assertThat(service.handleCustomId("config|digest|100")).contains("instant > digest");
@@ -39,7 +40,8 @@ class DiscordInteractionServiceTest {
         OfferIngestionOrchestrator orchestrator = Mockito.mock(OfferIngestionOrchestrator.class);
         OfferNotifications discordNotifier = Mockito.mock(OfferNotifications.class);
 
-        DiscordInteractionService service = new DiscordInteractionService(dynamicConfig, profileService, orchestrator, discordNotifier);
+        DiscordInteractionService service = new DiscordInteractionService(dynamicConfig, profileService, orchestrator, discordNotifier,
+                Mockito.mock(OperationalReporting.class));
         String result = service.handleCustomId("config|use_cv_skills");
 
         assertThat(result).contains("Słowa kluczowe dostawców zmienia się w konfiguracji wyszukiwania");
@@ -54,7 +56,8 @@ class DiscordInteractionServiceTest {
         OfferNotifications discordNotifier = Mockito.mock(OfferNotifications.class);
         Mockito.when(profileService.refreshProfile()).thenReturn(false);
 
-        DiscordInteractionService service = new DiscordInteractionService(dynamicConfig, profileService, orchestrator, discordNotifier);
+        DiscordInteractionService service = new DiscordInteractionService(dynamicConfig, profileService, orchestrator, discordNotifier,
+                Mockito.mock(OperationalReporting.class));
         assertThat(service.requiresBackground("config|refresh_cv")).isTrue();
         assertThat(service.handleBackgroundAction("config|refresh_cv")).isFalse();
     }

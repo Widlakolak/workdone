@@ -173,7 +173,7 @@ public class InMemoryOfferStore implements OfferStore {
     }
 
     @Override
-    public void enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts) {
+    public boolean enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts) {
         throw new UnsupportedOperationException();
     }
 

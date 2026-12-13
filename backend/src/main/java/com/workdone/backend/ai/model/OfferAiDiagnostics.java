@@ -30,7 +30,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
-class OfferAiDiagnostics {
+public class OfferAiDiagnostics {
     private final JdbcTemplate db;
     private final Clock clock;
     private final Environment environment;
@@ -41,9 +41,9 @@ class OfferAiDiagnostics {
     private final Optional<OfferScoringService> scorer;
     private final List<OfferAiClient> clients;
 
-    record AiStatus(boolean experimentActive, int maxAttempts, boolean validOrder, List<Id> order, String apiAvailability,
+    public record AiStatus(boolean experimentActive, int maxAttempts, boolean validOrder, List<Id> order, String apiAvailability,
                   List<ProviderStatus> providers) {}
-    record ProviderStatus(Id provider, boolean enabled, boolean configurationComplete, boolean noCostConfirmed,
+    public record ProviderStatus(Id provider, boolean enabled, boolean configurationComplete, boolean noCostConfirmed,
                     String model, Integer position, Pooling pooling, Instant cooldownUntil, boolean quarantined,
                     Instant noCostVerifiedAt, Instant noCostValidUntil, boolean noCostValid,
                     boolean paidOveragesBlocked, String approvedModel, String routingPolicy,
@@ -112,10 +112,10 @@ class OfferAiDiagnostics {
         return model;
     }
 
-    record Limits(int rpm, int rpd, int automaticDaily, int manualDaily, int tpm, int tpd) {}
-    record Pool(Id provider, Pooling pooling, String model, Limits limits, Snapshot usage,
+    public record Limits(int rpm, int rpd, int automaticDaily, int manualDaily, int tpm, int tpd) {}
+    public record Pool(Id provider, Pooling pooling, String model, Limits limits, Snapshot usage,
                 Reason automaticDenial, Reason manualDenial, String error) {}
-    record Budgets(Instant asOf, String financialCost, List<Pool> pools) {}
+    public record Budgets(Instant asOf, String financialCost, List<Pool> pools) {}
 
     public Budgets budgets() {
         Instant now = clock.instant();
@@ -134,8 +134,8 @@ class OfferAiDiagnostics {
         return new Budgets(now, "UNKNOWN", pools);
     }
 
-    record Cache(Map<Id, OfferAiMetrics.CacheCounters> process, PersistentCache postgres) {}
-    record PersistentCache(long currentResults, long expiredResults, long activeLeases,
+    public record Cache(Map<Id, OfferAiMetrics.CacheCounters> process, PersistentCache postgres) {}
+    public record PersistentCache(long currentResults, long expiredResults, long activeLeases,
                            long unresolvedLocks, long abandonedLeases) {}
 
     public Cache cache() {
@@ -153,6 +153,12 @@ class OfferAiDiagnostics {
                 """, (rs, row) -> new PersistentCache(rs.getLong(1), rs.getLong(2), rs.getLong(3),
                 rs.getLong(4), rs.getLong(5)));
         return new Cache(process, persisted);
+    }
+
+    public record Overview(AiStatus status, Budgets budgets, Cache cache) {}
+
+    public Overview overview() {
+        return new Overview(status(), budgets(), cache());
     }
 
     enum State { RESERVED, SENDING, SUCCESS, ERROR, UNKNOWN }

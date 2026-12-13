@@ -136,6 +136,7 @@ public class DiscordInteractionController {
             }
         }
         if (interaction.type() != 3 || !controlChannel) return ResponseEntity.badRequest().build();
+        if (DiscordInteractionService.STATUS_ACTION.equals(action)) return respond(action);
         if (!dedupService.markIfNew(interaction.id())) {
             return ResponseEntity.ok(ephemeral("Interaction already received or temporarily unavailable."));
         }
@@ -143,11 +144,16 @@ public class DiscordInteractionController {
         if (interactionService.requiresBackground(action)) {
             return acknowledgeAndRun(action, response);
         }
+        return respond(action);
+    }
+
+    private ResponseEntity<Map<String, Object>> respond(String action) {
         try {
             return ResponseEntity.ok(ephemeral(interactionService.handleCustomId(action)));
         } catch (RuntimeException e) {
             log.warn("Discord action failed ({})", e.getClass().getSimpleName());
-            return ResponseEntity.ok(ephemeral("Action could not be completed."));
+            return ResponseEntity.ok(ephemeral(DiscordInteractionService.STATUS_ACTION.equals(action)
+                    ? "Raport jest chwilowo niedostępny." : "Action could not be completed."));
         }
     }
 

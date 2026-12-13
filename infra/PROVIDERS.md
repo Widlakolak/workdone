@@ -277,6 +277,21 @@ tożsamości. Freelancehunt dodatkowo raportuje `ACCESS_RESTRICTED`,
 `HTTP_FORBIDDEN` i `HTTP_NOT_FOUND`. Logi używają nazw dostawców i kategorii
 błędów.
 
+Raport dotyczy ostatniego skanu zakończonego w bieżącym procesie. Pole
+`completed` mówi, czy skan ukończył pracę, a `startedAt` i `finishedAt`
+wyznaczają jego czas. Bez zapisanego przebiegu endpoint zwraca HTTP 204.
+`GET /api/admin/test/status` zwraca ten sam raport jako `lastScan` oraz
+sumy błędów dostawców od startu procesu jako `providerErrorsSinceRestart`.
+
+`storedBands` zlicza oferty z zapisaną kategorią rekomendacji. W trybie
+strukturalnym zapis liczy wyłącznie kategorię głównego profilu, a
+`assessments.profiles` zlicza wyniki kwalifikacji i kategorie wszystkich
+wykonanych ocen, także ocen, których później nie zapisano. Jedna oferta może
+mieć kilka ocen, a zaległa rewizja może zostać przetworzona bez pobrania w tym
+skanie. W legacy przekrój kwalifikacji według profilu nie jest dostępny.
+Wyników pobrania nie przypisuje się do profili, ponieważ zapytania mogą być
+współdzielone.
+
 Raport `EMPLOYER_CAREERS` pokazuje tablice skonfigurowane, włączone,
 wyłączone, błędne i oczekujące na potwierdzenie. Zlicza tablice gotowe,
 wybrane, wstrzymane i pominięte przez budżet. Rozróżnia pełne

@@ -47,6 +47,7 @@ import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -173,7 +174,7 @@ class NotificationPostgresTest {
         context.register(Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
                 DiscordDestination.class, ConfigurationJson.class, JdbcConfigurationStore.class,
                 NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
-                DiscordDelivery.class, OfferNotifications.class);
+                DiscordDelivery.class, OfferNotifications.class, NotificationReporting.class);
         context.refresh();
         offers = context.getBean(OfferStore.class);
         queue = context.getBean(NotificationOutbox.class);
@@ -200,6 +201,45 @@ class NotificationPostgresTest {
         notifications.digest();
         assertThat(queue.claim()).isNull();
         assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isZero();
+    }
+
+    @Test
+    void reportCountsMessagesAndConfirmedOffersSeparatelyWithoutRecoveringOrSending() {
+        var reporting = context.getBean(NotificationReporting.class);
+        var before = reporting.snapshot();
+
+        var a = observe("report-first-item");
+        var b = observe("report-second-item");
+        finish(a, DIGEST, 85);
+        finish(b, DIGEST, 80);
+        notifications.digest();
+        assertThat(id(a)).isEqualTo(id(b));
+        var digest = queue.claim();
+        assertThat(queue.begin(digest)).isNotNull();
+        queue.settle(digest, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "8765432", 0));
+
+        DB.update("""
+                INSERT INTO notification_outbox(route,state,attempts) VALUES
+                    ('PENDING','RETRY_WAIT',1),('PENDING','UNKNOWN',1),('PENDING','DEAD_LETTER',4)
+                """);
+        DB.update("""
+                INSERT INTO notification_outbox(route,state,lease_token,lease_until)
+                VALUES ('PENDING','CLAIMED',gen_random_uuid(),now()-interval '1 minute')
+                """);
+        DB.update("UPDATE notification_control SET cooldown_until=now()+interval '1 minute'");
+        var report = reporting.snapshot();
+
+        assertThat(report.confirmedOffers() - before.confirmedOffers()).isEqualTo(2);
+        assertThat(report.lastConfirmedAt()).isNotNull();
+        assertThat(report.cooldownUntil()).isAfter(Instant.now());
+        for (var state : List.of(NotificationReporting.State.SENT, NotificationReporting.State.RETRY_WAIT,
+                NotificationReporting.State.UNKNOWN, NotificationReporting.State.DEAD_LETTER)) {
+            assertThat(report.counts().get(state) - before.counts().get(state)).isOne();
+        }
+        assertThat(report.counts().get(NotificationReporting.State.CLAIMED)).isOne();
+        assertThat(reporting.snapshot()).isEqualTo(report);
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_outbox WHERE state='CLAIMED'", Long.class)).isOne();
+        assertThat(requests).isEmpty();
     }
 
     @Test
@@ -318,13 +358,29 @@ class NotificationPostgresTest {
                 .containsEntry("cycle_date", Date.valueOf("2026-03-30")).containsEntry("discord_channel_id", "111");
         assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id IN (?,?)", Integer.class,
                 overflow.offerId(), fullStack.offerId())).isZero();
+        var morningCycles = context.getBean(NotificationReporting.class).snapshot().latestProfileDigests();
+        assertThat(morningCycles).filteredOn(cycle -> cycle.profile() == FULL_STACK).singleElement()
+                .satisfies(cycle -> assertThat(cycle.outboxMessages()).isZero());
         restart();
-        schedule(Instant.parse("2026-03-30T16:01:00Z"));
+        var evening = Instant.parse("2026-03-30T16:01:00Z");
+        var eveningScheduler = schedule(evening);
         assertThat(id(java)).isEqualTo(javaId);
         assertThat(details(fullStack)).containsEntry("discord_channel_id", "222");
         assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id=?", Integer.class,
                 overflow.offerId())).isZero();
         assertThat(admin.status(0).getBody().toString()).contains("profileDigestCycles", "JAVA_BACKEND", "FULL_STACK");
+        var cycles = context.getBean(NotificationReporting.class).snapshot().latestProfileDigests();
+        assertThat(cycles).filteredOn(cycle -> cycle.profile() == JAVA_BACKEND).singleElement().satisfies(cycle -> {
+            assertThat(cycle.dueAt()).isEqualTo(Instant.parse("2026-03-30T07:00:00Z"));
+            assertThat(cycle.outboxMessages()).isOne();
+            assertThat(cycle.finishedAt()).isNull();
+        });
+        var processCycles = new NotificationReporting(DB, Optional.of(eveningScheduler), true)
+                .snapshot().latestProfileDigests();
+        assertThat(processCycles).filteredOn(cycle -> cycle.profile() == FULL_STACK).singleElement().satisfies(cycle -> {
+            assertThat(cycle.outboxMessages()).isOne();
+            assertThat(cycle.finishedAt()).isEqualTo(evening);
+        });
 
         var firstPart = queue.claim();
         assertThat(firstPart.id()).isEqualTo(javaId);
@@ -431,10 +487,12 @@ class NotificationPostgresTest {
         assertThat(offers.finishStructured(claim, batch)).isEqualTo(OfferStore.Completion.NOTIFICATION_ELIGIBLE);
     }
 
-    private void schedule(Instant now) {
+    private ProfileDigestScheduler schedule(Instant now) {
         var candidate = mock(CandidateProfileService.class);
         when(candidate.hasApprovedProfile()).thenReturn(true);
-        new ProfileDigestScheduler(configurations, candidate, offers, notifications, Clock.fixed(now, ZoneOffset.UTC)).enqueueDue();
+        var scheduler = new ProfileDigestScheduler(configurations, candidate, offers, notifications, Clock.fixed(now, ZoneOffset.UTC));
+        scheduler.enqueueDue();
+        return scheduler;
     }
 
     private Map<String, Object> details(OfferStore.Claim claim) {

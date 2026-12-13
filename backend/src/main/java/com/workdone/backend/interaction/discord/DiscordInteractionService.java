@@ -1,5 +1,6 @@
 package com.workdone.backend.interaction.discord;
 
+import com.workdone.backend.interaction.OperationalReporting;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
@@ -15,10 +16,13 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class DiscordInteractionService {
 
+    static final String STATUS_ACTION = "config|status";
+
     private final DynamicConfigService dynamicConfig;
     private final CandidateProfileService profileService;
     private final OfferIngestionOrchestrator orchestrator;
     private final OfferNotifications notifications;
+    private final OperationalReporting reporting;
 
     boolean requiresBackground(String action) {
         return switch (action) {
@@ -48,7 +52,7 @@ public class DiscordInteractionService {
 
             if (parts.length == 2) {
                 switch (parts[1]) {
-                    case "status" -> { return dynamicConfig.getCurrentStatus(); }
+                    case "status" -> { return DiscordStatus.render(reporting.snapshot(), dynamicConfig.getCurrentStatus()); }
                     case "help" -> { return getHelpMessage(); }
                     case "clear_locations" -> { return dynamicConfig.updateConfig("clear_locations", "").message(); }
                     case "profile_status" -> { return profileService.privateStatus(); }
@@ -69,7 +73,7 @@ public class DiscordInteractionService {
                 💡 **Dostępne polecenia (przez API/Interakcje):**
                 
                 🛠 **Panel Sterowania:**
-                - `status` - aktualne filtry i miasta
+                - `status` - ostatni skan, dostawcy, digest, outbox i AI
                 - `pending` - dodaj rekomendacje dostawców do kolejki powiadomień
                 - `Importuj ofertę` - wklej adres i treść ogłoszenia
                 - `Ręczne do decyzji` - otwórz zapisane oferty ręczne
