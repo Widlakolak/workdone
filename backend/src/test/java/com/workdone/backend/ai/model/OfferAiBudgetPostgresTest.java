@@ -317,7 +317,7 @@ class OfferAiBudgetPostgresTest {
         try (var transport = new OfferAiConfiguration(liveStore, clock, cache(), OfferAiFixtures.LOOPBACK).offerAiTransport()) {
             var client = new OfferAiClient(p, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                     "fixture-credential", transport, new ObjectMapper(), liveStore, clock, cache(), OfferAiFixtures.direct(NOW));
-            var result = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+            var result = client.analyze(JobOfferRecord.builder().title("late429").build(), runs.startRun());
             assertThat(observed.get(1, TimeUnit.SECONDS)).isEqualTo("UNKNOWN");
             assertThat(result.failure()).isEqualTo(OfferAiClient.Failure.RATE_LIMITED);
             assertThat(store(7230).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.COOLDOWN);
@@ -353,7 +353,7 @@ class OfferAiBudgetPostgresTest {
         try (var transport = new OfferAiConfiguration(store, clock, cache(), OfferAiFixtures.LOOPBACK).offerAiTransport()) {
             var client = new OfferAiClient(p, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                     "fixture-credential", transport, new ObjectMapper(), store, clock, cache(), OfferAiFixtures.direct(NOW));
-            var result = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+            var result = client.analyze(JobOfferRecord.builder().title("broken body " + timeout).build(), runs.startRun());
             assertThat(result.unknown()).isTrue();
             assertThat(result.cooldownUntil()).isEqualTo(NOW.plusSeconds(14400));
             assertThat(store(14399).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.COOLDOWN);
@@ -386,8 +386,8 @@ class OfferAiBudgetPostgresTest {
         });
         var client = new OfferAiClient(p, URI.create("http://127.0.0.1"), "fixture-credential", transport,
                 new ObjectMapper(), store, Clock.fixed(NOW, ZoneOffset.UTC), cache(), OfferAiFixtures.direct(NOW));
-        var task = new FutureTask<>(() -> client.analyze(JobOfferRecord.builder().title("fixture").build(),
-                runs.startRun()));
+        var offer = JobOfferRecord.builder().title("cancel").build();
+        var task = new FutureTask<>(() -> client.analyze(offer, runs.startRun()));
         var caller = Thread.ofVirtual().start(task);
         try {
             assertThat(reading.await(4, TimeUnit.SECONDS)).isTrue();
@@ -407,7 +407,7 @@ class OfferAiBudgetPostgresTest {
             assertThat(settled.daily()).isOne();
             assertThat(settled.cooldownUntil()).isEqualTo(NOW.plusSeconds(3600));
         });
-        var late = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+        var late = client.analyze(offer, runs.startRun());
         assertThat(late.skipped()).isEqualTo(Reason.CACHE_IN_FLIGHT);
         assertThat(client.metrics().saved.sum()).isZero();
     }

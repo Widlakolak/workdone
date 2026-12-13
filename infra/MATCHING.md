@@ -456,7 +456,14 @@ adresu źródła ani klucza API do treści dla modelu. Instrukcja systemowa
 traktuje wszystkie pola JSON użytkownika jako niezaufane dane. Rozdzielenie
 ról ogranicza ryzyko prompt injection, ale nie gwarantuje zachowania modelu.
 
-Po potwierdzeniu uprawnień klienta sprawdzam [cache V20](PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20).
+Przed odczytem oceny każdy rozważany klient sprawdza nierozstrzygnięte wysyłki
+dla tego samego zadania i skrótu znormalizowanej treści u wszystkich dostawców.
+Jeśli Groq wysłał ofertę A i nie otrzymał rozstrzygnięcia, Gemini nie przejmie A
+nawet po zmianie kolejności, kwarantannie Groq, blokadzie opłat lub wygaśnięciu
+potwierdzenia. Inne wejścia nadal mogą skorzystać z Gemini. Błąd sprawdzenia
+zatrzymuje próby dla tej oferty.
+
+Dopiero po potwierdzeniu uprawnień klienta sprawdzam wynik w [cache V20](PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20).
 Trafienie kończy analizę ze statusem `CACHE`, bez HTTP, rezerwacji i zużycia
 próby, również po wykorzystaniu dodatniego limitu przebiegu. Gdy nie ma wyniku,
 tylko właściciel rezerwacji klucza może wystąpić o budżet 05C.1.

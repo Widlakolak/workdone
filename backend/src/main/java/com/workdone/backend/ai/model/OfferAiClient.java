@@ -149,6 +149,21 @@ public final class OfferAiClient {
             return Result.skip(Reason.INPUT_REJECTED);
         }
 
+        AiAnalysisCacheStore.Key key;
+        try {
+            var contract = OfferAiContract.CURRENT;
+            key = contract.key(policy, endpoint, listing, body, access);
+            // Every candidate, including the first after reordering or quarantine, checks the same task.
+            var pending = cache.pendingDispatch(contract.task(), key.inputHash());
+            if (pending.isPresent()) {
+                metrics.record(pending.get());
+                return Result.skip(pending.get() == State.CACHE_IN_FLIGHT
+                        ? Reason.CACHE_IN_FLIGHT : Reason.CACHE_UNRESOLVED);
+            }
+        } catch (RuntimeException unavailable) {
+            return cacheError();
+        }
+
         try {
             if (access.denial(clock.instant()) != null) return Result.skip(Reason.NO_COST_UNCONFIRMED);
             var blocked = budget.block(policy);
@@ -157,7 +172,7 @@ public final class OfferAiClient {
             return Result.skip(Reason.BUDGET_UNAVAILABLE);
         }
         try {
-            var lookup = cache.acquire(OfferAiContract.CURRENT.key(policy, endpoint, listing, body, access));
+            var lookup = cache.acquire(key);
             metrics.record(lookup.state());
             if (lookup.state() == State.CACHE_HIT) {
                 if (access.denial(clock.instant()) != null) return Result.skip(Reason.NO_COST_UNCONFIRMED);

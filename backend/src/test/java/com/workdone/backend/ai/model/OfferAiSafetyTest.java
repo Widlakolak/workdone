@@ -2,18 +2,59 @@ package com.workdone.backend.ai.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.ai.model.OfferAiClient.Id;
+import com.workdone.backend.ai.storage.AiAnalysisCacheStore;
+import com.workdone.backend.common.model.JobOfferRecord;
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.RunBudget;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult.Reason;
+import com.workdone.backend.joboffer.analysis.OfferScoringService;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.message.BasicHttpResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
 
 import static com.workdone.backend.ai.model.OfferAiClient.Failure.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 class OfferAiSafetyTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expiredFirstProviderChecksDispatchWithoutReadingScoreOrSpendingBudget(boolean lookupFailure) {
+        var clock = Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC);
+        var cache = mock(AiAnalysisCacheStore.class);
+        var budget = mock(OfferAiBudget.class);
+        var http = mock(CloseableHttpClient.class);
+        var run = mock(RunBudget.class);
+        when(run.enabled()).thenReturn(true);
+        var groq = new OfferAiBudget.Policy(Id.GROQ, "fixture", "model", OfferAiBudget.Pooling.ACCOUNT,
+                1, 1, 1, 1, 20000, 20000);
+        var expired = new OfferAiClient(groq, URI.create("http://127.0.0.1:1234"), "synthetic-key", http,
+                new ObjectMapper(), budget, clock, cache, OfferAiFixtures.direct(clock.instant().minusSeconds(86400)));
+        var fallback = mock(OfferAiClient.class);
+        var service = new OfferScoringService(List.of(expired, fallback));
+        var pending = when(cache.pendingDispatch(eq("listing-clarity"), anyString()));
+        if (lookupFailure) pending.thenThrow(new IllegalStateException());
+        else pending.thenReturn(Optional.of(AiAnalysisCacheStore.State.CACHE_UNRESOLVED));
+
+        var result = service.score(JobOfferRecord.builder().title("Synthetic A").build(), run);
+        assertThat(result.reason()).isEqualTo(lookupFailure ? Reason.CACHE_ERROR : Reason.CACHE_UNRESOLVED);
+        assertThat(result.score()).isNull();
+        verify(cache).pendingDispatch(eq("listing-clarity"), anyString());
+        verifyNoMoreInteractions(cache);
+        verify(run, never()).tryReserve();
+        verifyNoInteractions(http, budget, fallback);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"https://api.groq.com.evil.test/openai/v1", "https://api.groq.com:8080/openai/v1",
             "https://api.groq.com/openai/v1?key=fixture", "https://user:pass@api.groq.com/openai/v1",

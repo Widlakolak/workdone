@@ -807,9 +807,20 @@ aktywnej lub nierozstrzygniętej próby. Nie używam oceny z innej wersji.
 Od 05C.4 `transport-v2` uwzględnia też wersję routingu, wykonawcę
 i oczekiwaną nazwę w odpowiedzi. Parametry rozumowania, schemat i limity
 wchodzą do skrótu ciała POST. Sprawdzam oba dawne klucze dla aktywnych
-rezerwacji. Dla wysłanych prób łączę wpis z rejestrem i sprawdzam skróty
-wejścia i endpointu oraz dostawcę, konto i model, również po zmianie
-parametrów. Przy aktualizacji wyłączam stare instancje przed uruchomieniem nowych.
+rezerwacji. W obrębie jednego dostawcy nadal sprawdzam zgodność wejścia,
+endpointu, konta i modelu przy przejmowaniu klucza.
+
+Osobno, przed sprawdzeniem uprawnień do wyniku, wykonuję jeden odczyt
+`pendingDispatch` dla każdego rozważanego klienta. Łączę rezerwację w
+`offer_ai_cache` z próbą po UUID. Porównuję `input_sha256` i nazwę zadania
+z pierwszej części `contract`, niezależnie od dostawcy i wersji kontraktu.
+Uwzględniam tylko wysłane próby `SENDING` i `UNKNOWN`. Odczyt nie pobiera
+`score`, nie zakłada rezerwacji i nie zmienia budżetu. Spóźnione rozliczenie
+zmienia stan próby, a decyzja właściciela z V21 usuwa powiązaną rezerwację.
+Obie operacje kończą ochronę tej konkretnej wysyłki. Pozostałe blokady,
+uprawnienia do wyniku i limity nadal obowiązują.
+
+Przy aktualizacji wyłączam stare instancje przed uruchomieniem nowych.
 Starszy kod nie sprawdza blokad nowej wersji.
 
 W tabeli zapisuję skróty, wersje, terminy i UUID próby 05C.1, z której

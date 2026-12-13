@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import static com.workdone.backend.ai.storage.AiAnalysisCacheStore.State.*;
@@ -44,6 +45,20 @@ public class JdbcAiAnalysisCacheStore implements AiAnalysisCacheStore {
             // Invalid optional settings must not prevent local scoring or cleanup.
             return 0;
         }
+    }
+
+    @Override
+    public Optional<State> pendingDispatch(String task, String inputHash) {
+        // The first contract segment is the task in both legacy and current keys.
+        // V21 release removes only the reviewed lease. Late settlement changes a.state.
+        return db.query("""
+                SELECT c.valid_until > statement_timestamp() AS active
+                FROM offer_ai_cache c JOIN offer_ai_attempt a ON a.id=c.attempt_id
+                WHERE c.owner_id IS NOT NULL AND c.input_sha256=? AND split_part(c.contract, '/', 1)=?
+                  AND a.sent_at IS NOT NULL AND a.state IN ('SENDING','UNKNOWN')
+                ORDER BY active LIMIT 1
+                """, (rs, row) -> rs.getBoolean("active") ? CACHE_IN_FLIGHT : CACHE_UNRESOLVED,
+                inputHash, task).stream().findFirst();
     }
 
     @Override
