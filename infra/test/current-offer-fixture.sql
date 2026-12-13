@@ -1,4 +1,9 @@
 -- Current-schema inputs for the Java probe's recovery and historical identity assertions.
+\if :{?fixture_with_embedding}
+\else
+    \set fixture_with_embedding false
+\endif
+
 WITH fixture(name, source_url, status, processing, decision, notification) AS (VALUES
     ('pending', 'https://fixture.invalid/pending', 'NEW', 'PENDING', 'UNKNOWN', 'UNKNOWN'),
     ('sent', 'https://fixture.invalid/sent', 'SENT', 'UNKNOWN', 'UNKNOWN', 'LEGACY_SENT'),
@@ -8,8 +13,11 @@ WITH fixture(name, source_url, status, processing, decision, notification) AS (V
     ('ambiguous-1', 'HTTPS://ambiguous.test/job', 'APPLIED', 'UNKNOWN', 'APPLIED', 'UNKNOWN'),
     ('ambiguous-2', 'https://ambiguous.test/job', 'REJECTED', 'UNKNOWN', 'REJECTED', 'UNKNOWN')
 ), offers AS (
-    INSERT INTO job_offers (fingerprint, source_url, status, content)
-    SELECT 'fixture-' || name, source_url, status, 'Synthetic historical text' FROM fixture
+    INSERT INTO job_offers (fingerprint, source_url, status, content, embedding)
+    SELECT 'fixture-' || name, source_url, status, 'Synthetic historical text',
+        CASE WHEN :'fixture_with_embedding'::boolean AND name = 'pending'
+            THEN array_fill(1::real, ARRAY[1024])::vector END
+    FROM fixture
     RETURNING id, source_url, status, fingerprint, content
 ), aliases AS (
     INSERT INTO offer_url_alias (source_url, canonical_url, offer_id)

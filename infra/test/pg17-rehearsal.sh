@@ -69,9 +69,9 @@ d exec "$app" wget -q -Y off -O /dev/null http://127.0.0.1:8080/actuator/health
 d stop "$app" >/dev/null
 d rm "$app" >/dev/null
 [ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
-sql -f - < "$infra/test/current-offer-fixture.sql"
+sql -v fixture_with_embedding=true -f - < "$infra/test/current-offer-fixture.sql"
+[ "$(sql -c "SELECT vector_dims(embedding) FROM job_offers WHERE fingerprint='fixture-pending'")" = 1024 ]
 sql <<'SQL'
-UPDATE job_offers SET embedding = array_fill(1::real, ARRAY[1024])::vector WHERE fingerprint='fixture-pending';
 INSERT INTO embedding_cache(text_hash,vector) VALUES ('fixture-07a',array_fill(1::real,ARRAY[1024])::vector);
 INSERT INTO offer_ai_account VALUES ('fixture-provider','fixture-scope','ACCOUNT');
 INSERT INTO offer_ai_attempt(id,provider,account_scope,model,manual,reserved_at,sent_at,state,reserved_tokens)
