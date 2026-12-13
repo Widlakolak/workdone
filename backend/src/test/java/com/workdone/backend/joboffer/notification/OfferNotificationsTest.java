@@ -1,83 +1,146 @@
 package com.workdone.backend.joboffer.notification;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
-import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.joboffer.storage.OfferStore.NotificationCandidate;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
-import static org.hamcrest.Matchers.containsString;
-import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.DIGEST;
-import static org.hamcrest.Matchers.not;
+import static com.workdone.backend.joboffer.notification.DiscordDelivery.State.*;
+import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class OfferNotificationsTest {
-    private static final String WEBHOOK = "https://discard.test/webhook";
+    private static final String WEBHOOK = "https://discard.test/webhook?wait=false&thread_id=1";
+    private static final String BOT_URL = "https://discord.com/api/v10/channels/42/messages";
     private final OfferStore store = mock(OfferStore.class);
-    private final RestClient.Builder builder = RestClient.builder();
-    private final MockRestServiceServer http = MockRestServiceServer.bindTo(builder).build();
+    private final OfferContentBuilder content = new OfferContentBuilder();
+    private final CloseableHttpClient http = mock(CloseableHttpClient.class);
+    private final DiscordDelivery discord = new DiscordDelivery(properties("bot"), content, new ObjectMapper(), http);
 
     @Test
-    void digestSkipsDecisionChangedAfterSelectionAndReservesOnlyRenderedOffers() {
-        var eligible = candidate("eligible", 23);
-        var rejected = candidate("became-rejected", 24);
-        var offers = List.of(eligible, rejected);
-        when(store.notificationCandidates(MatchingBand.DIGEST)).thenReturn(offers);
-        when(store.reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId(), DIGEST)).thenReturn(true);
-        http.expect(requestTo(WEBHOOK)).andExpect(content().string(containsString("/eligible")))
-                .andExpect(content().string(not(containsString("/became-rejected")))).andRespond(withSuccess());
-
-        notifications(true, true).digest();
-
-        http.verify();
-        verify(store).reserveNotification(UUID.fromString(rejected.offer().id()), rejected.revisionId(), DIGEST);
-        verify(store).reserveNotification(UUID.fromString(eligible.offer().id()), eligible.revisionId(), DIGEST);
+    void splitsTopTwentyInStableOrderAtWholeOfferBoundariesIncludingSurrogatePairs() {
+        var items = IntStream.rangeClosed(1, 21).mapToObj(i -> candidate("🔥".repeat(i == 21 ? 1500 : 160), i)).toList();
+        when(store.notificationCandidates(MatchingBand.DIGEST)).thenReturn(items);
+        new OfferNotifications(store, content, true, true).digest();
+        ArgumentCaptor<List<List<NotificationCandidate>>> parts = ArgumentCaptor.captor();
+        verify(store).enqueueDigest(parts.capture());
+        assertThat(parts.getValue()).hasSizeGreaterThan(1);
+        assertThat(parts.getValue().stream().flatMap(List::stream).map(NotificationCandidate::revisionId))
+                .containsExactlyElementsOf(IntStream.rangeClosed(2, 21).mapToObj(i -> (long) i).toList().reversed());
+        for (var part : parts.getValue()) {
+            var text = discord.render(DIGEST, UUID.randomUUID(), part).payload().get("content").toString();
+            assertThat(text).hasSizeLessThanOrEqualTo(2000);
+            assertThat(text.codePoints().noneMatch(n -> n >= 0xd800 && n <= 0xdfff)).isTrue();
+            part.forEach(item -> assertThat(text).contains(item.offer().sourceUrl()));
+        }
     }
 
     @Test
-    void labelsReviewAndEmergencyWithoutChangingTheReservedRevision() {
-        var review = candidate("review", 31);
-        var emergency = candidate("emergency", 32);
-        when(store.notificationCandidates(MatchingBand.DIGEST)).thenReturn(List.of(
-                new OfferStore.NotificationCandidate(31, review.offer(), Eligibility.Outcome.REVIEW_REQUIRED),
-                new OfferStore.NotificationCandidate(32, emergency.offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
-        when(store.reserveNotification(any(), anyLong(), eq(DIGEST))).thenReturn(true);
-        http.expect(requestTo(WEBHOOK)).andExpect(content().string(containsString("[Do weryfikacji] review")))
-                .andExpect(content().string(containsString("[Tryb awaryjny] emergency"))).andRespond(withSuccess());
-        notifications(true, true).digest();
-        http.verify();
-        verify(store).reserveNotification(UUID.fromString(review.offer().id()), 31, DIGEST);
+    void labelsReviewAndEmergencyAndRequestsAConfirmedWebhookMessage() throws Exception {
+        var webhook = new DiscordDelivery(properties(null), content, new ObjectMapper(), http);
+        var message = webhook.render(DIGEST, UUID.randomUUID(), List.of(
+                new NotificationCandidate(31, candidate("review", 31).offer(), Eligibility.Outcome.REVIEW_REQUIRED),
+                new NotificationCandidate(32, candidate("emergency", 32).offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
+        assertThat(message.payload()).doesNotContainKeys("nonce", "enforce_nonce");
+        assertThat(message.payload().get("content").toString()).contains("[Do weryfikacji] review", "[Tryb awaryjny] emergency");
+        when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
+            ClassicHttpRequest request = call.getArgument(0);
+            assertThat(request.getUri().toString()).isEqualTo("https://discard.test/webhook?thread_id=1&wait=true");
+            return reply(call.getArgument(1), 200, "{\"id\":\"123\"}");
+        });
+        assertThat(webhook.send(message, DiscordDelivery.deadline(), () -> true).messageId()).isEqualTo("123");
+        verify(http).execute(any(ClassicHttpRequest.class), anyHandler());
     }
 
     @Test
     void disabledTransportDoesNotReserveAnAttempt() {
-        var eligible = candidate("eligible", 23);
-        when(store.notificationCandidates(MatchingBand.DIGEST)).thenReturn(List.of(eligible));
-        var notifications = notifications(false, false);
-        notifications.instant(eligible.offer(), eligible.revisionId());
+        var notifications = new OfferNotifications(store, content, false, false);
+        notifications.legacyFallback(candidate("eligible", 23).offer(), 23);
+        notifications.pending();
         notifications.digest();
-        verify(store, never()).reserveNotification(any(), anyLong(), any());
-        http.verify();
+        verifyNoInteractions(store);
     }
 
-    private OfferNotifications notifications(boolean instant, boolean digest) {
-        var discord = new WorkDoneProperties.Discord(null, null, new WorkDoneProperties.Webhook(instant, WEBHOOK),
-                new WorkDoneProperties.Webhook(digest, WEBHOOK));
-        var properties = new WorkDoneProperties(null, null, null, discord, null, null);
-        return new OfferNotifications(store, new DiscordNotifier(properties, new OfferContentBuilder(), builder));
+    @ParameterizedTest
+    @ValueSource(ints = {200, 204, 408, 500, 503})
+    void ambiguousBotResultDoesNotFallBackToWebhook(int status) throws Exception {
+        var nonce = UUID.randomUUID();
+        var items = List.of(candidate("one", 1));
+        var message = discord.render(INSTANT, nonce, items);
+        assertThat(message.payload()).containsEntry("enforce_nonce", true)
+                .containsEntry("nonce", discord.render(INSTANT, nonce, items).payload().get("nonce"));
+        assertThat(message.payload().get("nonce").toString()).hasSize(22);
+        when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
+            ClassicHttpRequest request = call.getArgument(0);
+            assertThat(request.getUri().toString()).isEqualTo(BOT_URL);
+            assertThat(request.getFirstHeader("Authorization").getValue()).isEqualTo("Bot bot");
+            var payload = new ObjectMapper().readTree(EntityUtils.toString(request.getEntity()));
+            assertThat(payload.at("/allowed_mentions/parse").isArray()).isTrue();
+            assertThat(payload.at("/allowed_mentions/parse").isEmpty()).isTrue();
+            assertThat(payload.at("/components/0/components/0/custom_id").asText()).isEqualTo("applied|https://jobs.test/1");
+            return reply(call.getArgument(1), status, "{}");
+        });
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(UNKNOWN);
+        verify(http).execute(any(ClassicHttpRequest.class), anyHandler());
     }
 
-    private OfferStore.NotificationCandidate candidate(String slug, long revision) {
-        return new OfferStore.NotificationCandidate(revision, JobOfferRecord.builder().id(UUID.randomUUID().toString())
-                .sourceUrl("https://jobs.test/" + slug).title(slug).priorityScore(79.0).build());
+    @Test
+    void retriesOnlySafeTransportFailuresAndHonorsBothRateLimitHints() throws Exception {
+        var message = discord.render(LEGACY_FALLBACK, UUID.randomUUID(), List.of(candidate("one", 1)));
+        assertThat(message.payload().get("content").toString()).contains("Rekomendacja awaryjna");
+        when(http.execute(any(ClassicHttpRequest.class), anyHandler()))
+                .thenThrow(new SocketTimeoutException(), new ConnectException())
+                .thenAnswer(call -> reply(call.getArgument(1), 429, "{\"retry_after\": 4.2}"))
+                .thenAnswer(call -> reply(call.getArgument(1), 403, "{}"));
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(UNKNOWN);
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(RETRY_WAIT);
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).cooldownSeconds()).isEqualTo(5);
+        assertThat(discord.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(DEAD_LETTER);
+        verify(http, times(4)).execute(any(ClassicHttpRequest.class), anyHandler());
+    }
+
+    private static HttpClientResponseHandler<DiscordDelivery.Outcome> anyHandler() {
+        return any();
+    }
+
+    private static DiscordDelivery.Outcome reply(HttpClientResponseHandler<DiscordDelivery.Outcome> handler,
+                                                   int status, String body) throws Exception {
+        try (var response = new BasicClassicHttpResponse(status)) {
+            if (status == 429) response.setHeader("Retry-After", "3");
+            response.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
+            return handler.handleResponse(response);
+        }
+    }
+
+    private WorkDoneProperties properties(String token) {
+        var channel = new WorkDoneProperties.Webhook(true, WEBHOOK);
+        return new WorkDoneProperties(null, null, null, new WorkDoneProperties.Discord(token, "42", channel, channel), null, null);
+    }
+
+    private NotificationCandidate candidate(String slug, long revision) {
+        return new NotificationCandidate(revision, JobOfferRecord.builder().id(UUID.randomUUID().toString())
+                .sourceUrl("https://jobs.test/" + revision).title(slug).priorityScore((double) revision).build());
     }
 }

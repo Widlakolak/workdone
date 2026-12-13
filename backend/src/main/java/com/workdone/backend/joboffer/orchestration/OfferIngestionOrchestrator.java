@@ -166,8 +166,6 @@ public class OfferIngestionOrchestrator {
                 var primary = batch.primary();
                 if (primary != null && primary.band() == MatchingBand.INSTANT) {
                     metrics.instantFound++;
-                    if (completion == Completion.NOTIFICATION_ELIGIBLE)
-                        send(claim.offer().withMatchingScore(primary.matchingScore()).withPriorityScore(primary.priorityScore()), claim.revisionId());
                 }
             } catch (RuntimeException e) {
                 metrics.assessmentWriteFailures++;
@@ -319,7 +317,6 @@ public class OfferIngestionOrchestrator {
                 metrics.instantFound++;
                 if (notificationEligible) {
                     initialInstant = true;
-                    send(graded, work.claim().revisionId());
                 }
             }
             if (notificationEligible && (band == MatchingBand.INSTANT || band == MatchingBand.DIGEST)
@@ -349,14 +346,6 @@ public class OfferIngestionOrchestrator {
         String source = offer.sourcePlatform();
         if (provider == null) return metrics.providers.row(source == null ? "RECOVERY" : source, null);
         return metrics.providers.row(provider, provider.equals(source) ? null : source);
-    }
-
-    private void send(JobOfferRecord offer, long revision) {
-        try {
-            notifications.instant(offer, revision);
-        } catch (RuntimeException e) {
-            log.warn("Offer notification failed ({})", e.getClass().getSimpleName());
-        }
     }
 
     private void fail(Claim claim, IngestionMetrics metrics, Row row, RuntimeException error) {

@@ -56,31 +56,32 @@ public class OfferContentBuilder {
         ).trim() + (offer.sourceUrl() == null ? "" : "\nLink: " + offer.sourceUrl());
     }
 
-    /**
-     * Składa listę "całkiem niezłych" ofert w jedno zbiorcze podsumowanie. 
-     * Sortuję je od najwyższego priorytetu i ograniczam do 20 sztuk, żeby nie robić spamu.
-     */
+    public static final int MESSAGE_LIMIT = 2000;
+    public static final String DIGEST_HEADER = "📋 **ZBIORCZY RAPORT DZIENNY** — bieżący tryb: ocena lokalna\n";
+
     public String buildDigestMessage(List<JobOfferRecord> offers) {
-        StringBuilder message = new StringBuilder("📋 **ZBIORCZY RAPORT DZIENNY** — bieżący tryb: ocena lokalna\n");
-        offers.stream()
-                .sorted((a, b) -> Double.compare(safeValue(b.priorityScore()), safeValue(a.priorityScore())))
-                .limit(20)
-                .forEach(offer -> message.append(String.format(
-                        " [Zapisane dopasowanie: %s | Priorytet: %s]\n- %s @ %s\n%s",
-                        formatScore(offer.matchingScore()),
-                        formatScore(offer.priorityScore()),
-                        offer.title(),
-                        offer.companyName(),
-                        offer.sourceUrl() == null ? "" : "<" + offer.sourceUrl() + ">\n"
-                )));
+        var message = new StringBuilder(DIGEST_HEADER);
+        offers.forEach(offer -> message.append(digestLine(offer)));
         return message.toString();
+    }
+
+    public String digestLine(JobOfferRecord offer) {
+        var link = offer.sourceUrl() == null ? "" : "<" + offer.sourceUrl() + ">\n";
+        int available = MESSAGE_LIMIT - DIGEST_HEADER.length();
+        if (link.length() > available - 160) link = "";
+        String text = " [Zapisane dopasowanie: %s | Priorytet: %s]\n- %s @ %s".formatted(
+                formatScore(offer.matchingScore()), formatScore(offer.priorityScore()), offer.title(), offer.companyName());
+        return shorten(text, available - link.length() - 1) + "\n" + link;
+    }
+
+    public static String shorten(String text, int limit) {
+        if (text.length() <= limit) return text;
+        int end = limit - 1;
+        if (Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        return text.substring(0, end) + "…";
     }
 
     private String formatScore(Double score) {
         return score == null || !Double.isFinite(score) ? "-" : Math.round(score) + " pkt";
-    }
-
-    private double safeValue(Double value) {
-        return value == null || !Double.isFinite(value) ? 0.0 : value;
     }
 }

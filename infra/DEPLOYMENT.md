@@ -240,16 +240,38 @@ stacka przed jego ponownym udostępnieniem.
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
 
-## Odbiór dostawców i migracji do V21
+## Przełączenie powiadomień V22
+
+1. Wstrzymuję skany i digest. Zatrzymuję wszystkie stare procesy po zakończeniu
+   wysyłek. Zapisuję stan decyzji i powiadomień oraz wykonuję sprawdzoną kopię.
+   Nie stosuję aktualizacji kroczącej. V22 blokuje starą rezerwację w bazie,
+   ale nie zatrzyma HTTP rozpoczętego przed migracją.
+2. Uruchamiam jeden nowy backend z `WORKDONE_DISCORD_DISPATCHER_ENABLED=false`.
+   Sprawdzam Flyway, zachowanie historii i pusty outbox przed nowymi skanami.
+   Nie ma bezpośredniej wysyłki rekomendacji. Włączone trasy mogą zapisywać
+   nowe zamiary także podczas pauzy. `DISCORD_INSTANT_ENABLED` obejmuje
+   również panel oczekujących i awaryjną rekomendację, a `DISCORD_DIGEST_ENABLED`
+   steruje digestem. Wyłączenie trasy przy działającym dispatcherze anuluje jej zadania.
+3. Dopiero po odbiorze trasy, potwierdzeniu właściwego kanału i kontroli
+   [stanu kolejki](PERSISTENCE.md#odzyskiwanie-pojedynczej-wiadomości)
+   włączam dispatcher i odtwarzam kontener. Obserwuję zaległości, cooldown,
+   błędy, pamięć i CPU. Na kopii bazy pozostawiam dispatcher wyłączony.
+4. Aby wstrzymać wysyłkę, wyłączam dispatcher i odtwarzam kontener. Zachowuję
+   bazę V22 i rozliczam niepewne próby. Nie uruchamiam równolegle starego
+   obrazu. Przed powrotem do kopii sprzed V22 uzgadniam decyzje i dostawy
+   zapisane po jej wykonaniu, aby nie wysłać ich drugi raz.
+
+## Odbiór dostawców i migracji do V22
 
 Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
 wersję profilu oraz stan kolejki. Bieżące przełączenie schematu prowadzi
-z produkcyjnego V11 do V21. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
+z produkcyjnego V11 do V22. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
 i przypina je do rewizji ofert. V18 dodaje cache semantyczny, a V19 tabele
-budżetu AI. V20 dodaje cache oceny ogłoszeń, a V21 audyt zwolnienia blokad. Dostawcy pozostają wyłączeni. Odbiór obejmuje parser CV w wersji
+budżetu AI. V20 dodaje cache oceny ogłoszeń, a V21 audyt zwolnienia blokad.
+V22 dodaje outbox rekomendacji Discord. Dostawcy pozostają wyłączeni. Odbiór obejmuje parser CV w wersji
 2, import ręczny, kwalifikację, kolejkę, powiadomienia i zużycie zasobów.
 Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,
 odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
@@ -296,9 +318,9 @@ zerowy limit i wyłączonych klientów. Sam wpis w `.env` nie aktywuje AI.
    zabezpieczam ją i sprawdzam odtworzenie w osobnym klastrze. Nie uruchamiam
    eksperymentu na starszej kopii bez uzgodnienia limitów z dostawcą.
 2. Przy wyłączonych dostawcach uruchamiam zatwierdzony obraz. Sprawdzam
-   health, poprawne migracje do V21, historię Flyway bez błędów, obecność
+   health, poprawne migracje do V22, historię Flyway bez błędów, obecność
    tabel budżetu, cache i audytu oraz zgodność danych sprzed migracji.
-   Po restarcie sprawdzam, że V21 nie wykonała się drugi raz.
+   Po restarcie sprawdzam, że V22 nie wykonała się drugi raz.
 3. Na [trasach AI](AI-API.md) sprawdzam 401 bez tokenu, dostęp właściciela
    i `Cache-Control: no-store`. Odczytuję status, budżety, cache, próby
    i blokady. Porównuję stan kont i prób przed i po odczytach. Sprawdzam

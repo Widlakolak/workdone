@@ -36,6 +36,10 @@ public interface OfferStore {
 
     List<NotificationCandidate> notificationCandidates(MatchingBand band);
 
+    void enqueueDigest(List<List<NotificationCandidate>> parts);
+
+    List<NotificationCandidate> lockForDelivery(long notificationId, NotificationRoute route);
+
     boolean reserveNotification(UUID offerId, long revisionId);
 
     default boolean reserveNotification(UUID offerId, long revisionId, NotificationRoute route) {

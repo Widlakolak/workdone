@@ -172,6 +172,7 @@ workdone:
     digest-cron: "${WORKDONE_DIGEST_CRON:0 0 18 * * *}"
     zone-id: Europe/Warsaw
   discord:
+    dispatcher-enabled: ${WORKDONE_DISCORD_DISPATCHER_ENABLED:false}
     token: ${DISCORD_TOKEN:}
     channel-id: ${DISCORD_CHANNEL_ID:}
     public-key: ${DISCORD_PUBLIC_KEY:}

@@ -34,7 +34,6 @@ import com.workdone.backend.joboffer.matching.semantic.SemanticCache;
 import com.workdone.backend.joboffer.matching.semantic.SemanticWorkerClient;
 import com.workdone.backend.joboffer.matching.semantic.Embedding;
 import com.workdone.backend.joboffer.matching.semantic.EmbeddingIdentity;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
@@ -52,17 +51,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
-import org.springframework.web.client.RestClient;
 
 import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
-import java.util.function.BooleanSupplier;
 
 import static com.workdone.backend.joboffer.storage.OfferStore.Completion.STALE;
 
@@ -75,7 +71,6 @@ public final class PostgresMatchingProbe {
     private final StructuredMatching matching;
     private final AssessmentHistory history;
     private final Clock clock;
-    private final SyntheticDiscord discord = new SyntheticDiscord();
 
     private PostgresMatchingProbe(AnnotationConfigApplicationContext context) {
         jdbc = context.getBean(JdbcTemplate.class);
@@ -99,7 +94,7 @@ public final class PostgresMatchingProbe {
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper().registerModule(new JavaTimeModule())
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                    "semantic-fixture", java.util.Map.of("workdone.semantic.enabled", "true")));
+                    "semantic-fixture", java.util.Map.of("workdone.semantic.enabled", "true", "workdone.discord.instant.enabled", "true")));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, StructuredMatching.class, AssessmentHistory.class,
                     SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);
@@ -225,7 +220,7 @@ public final class PostgresMatchingProbe {
                 "Structured run did not pin its configuration and candidate facts");
         var stale = current("pinned");
         check(stale.state().equals("STALE") && stale.assessment().candidateVersion() == approved.version()
-                && stale.assessment().profiles().size() == 2 && discord.sent.isEmpty(), "Stale profile authorized a send or mixed evidence");
+                && stale.assessment().profiles().size() == 2 && queued().isEmpty(), "Stale profile authorized a send or mixed evidence");
         check(!offers.reserveNotification(id("pinned"), stale.offerRevision(), OfferStore.NotificationRoute.DIGEST),
                 "Direct digest reservation bypassed the pinned version guard");
 
@@ -238,7 +233,7 @@ public final class PostgresMatchingProbe {
         check(current.state().equals("CURRENT") && current.assessment().profiles().size() == 2
                 && current.assessment().summary().path("primaryProfile").asText().equals("JAVA_BACKEND"),
                 "Two independent profiles did not produce one deterministic primary");
-        check(discord.sent.equals(List.of(BASE + "current")) && history.history(id("pinned"), stale.offerRevision(), Long.MAX_VALUE, 10).size() == 2,
+        check(queued().equals(List.of(BASE + "current")) && history.history(id("pinned"), stale.offerRevision(), Long.MAX_VALUE, 10).size() == 2,
                 "Multiple profiles or explicit reevaluation sent repeated notifications");
         var semantic = current.assessment().summary().path("semantic");
         check(semantic.path("candidateVersion").asInt() == approved.version()
@@ -336,7 +331,7 @@ public final class PostgresMatchingProbe {
         var candidate = new CandidateProfileService(candidates, null, model, null);
         var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null, null), new StandardEnvironment());
         var cycle = new OfferIngestionOrchestrator(List.of(source), new OfferEnricher(new OfferFingerprintFactory()), offers,
-                null, candidate, new OfferNotifications(offers, discord),
+                null, candidate, new OfferNotifications(offers, new OfferContentBuilder(), true, true),
                 new OfferEmbeddingService(model, new OfferContentBuilder(), new JdbcEmbeddingCacheStore(jdbc)),
                 new JobSearchParametersProvider(settings, new MustHaveGroupConfig()), settings, ai, new ProviderErrorMetrics());
         cycle.initializeStructuredMatching(matching);
@@ -381,11 +376,10 @@ public final class PostgresMatchingProbe {
 
     private static void check(boolean passed, String message) { if (!passed) throw new AssertionError(message); }
 
-    private static final class SyntheticDiscord extends DiscordNotifier {
-        private final List<String> sent = new ArrayList<>();
-        SyntheticDiscord() { super(null, new OfferContentBuilder(), RestClient.builder()); }
-        @Override public void sendInstant(JobOfferRecord offer, BooleanSupplier permitSend) {
-            if (permitSend.getAsBoolean()) sent.add(offer.sourceUrl());
-        }
+    private List<String> queued() {
+        return jdbc.queryForList("""
+                SELECT l.actionable_url FROM notification_item i JOIN offer_lifecycle l USING (offer_id)
+                WHERE l.actionable_url LIKE ? ORDER BY i.notification_id
+                """, String.class, BASE + "%");
     }
 }

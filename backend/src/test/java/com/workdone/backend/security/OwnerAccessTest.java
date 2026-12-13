@@ -32,14 +32,14 @@ class OwnerAccessTest {
 
     @Test
     void protectedRoutesRejectAnonymousAndInvalidCredentials() throws Exception {
-        for (String path : new String[]{"/api/admin/config/status", "/api/admin/test/provider-metrics", "/api/admin/test/ingestion-metrics",
+        for (String path : new String[]{"/api/admin/notifications", "/api/admin/notifications/1", "/api/admin/config/status", "/api/admin/test/provider-metrics", "/api/admin/test/ingestion-metrics",
                 "/api/admin/config/active", "/api/admin/config/profiles", "/api/admin/config/revisions",
                 "/v3/api-docs", "/swagger-ui/index.html", "/actuator", "/actuator/env",
                 "/actuator/health/db", "/api/profile/documents", "/api/profile/active", "/api/profile/draft", "/api/profile/versions"}) {
             mvc.perform(get(path)).andExpect(status().isUnauthorized());
             mvc.perform(get(path).header(HEADER, INVALID_TOKEN)).andExpect(status().isUnauthorized());
         }
-        for (String path : new String[]{"/api/admin/test/run-ingestion", "/api/admin/test/show-panel",
+        for (String path : new String[]{"/api/admin/notifications/1/recover", "/api/admin/test/run-ingestion", "/api/admin/test/show-panel",
                 "/api/admin/test/refresh-profile", "/api/admin/config/update", "/api/admin/config/revisions",
                 "/api/admin/config/revisions/1/activate", "/api/admin/config/profiles/JAVA_BACKEND/revisions", "/api/profile/rebuild",
                 "/api/profile/draft", "/api/profile/draft/approve", "/api/profile/versions/1/activate"}) {
