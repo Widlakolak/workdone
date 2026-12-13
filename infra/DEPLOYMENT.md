@@ -240,16 +240,16 @@ stacka przed jego ponownym udostępnieniem.
 Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 `docker system prune`, globalnego czyszczenia obrazów ani usuwania PGDATA.
 
-## Odbiór dostawców i migracji do V20
+## Odbiór dostawców i migracji do V21
 
 Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
 wersję profilu oraz stan kolejki. Bieżące przełączenie schematu prowadzi
-z produkcyjnego V11 do V20. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
+z produkcyjnego V11 do V21. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
 i przypina je do rewizji ofert. V18 dodaje cache semantyczny, a V19 tabele
-budżetu AI. V20 dodaje cache oceny ogłoszeń. Dostawcy pozostają wyłączeni. Odbiór obejmuje parser CV w wersji
+budżetu AI. V20 dodaje cache oceny ogłoszeń, a V21 audyt zwolnienia blokad. Dostawcy pozostają wyłączeni. Odbiór obejmuje parser CV w wersji
 2, import ręczny, kwalifikację, kolejkę, powiadomienia i zużycie zasobów.
 Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,
 odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
@@ -261,6 +261,57 @@ pgvector, zgodność QNAP i zużycie zasobów. Zachować PGDATA 15.4 do akceptac
 Po pomyślnej migracji produkcji można przełączyć domyślny zakres CI.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
+
+## Odbiór 05C na QNAP
+
+To procedura przyszłego odbioru. Nie wykonałem wdrożenia ani próby
+z rzeczywistym dostawcą. Bazowy Compose wymusza profil `production`,
+zerowy limit i wyłączonych klientów. Sam wpis w `.env` nie aktywuje AI.
+
+1. Przed zmianami wstrzymuję skany. Zapisuję wersję obrazu, stan Flyway,
+   konfiguracji, profilu i kolejki. Wykonuję kopię logiczną PostgreSQL,
+   zabezpieczam ją i sprawdzam odtworzenie w osobnym klastrze. Nie uruchamiam
+   eksperymentu na starszej kopii bez uzgodnienia limitów z dostawcą.
+2. Przy wyłączonych dostawcach uruchamiam zatwierdzony obraz. Sprawdzam
+   health, poprawne migracje do V21, historię Flyway bez błędów, obecność
+   tabel budżetu, cache i audytu oraz zgodność danych sprzed migracji.
+   Po restarcie sprawdzam, że V21 nie wykonała się drugi raz.
+3. Na [trasach AI](AI-API.md) sprawdzam 401 bez tokenu, dostęp właściciela
+   i `Cache-Control: no-store`. Odczytuję status, budżety, cache, próby
+   i blokady. Porównuję stan kont i prób przed i po odczytach. Sprawdzam
+   brak zapytań zewnętrznych. Przy nierozstrzygniętej wysyłce najpierw
+   ustalam jej stan. Nie zwalniam blokad w ramach testu.
+4. W panelu dostawcy sprawdzam dla konkretnego konta i modelu bezpłatną
+   taryfę, wyłączenie płatnych przekroczeń i automatycznych doładowań,
+   RPM, RPD, TPM, TPD, tryb MODEL lub ACCOUNT, inne aplikacje i terminy
+   resetów. Zapisuję datę i wynik weryfikacji bez kluczy. Jeśli nie potrafię
+   potwierdzić blokady opłat i wolnego limitu, kończę próbę z wyłączonym AI.
+5. Dopiero po jawnej zgodzie na jeden model przygotowuję osobną, tymczasową
+   konfigurację odbiorową z izolowaną bazą i syntetycznym wejściem.
+   Wyłączam harmonogramy, źródła zewnętrzne i powiadomienia. Zachowuję
+   `production` i dodaję `offer-ai-experiment`. Przekazuję bezpiecznie
+   [konfigurację klienta](../ReadME.md#konfiguracja-próby), w tym zatwierdzony
+   model, zakres konta i potwierdzenie taryfy. Tylko ten klient jest włączony
+   i tylko on znajduje się w kolejności. Ustawiam limit przebiegu, RPM,
+   RPD i limit ręczny na 1, automatyczny na 0. Ustalam bezpieczne limity
+   tokenów mieszczące jedno żądanie. Sprawdzam status i budżet przed skanem.
+6. Przy zatwierdzonym syntetycznym profilu i jednej kwalifikującej się
+   ofercie w kolejce legacy uruchamiam jeden ręczny skan. Sprawdzam raport,
+   UUID próby, rozliczenie, stan cache i licznik w panelu dostawcy. Przy
+   błędzie lub niejednoznacznym wyniku zatrzymuję próbę. Nie ponawiam POST.
+7. Po sukcesie restartuję backend z tą samą bazą i ustawieniami. Sprawdzam
+   zachowanie UUID, obciążenia dobowego, ważnego wyniku i ewentualnej
+   przerwy. Liczniki procesu zaczynają nowy okres. Wprowadzam do kolejki
+   inną syntetyczną ofertę o tej samej znormalizowanej treści żądania.
+   Sprawdzam `aiCached=1`, `aiAttempts=0`, przyrost `CACHE_HIT` i brak
+   kolejnego żądania w panelu dostawcy. Zwykły duplikat może zostać
+   odrzucony jeszcze przed analizą.
+8. Także po niepowodzeniu usuwam tymczasową konfigurację i dostęp do klucza,
+   przywracam bazowy Compose oraz restartuję wszystkie instancje.
+   Kontroluję wyłączony profil eksperymentu, klientów i zerowy limit.
+   Nie kasuję historii, blokad ani cooldownów. Wznawiam zwykły harmonogram
+   po sprawdzeniu działania lokalnego. W protokole zapisuję faktyczny
+   wynik i otwarte warunki odbioru.
 
 ## Opcjonalny worker semantyczny
 

@@ -3,6 +3,8 @@ package com.workdone.backend.joboffer.orchestration;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics.ProviderSummary;
 import com.workdone.backend.configuration.SettingsSnapshot.MatchingMode;
+import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.ScanType;
+import com.workdone.backend.joboffer.analysis.OfferScoringResult;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 
@@ -24,6 +26,10 @@ public class IngestionMetrics {
     int mustHaveFiltered;
     int processed;
     int writeFailures;
+    private final ScanType scanType;
+    private final Map<String, Integer> aiSkipReasons = new TreeMap<>();
+    private final Map<String, Integer> aiErrorReasons = new TreeMap<>();
+    private int aiCached;
     int aiAttempts;
     int aiSuccesses;
     int aiFailures;
@@ -51,6 +57,28 @@ public class IngestionMetrics {
     final Map<String, Integer> matchingDistribution = new TreeMap<>();
     final Map<String, Integer> priorityDistribution = new TreeMap<>();
     final Map<String, Integer> bands = new TreeMap<>();
+
+    IngestionMetrics(boolean manual) {
+        scanType = manual ? ScanType.MANUAL : ScanType.AUTOMATIC;
+    }
+
+    void analyzed(OfferScoringResult result) {
+        switch (result.status()) {
+            case LOCAL_ONLY -> localOnly++;
+            case AI -> aiSuccesses++;
+            case CACHE -> aiCached++;
+            case SKIPPED -> {
+                aiSkips++;
+                aiSkipReasons.merge(result.reason().name(), 1, Integer::sum);
+            }
+            case FAILED -> analysisFailed(result.reason().name());
+        }
+    }
+
+    void analysisFailed(String reason) {
+        aiFailures++;
+        aiErrorReasons.merge(reason, 1, Integer::sum);
+    }
 
     void evaluated(AssessmentBatch batch) {
         evaluatedOffers++;
@@ -87,7 +115,8 @@ public class IngestionMetrics {
                 new StructuredReport(configuredProfiles, waitingForStructuredConfiguration, evaluatedProfiles, evaluatedOffers,
                         profileExclusions, allExcluded, noApplicableProfile, reviewRequired, emergency, missingEvidence,
                         notificationRestrictions, assessmentWriteFailures, staleEvaluations, legacyFallbacks,
-                        Map.copyOf(matchingDistribution), Map.copyOf(priorityDistribution), Map.copyOf(bands)));
+                        Map.copyOf(matchingDistribution), Map.copyOf(priorityDistribution), Map.copyOf(bands)),
+                scanType, aiCached, Map.copyOf(aiSkipReasons), Map.copyOf(aiErrorReasons));
     }
 
     public record StructuredReport(int configuredProfiles, boolean waitingForConfiguration, int evaluatedProfiles, int evaluatedOffers,
@@ -102,13 +131,15 @@ public class IngestionMetrics {
                          int instantFound, Map<String, ProviderSummary> providers, int created, int changed,
                          int resumed, int identityConflicts, int invalidObservations,
                          Integer candidateProfileVersion, boolean waitingForCandidateApproval, MatchingMode matchingMode,
-                         Integer configurationRevision, StructuredReport assessments) {
+                         Integer configurationRevision, StructuredReport assessments,
+                         ScanType scanType, int aiCached, Map<String, Integer> aiSkipReasons,
+                         Map<String, Integer> aiErrorReasons) {
         String totals() {
             return ("Odebrane=%d, zwrócone=%d, nowe=%d, zmienione=%d, duplikaty=%d, wznowione=%d, konflikty=%d, niepoprawne=%d, Must-Have=%d, przetworzone=%d, błędy zapisu=%d, "
-                    + "AI=%d prób/%d ocen/%d niepowodzeń/%d pominięć, lokalnie=%d, INSTANT=%d")
+                    + "AI=%s/%d prób/%d ocen/%d z cache/%d niepowodzeń/%d pominięć, lokalnie=%d, INSTANT=%d")
                     .formatted(receivedOffers, returnedOffers, created, changed, duplicates, resumed, identityConflicts, invalidObservations,
                             mustHaveFiltered, processed, writeFailures,
-                            aiAttempts, aiSuccesses, aiFailures, aiSkips, localOnly, instantFound);
+                            scanType, aiAttempts, aiSuccesses, aiCached, aiFailures, aiSkips, localOnly, instantFound);
         }
     }
 }

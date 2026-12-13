@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -77,8 +78,9 @@ class OfferAiCachePostgresTest {
                 VALUES (gen_random_uuid(),'GROQ','legacy','model',false,now(),'RESERVED',42)
                 """);
         String before = history();
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isOne();
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).target("20").load().migrate().migrationsExecuted).isOne();
         assertThat(history()).isEqualTo(before);
+        Flyway.configure().dataSource(DB.getDataSource()).load().migrate();
         assertThat(DB.queryForObject("SELECT count(*) FROM offer_ai_cache", Integer.class)).isZero();
     }
 
@@ -148,6 +150,54 @@ class OfferAiCachePostgresTest {
         release.countDown();
         server.stop(0);
         transport.close();
+    }
+
+    @Test
+    void diagnosticsDoNotContactProviderAndOnlyProcessCountersAndQuarantineRestart() {
+        String prefix = "workdone.ai.offer-analysis.";
+        String groq = prefix + "groq.";
+        var application = new ApplicationContextRunner()
+                .withUserConfiguration(AiConfig.class, OfferAiConfiguration.class, AiExecutionPolicy.class, OfferAiDiagnostics.class)
+                .withBean(Clock.class, () -> CLOCK)
+                .withBean(JdbcTemplate.class, () -> DB)
+                .withBean(OfferAiBudget.class, this::budget)
+                .withBean(JdbcAiAnalysisCacheStore.class, this::cache)
+                .withPropertyValues("spring.profiles.active=offer-ai-experiment", prefix + "max-attempts=1",
+                        groq + "enabled=true", groq + "no-cost-confirmed=true", groq + "base-url=" + base,
+                        groq + "model=model", groq + "confirmed-model=model", groq + "api-key=synthetic-key",
+                        groq + "account-scope=" + policy.account(), groq + "pooling=ACCOUNT",
+                        groq + "rpm=8", groq + "rpd=80", groq + "automatic-daily=60", groq + "manual-daily=20",
+                        groq + "tpm=100000", groq + "tpd=100000");
+        application.run(context -> {
+            var diagnostics = context.getBean(OfferAiDiagnostics.class);
+            assertThat(diagnostics.status().providers().getFirst().unavailableReasons()).isEmpty();
+            assertThat(diagnostics.budgets().pools().getFirst().usage().daily()).isZero();
+            assertThat(diagnostics.cache().process().get(Id.GROQ).hitRate()).isNull();
+            diagnostics.attempts(null, null, null, null, null, null, null, 10);
+            diagnostics.unresolved(null, 10);
+            assertThat(calls.get()).isZero();
+            var scorer = context.getBean(OfferScoringService.class);
+            assertThat(scorer.score(OFFER, runs.startRun()).status()).isEqualTo(Status.AI);
+            assertThat(diagnostics.cache().process().get(Id.GROQ).saved()).isOne();
+            status = 401;
+            assertThat(scorer.score(OFFER.withTitle("Other"), runs.startRun()).reason()).isEqualTo(Reason.PERMANENT);
+            assertThat(diagnostics.status().providers().getFirst().quarantined()).isTrue();
+            assertThat(calls.get()).isEqualTo(2);
+        });
+        application.run(context -> {
+            var diagnostics = context.getBean(OfferAiDiagnostics.class);
+            assertThat(diagnostics.status().providers().getFirst().quarantined()).isFalse();
+            assertThat(diagnostics.cache().process().get(Id.GROQ).saved()).isZero();
+            assertThat(diagnostics.budgets().pools().getFirst().usage().daily()).isEqualTo(2);
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, runs.startRun()).status()).isEqualTo(Status.CACHE);
+            assertThat(diagnostics.cache().process().get(Id.GROQ).hitRate()).isEqualTo(1);
+        });
+        application.withPropertyValues(prefix + "max-attempts=0").run(context -> {
+            var diagnostics = context.getBean(OfferAiDiagnostics.class);
+            assertThat(diagnostics.status().providers().getFirst().unavailableReasons()).containsExactly("NO_RUN_BUDGET");
+            assertThat(diagnostics.budgets().pools().getFirst().usage().daily()).isEqualTo(2);
+        });
+        assertThat(calls.get()).isEqualTo(2);
     }
 
     @Test

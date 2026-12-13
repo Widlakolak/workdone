@@ -25,6 +25,12 @@ public class AiExecutionPolicy {
         }
     }
 
+    public int maxAttempts() {
+        return maxAttempts;
+    }
+
+    public enum ScanType { AUTOMATIC, MANUAL }
+
     public RunBudget startRun() {
         return new RunBudget(maxAttempts, false);
     }

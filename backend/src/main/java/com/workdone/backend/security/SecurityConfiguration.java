@@ -78,6 +78,9 @@ class SecurityConfiguration {
         @Override
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                 FilterChain chain) throws ServletException, IOException {
+            if (request.getRequestURI().startsWith(request.getContextPath() + "/api/admin/ai/")) {
+                response.setHeader("Cache-Control", "no-store");
+            }
             String supplied = request.getHeader("X-WorkDone-Owner-Token");
             if (expected != null && supplied != null && supplied.length() == expected.length
                     && MessageDigest.isEqual(expected, supplied.getBytes(StandardCharsets.UTF_8))) {

@@ -140,9 +140,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V20.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V21.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -747,11 +747,13 @@ pozostałych limitów i resetów u dostawcy.
 
 Z katalogu głównego uruchom jednorazową bazę na wolnym porcie 55439.
 Zadanie tworzy losową bazę testową, migruje do V18, dodaje syntetyczne
-wiersze i sprawdza ich zachowanie oraz historię Flyway po V20.
+wiersze i sprawdza ich zachowanie oraz historię Flyway po V21.
 Drugi zestaw zaczyna od V19 z historycznym wpisem cache i rezerwacją
 budżetu. Sprawdza migrację, współbieżność, restart, wygaśnięcie, retencję
-i awarię tabeli. Oba zestawy mają obowiązkowy w CI tag `ai-postgres`.
-Po testach usuwa utworzoną bazę. Atrapa HTTP nasłuchuje na localhost.
+i awarię tabeli. Trzeci zestaw
+sprawdza migrację V20 do V21 z blokadą w bazie, API właściciela i wyścig
+decyzji z rozliczeniem i retencją. Każdy zestaw ma obowiązkowy w CI tag
+`ai-postgres` i usuwa po testach swoją bazę. Atrapa HTTP nasłuchuje na localhost.
 
 ```sh
 docker run --rm -d --name workdone-budget-test -p 127.0.0.1:55439:5432 \
@@ -823,7 +825,28 @@ Nie utrwalam treści oferty, promptu, odpowiedzi ani uzasadnienia w cache.
    Czyszczenie nie usuwa prób, rozliczeń, historii ofert ani ocen.
 
 Jeżeli wysyłka pozostanie nierozstrzygnięta, blokada nie wygaśnie sama.
-W 05C.3 przewiduję jawną decyzję o odblokowaniu konkretnego klucza i UUID
-próby po weryfikacji u dostawcy. Decyzja powinna zostawić ślad i zachować
-rozliczenie 05C.1. W 05C.2 nie ma takiej operacji. Ręczne uruchomienie skanu
-nie zwalnia blokady.
+
+## Audyt decyzji od V21
+
+[Odczyty administracyjne](AI-API.md) używają transakcji tylko do odczytu
+z izolacją `REPEATABLE READ`. Widok budżetu korzysta z tych samych agregatów
+i reguł odmowy co rezerwacja. Nie tworzy wiersza konta, nie blokuje go
+i nie odzyskuje porzuconych prób. V21 dodaje indeksy do historii i wysyłek
+oraz tabelę `offer_ai_release`. Nie zmieniam danych V19 ani V20 przy migracji.
+
+Przed [decyzją](AI-API.md#zwolnienie-jednej-blokady) sprawdzam stan u dostawcy.
+W krótkiej transakcji `READ COMMITTED` blokuję konto, wiersz cache dla
+potwierdzonego klucza i UUID, a następnie próbę. Po oczekiwaniu na konto
+odczytuję aktualny stan. Rozliczenie, które wygrało wyścig, wyklucza zwolnienie.
+Wymagam wygaśnięcia rezerwacji cache i upływu co najmniej 30 s od `sent_at`.
+Porzucone `SENDING` przechodzi w `UNKNOWN` z kodem `SENDING`, tak jak przy
+odzyskiwaniu w 05C.1. Istniejące `UNKNOWN` pozostaje bez zmian.
+
+Zapisuję UUID próby jako klucz główny, skrót klucza cache, UUID właściciela
+rezerwacji, poprzedni stan, czas, rolę `owner` i uzasadnienie. W tej samej
+transakcji usuwam wyłącznie powiązaną blokadę, ponownie sprawdzając UUID
+próby, klucz i właściciela. Po błędzie transakcja wycofuje także audyt
+i odzyskanie. Powtórzenie nie zmienia historii. Decyzja nie zwraca budżetu
+i nie skraca przerwy. Spóźniony wynik może nadal rozliczyć tę próbę.
+Nie uprawnia do zapisu w cache po przejęciu klucza. Kolejny niezależny
+skan podlega normalnej kontroli budżetu.

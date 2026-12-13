@@ -254,6 +254,12 @@ grep -Fxq '{"status":"UP"}' "$scratch/response" || fail 'health exposes unexpect
 request 401 "$health/api/admin/config/status"
 request 401 --header='X-WorkDone-Owner-Token: invalid' "$health/api/admin/config/status"
 request 200 --header="$owner" "$health/api/admin/config/status"
+request 401 "$health/api/admin/ai/status"
+for view in status budgets cache attempts unresolved; do
+    request 200 --header="$owner" "$health/api/admin/ai/$view"
+    grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail "AI $view can be cached"
+done
+expect_sql 0 workdone_clean -c 'SELECT count(*) FROM offer_ai_account'
 request 403 --header="$owner" "$health/unknown-route"
 request 401 "$health/api/admin/test/ingestion-metrics"
 request 204 --header="$owner" "$health/api/admin/test/ingestion-metrics"
@@ -271,6 +277,7 @@ from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
 assert report["completed"] and report["returnedOffers"] == 0 and report["aiAttempts"] == 0
+assert report["scanType"] == "MANUAL" and report["aiCached"] == 0
 assert report["providers"] == {} and report["waitingForCandidateApproval"]
 PYTEST
 request 401 "$health/actuator/env"
@@ -281,8 +288,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 20
-expect_migrations 20 workdone_clean
+verify_flyway 21
+expect_migrations 21 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -361,20 +368,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='20'" > "$scratch/v20-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='21'" > "$scratch/v21-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V20 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V21 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 20
-expect_migrations 20 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='20'" > "$scratch/v20-restart.json"
-cmp -s "$scratch/v20-history.json" "$scratch/v20-restart.json" || fail 'V20 was reapplied on restart'
+verify_flyway 21
+expect_migrations 21 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='21'" > "$scratch/v21-restart.json"
+cmp -s "$scratch/v21-history.json" "$scratch/v21-restart.json" || fail 'V21 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V20 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V21 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"

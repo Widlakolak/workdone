@@ -83,7 +83,7 @@ public final class OfferAiClient {
     private final OfferAiBudget budget;
     private final Clock clock;
     private final AiAnalysisCacheStore cache;
-    private final OfferAiMetrics metrics = new OfferAiMetrics();
+    private final OfferAiMetrics metrics;
 
     OfferAiMetrics metrics() {
         return metrics;
@@ -91,6 +91,7 @@ public final class OfferAiClient {
 
     OfferAiClient(OfferAiBudget.Policy policy, URI base, String apiKey, CloseableHttpClient transport,
                   ObjectMapper mapper, OfferAiBudget budget, Clock clock, AiAnalysisCacheStore cache) {
+        this.metrics = new OfferAiMetrics(clock.instant());
         this.policy = policy;
         this.budget = budget;
         this.clock = clock;
@@ -221,7 +222,7 @@ public final class OfferAiClient {
         var exchange = CompletableFuture.supplyAsync(() -> {
             try {
                 // Never start a delayed worker on a stale dispatch authorization.
-                if (System.nanoTime() - dispatchStart >= TimeUnit.SECONDS.toNanos(30) || request.isCancelled())
+                if (System.nanoTime() - dispatchStart >= TimeUnit.SECONDS.toNanos(OfferAiBudget.RECOVERY_SECONDS) || request.isCancelled())
                     return uncertain(Failure.TRANSIENT, null);
                 return execute(request, estimate, confirmed);
             } catch (IOException | RuntimeException readFailure) {
