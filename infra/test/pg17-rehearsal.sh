@@ -69,15 +69,9 @@ d exec "$app" wget -q -Y off -O /dev/null http://127.0.0.1:8080/actuator/health
 d stop "$app" >/dev/null
 d rm "$app" >/dev/null
 [ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
-sql -v fixture_with_embedding=true -f - < "$infra/test/current-offer-fixture.sql"
-[ "$(sql -c "SELECT vector_dims(embedding) FROM job_offers WHERE fingerprint='fixture-pending'")" = 1024 ]
-sql <<'SQL'
-INSERT INTO embedding_cache(text_hash,vector) VALUES ('fixture-07a',array_fill(1::real,ARRAY[1024])::vector);
-INSERT INTO offer_ai_account VALUES ('fixture-provider','fixture-scope','ACCOUNT');
-INSERT INTO offer_ai_attempt(id,provider,account_scope,model,manual,reserved_at,sent_at,state,reserved_tokens)
-VALUES (gen_random_uuid(),'fixture-provider','fixture-scope','fixture-model',false,now(),now(),'UNKNOWN',100);
-INSERT INTO notification_outbox(route,state) VALUES ('INSTANT','UNKNOWN');
-SQL
+sql -f - < "$infra/test/current-offer-fixture.sql"
+sql -f - < "$infra/test/pg17-rehearsal-fixture.sql"
+[ "$(sql -c "SELECT vector_dims(embedding) FROM job_offers WHERE fingerprint='fixture-07a-embedding'")" = 1024 ]
 
 ln -s "$scratch/pg15" "$scratch/production-alias"
 reject 'inside PGDATA' prepare "$source" workdone fixture "$scratch/production-alias" "$backend"
