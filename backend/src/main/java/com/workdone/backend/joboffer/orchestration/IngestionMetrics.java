@@ -2,19 +2,25 @@ package com.workdone.backend.joboffer.orchestration;
 
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics.ProviderSummary;
+import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.configuration.SettingsSnapshot.MatchingMode;
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy.ScanType;
+import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.analysis.OfferScoringResult;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.TreeMap;
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.RECEIVED_OFFERS;
 
 public class IngestionMetrics {
+    private final Instant startedAt = Instant.now();
+    private final Map<SearchProfile.Key, ProfileMetrics> profiles = new EnumMap<>(SearchProfile.Key.class);
+    private final Map<MatchingBand, Integer> storedBands = new EnumMap<>(MatchingBand.class);
     final ProviderRunMetrics providers = new ProviderRunMetrics();
     int returnedOffers;
     int duplicates;
@@ -86,6 +92,7 @@ public class IngestionMetrics {
         if (batch.status() == AssessmentBatch.Status.EXCLUDED) allExcluded++;
         for (var assessment : batch.assessments()) {
             evaluatedProfiles++;
+            profiles.computeIfAbsent(assessment.profile(), key -> new ProfileMetrics()).add(assessment);
             if (assessment.eligibility() == Eligibility.Outcome.EXCLUDED) profileExclusions++;
             if (assessment.eligibility() == Eligibility.Outcome.REVIEW_REQUIRED) reviewRequired++;
             if (assessment.eligibility() == Eligibility.Outcome.EMERGENCY_ONLY) emergency++;
@@ -100,6 +107,27 @@ public class IngestionMetrics {
         }
     }
 
+    void matched(MatchingBand band, ProviderRunMetrics.Row row) {
+        storedBands.merge(band, 1, Integer::sum);
+        row.matched(band);
+    }
+
+    private static final class ProfileMetrics {
+        private final Map<Eligibility.Outcome, Integer> eligibility = new EnumMap<>(Eligibility.Outcome.class);
+        private final Map<MatchingBand, Integer> bands = new EnumMap<>(MatchingBand.class);
+        private int evaluated;
+
+        void add(AssessmentBatch.Assessment assessment) {
+            evaluated++;
+            eligibility.merge(assessment.eligibility(), 1, Integer::sum);
+            if (assessment.band() != null) bands.merge(assessment.band(), 1, Integer::sum);
+        }
+
+        ProfileReport snapshot() {
+            return new ProfileReport(evaluated, Map.copyOf(eligibility), Map.copyOf(bands));
+        }
+    }
+
     private static String range(double score) {
         return score < 25 ? "0–24" : score < 50 ? "25–49" : score < 75 ? "50–74" : "75–100";
     }
@@ -108,6 +136,8 @@ public class IngestionMetrics {
         var providerReports = providers.snapshot();
         long received = providerReports.values().stream()
                 .mapToLong(report -> report.total().counts().get(RECEIVED_OFFERS)).sum();
+        var profileReports = new EnumMap<SearchProfile.Key, ProfileReport>(SearchProfile.Key.class);
+        profiles.forEach((key, metrics) -> profileReports.put(key, metrics.snapshot()));
         return new Report(Instant.now(), completed, received, returnedOffers, duplicates, mustHaveFiltered,
                 processed, writeFailures, aiAttempts, aiSuccesses, aiFailures, aiSkips, localOnly,
                 instantFound, providerReports, created, changed, resumed, identityConflicts, invalidObservations,
@@ -115,15 +145,19 @@ public class IngestionMetrics {
                 new StructuredReport(configuredProfiles, waitingForStructuredConfiguration, evaluatedProfiles, evaluatedOffers,
                         profileExclusions, allExcluded, noApplicableProfile, reviewRequired, emergency, missingEvidence,
                         notificationRestrictions, assessmentWriteFailures, staleEvaluations, legacyFallbacks,
-                        Map.copyOf(matchingDistribution), Map.copyOf(priorityDistribution), Map.copyOf(bands)),
-                scanType, aiCached, Map.copyOf(aiSkipReasons), Map.copyOf(aiErrorReasons));
+                        Map.copyOf(matchingDistribution), Map.copyOf(priorityDistribution), Map.copyOf(bands), Map.copyOf(profileReports)),
+                scanType, aiCached, Map.copyOf(aiSkipReasons), Map.copyOf(aiErrorReasons), startedAt, Map.copyOf(storedBands));
     }
+
+    public record ProfileReport(int evaluated, Map<Eligibility.Outcome, Integer> eligibility,
+                                Map<MatchingBand, Integer> bands) {}
 
     public record StructuredReport(int configuredProfiles, boolean waitingForConfiguration, int evaluatedProfiles, int evaluatedOffers,
                                    int profileExclusions, int allExcluded, int noApplicableProfile, int reviewRequired,
                                    int emergency, int missingEvidence, int notificationRestrictions, int assessmentWriteFailures,
                                    int staleEvaluations, int legacyFallbacks, Map<String, Integer> matchingDistribution,
-                                   Map<String, Integer> priorityDistribution, Map<String, Integer> bands) {}
+                                   Map<String, Integer> priorityDistribution, Map<String, Integer> bands,
+                                   Map<SearchProfile.Key, ProfileReport> profiles) {}
 
     public record Report(Instant finishedAt, boolean completed, long receivedOffers, int returnedOffers,
                          int duplicates, int mustHaveFiltered, int processed, int writeFailures,
@@ -133,7 +167,7 @@ public class IngestionMetrics {
                          Integer candidateProfileVersion, boolean waitingForCandidateApproval, MatchingMode matchingMode,
                          Integer configurationRevision, StructuredReport assessments,
                          ScanType scanType, int aiCached, Map<String, Integer> aiSkipReasons,
-                         Map<String, Integer> aiErrorReasons) {
+                         Map<String, Integer> aiErrorReasons, Instant startedAt, Map<MatchingBand, Integer> storedBands) {
         String totals() {
             return ("Odebrane=%d, zwrócone=%d, nowe=%d, zmienione=%d, duplikaty=%d, wznowione=%d, konflikty=%d, niepoprawne=%d, Must-Have=%d, przetworzone=%d, błędy zapisu=%d, "
                     + "AI=%s/%d prób/%d ocen/%d z cache/%d niepowodzeń/%d pominięć, lokalnie=%d, INSTANT=%d")

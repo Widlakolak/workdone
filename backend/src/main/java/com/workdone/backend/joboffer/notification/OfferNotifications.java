@@ -44,8 +44,9 @@ public class OfferNotifications {
         }
     }
 
-    public void digest() {
-        if (!digestEnabled) return;
+    /** Returns the number of selected offers, or null when the global digest is disabled. */
+    public Integer digest() {
+        if (!digestEnabled) return null;
         var selected = store.notificationCandidates(MatchingBand.DIGEST).stream()
                 .sorted(Comparator.comparing(c -> c.offer().priorityScore(), Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(MAX_OFFERS).toList();
@@ -53,6 +54,7 @@ public class OfferNotifications {
         for (var item : selected) byProfile.computeIfAbsent(item.profile(), key -> new ArrayList<>()).add(item);
         var parts = byProfile.values().stream().flatMap(items -> digestParts(items).stream()).toList();
         if (!parts.isEmpty()) store.enqueueDigest(parts);
+        return selected.size();
     }
 
     List<List<NotificationCandidate>> digestParts(List<NotificationCandidate> items) {

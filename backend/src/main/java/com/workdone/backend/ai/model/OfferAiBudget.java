@@ -103,7 +103,7 @@ public class OfferAiBudget {
         });
     }
 
-    record Block(Reason reason, Pooling scope, Instant blockedAt) {}
+    public record Block(Reason reason, Pooling scope, Instant blockedAt) {}
 
     // A later explicit verification supersedes this failure without editing the ledger.
     Block block(Policy p) {

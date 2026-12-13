@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -23,6 +24,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -36,6 +39,7 @@ class DiscordInteractionControllerTest {
     private static final String GUILD = "222";
     private static final String CHANNEL = "333";
     private static final String ACTION = "config|semantic|70";
+    private static final String STATUS = DiscordInteractionService.STATUS_ACTION;
     private static final String PING = "{ \"type\": 1, \"extra\": \"zażółć\" }";
 
     private final DiscordInteractionService service = mock(DiscordInteractionService.class);
@@ -108,6 +112,71 @@ class DiscordInteractionControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.content")
                         .value("Interaction already received or temporarily unavailable."));
         verify(service, times(1)).handleCustomId(ACTION);
+    }
+
+    @Test
+    void statusAcknowledgesPrivatelyBeforeReportAndEditsOriginalWithoutClaimingTheInteraction() throws Exception {
+        var dedup = mock(DiscordInteractionDedupService.class);
+        mvc = MockMvcBuilders.standaloneSetup(new DiscordInteractionController(service, dedup,
+                Optional.empty(), replies, new ObjectMapper(), CLOCK, publicKey, OWNER, GUILD, CHANNEL)).build();
+        var release = new CountDownLatch(1);
+        when(service.handleCustomId(STATUS)).thenAnswer(call -> {
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            return "Status WorkDone";
+        });
+        String trigger = statusAction("765", OWNER, GUILD, CHANNEL);
+
+        mvc.perform(post(PATH).content(trigger)).andExpect(status().isUnauthorized());
+        mvc.perform(signed(statusAction("765", "999", GUILD, CHANNEL), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(statusAction("765", OWNER, "999", CHANNEL), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(statusAction("765", OWNER, GUILD, "999"), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(trigger.replace("test-token", "!invalid"), NOW)).andExpect(status().isBadRequest());
+        verifyNoInteractions(service, replies, dedup);
+
+        try {
+            mvc.perform(signed(trigger, NOW)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.type").value(5)).andExpect(jsonPath("$.data.flags").value(64));
+            verifyNoInteractions(replies);
+        } finally {
+            release.countDown();
+        }
+        verify(replies, timeout(5000)).editOriginal("432", "test-token", reply("Status WorkDone"));
+        verify(service).handleCustomId(STATUS);
+        verifyNoMoreInteractions(service);
+        verifyNoInteractions(dedup);
+    }
+
+    @Test
+    void statusLimitsConcurrentReportsAndReleasesSlotsEvenIfReportAndReplyFail() throws Exception {
+        var started = new CountDownLatch(4);
+        var release = new CountDownLatch(1);
+        when(service.handleCustomId(STATUS)).thenAnswer(call -> {
+            started.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            throw new IllegalStateException("database unavailable");
+        });
+        var unavailable = reply("Raport jest chwilowo niedostępny.");
+        doThrow(new IllegalStateException("edit failed")).when(replies).editOriginal("432", "test-token", unavailable);
+        try {
+            for (int id = 100; id < 104; id++) {
+                mvc.perform(signed(statusAction(Integer.toString(id), OWNER, GUILD, CHANNEL), NOW))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.type").value(5));
+            }
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            mvc.perform(signed(statusAction("104", OWNER, GUILD, CHANNEL), NOW))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.type").value(4))
+                    .andExpect(jsonPath("$.data.flags").value(64))
+                    .andExpect(jsonPath("$.data.content").value("Trwa obsługa innych akcji. Spróbuj ponownie za chwilę."));
+            verify(service, times(4)).handleCustomId(STATUS);
+        } finally {
+            release.countDown();
+        }
+
+        verify(replies, timeout(5000).times(4)).editOriginal("432", "test-token", unavailable);
+        await().atMost(5, TimeUnit.SECONDS).untilAsserted(() ->
+                mvc.perform(signed(statusAction("104", OWNER, GUILD, CHANNEL), NOW))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.type").value(5)));
+        verify(replies, timeout(5000).times(5)).editOriginal("432", "test-token", unavailable);
     }
 
     @Test
@@ -216,6 +285,17 @@ class DiscordInteractionControllerTest {
         return post(PATH).contentType(MediaType.APPLICATION_JSON).content(bytes)
                 .header("X-Signature-Ed25519", HexFormat.of().formatHex(signer.sign()))
                 .header("X-Signature-Timestamp", timestamp);
+    }
+
+    private static Map<String, Object> reply(String content) {
+        return Map.of("content", content, "allowed_mentions", Map.of("parse", List.of()));
+    }
+
+    private static String statusAction(String id, String owner, String guild, String channel) {
+        return """
+                {"type":3,"id":"%s","guild_id":"%s","channel_id":"%s","application_id":"432","token":"test-token",
+                 "member":{"user":{"id":"%s"}},"data":{"custom_id":"%s"}}
+                """.formatted(id, guild, channel, owner, STATUS);
     }
 
     private static String action(String id, String owner, String guild, String channel, String action) {

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
+import static com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator.DigestState.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -42,6 +43,29 @@ class OfferIngestionOrchestratorFallbackTest {
         verify(policy, never()).startRun();
         job.runIngestion();
         verify(policy).startRun();
+    }
+
+    @Test
+    void globalDigestReportTracksSelectionAndReplacesItOnFailure() {
+        var job = orchestrator(List.of());
+        assertThat(job.lastGlobalDigest()).isNull();
+        job.sendDailyDigest();
+        assertThat(job.lastGlobalDigest().state()).isEqualTo(WAITING_FOR_PROFILE);
+        verifyNoInteractions(notifications);
+
+        when(candidate.hasApprovedProfile()).thenReturn(true);
+        when(notifications.digest()).thenReturn(null, 0, 3).thenThrow(new IllegalStateException("fixture"));
+        job.sendDailyDigest();
+        assertThat(job.lastGlobalDigest().state()).isEqualTo(DISABLED);
+        job.sendDailyDigest();
+        assertThat(job.lastGlobalDigest().state()).isEqualTo(NO_CANDIDATES);
+        assertThat(job.lastGlobalDigest().selectedOffers()).isZero();
+        job.sendDailyDigest();
+        assertThat(job.lastGlobalDigest().state()).isEqualTo(RESERVATION_CHECKED);
+        assertThat(job.lastGlobalDigest().selectedOffers()).isEqualTo(3);
+        job.sendDailyDigest();
+        assertThat(job.lastGlobalDigest().state()).isEqualTo(FAILED);
+        assertThat(job.lastGlobalDigest().selectedOffers()).isNull();
     }
 
     @Test
@@ -118,8 +142,9 @@ class OfferIngestionOrchestratorFallbackTest {
         assertThat(report.duplicates()).isOne();
         assertThat(report.processed()).isOne();
         assertThat(report.mustHaveFiltered()).isOne();
-        var feed = report.providers().get("fixture").sources().get("feed").counts();
-        assertThat(feed).containsEntry(CREATED, 2L).containsEntry(PROCESSED, 1L).containsEntry(MUST_HAVE_FILTERED, 1L);
+        var feed = report.providers().get("fixture").sources().get("feed");
+        assertThat(feed.storedBands()).containsEntry(MatchingBand.DIGEST, 1L);
+        assertThat(feed.counts()).containsEntry(CREATED, 2L).containsEntry(PROCESSED, 1L).containsEntry(MUST_HAVE_FILTERED, 1L);
         verify(provider, times(1)).fetchOffers(any(), any());
     }
 
