@@ -8,6 +8,11 @@ import org.springframework.context.annotation.Configuration;
 public class AiConfig {
 
     @Bean
+    OfferAiEndpoints offerAiEndpoints() {
+        return new OfferAiEndpoints();
+    }
+
+    @Bean
     public ObjectMapper objectMapper() {
         return new ObjectMapper();
     }

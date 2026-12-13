@@ -37,6 +37,7 @@ class OfferAiDiagnostics {
     private final OfferAiProperties properties;
     private final AiExecutionPolicy runs;
     private final OfferAiBudget budget;
+    private final OfferAiEndpoints endpoints;
     private final Optional<OfferScoringService> scorer;
     private final List<OfferAiClient> clients;
 
@@ -44,7 +45,9 @@ class OfferAiDiagnostics {
                   List<ProviderStatus> providers) {}
     record ProviderStatus(Id provider, boolean enabled, boolean configurationComplete, boolean noCostConfirmed,
                     String model, Integer position, Pooling pooling, Instant cooldownUntil, boolean quarantined,
-                    List<String> unavailableReasons) {}
+                    Instant noCostVerifiedAt, Instant noCostValidUntil, boolean noCostValid,
+                    boolean paidOveragesBlocked, String approvedModel, String routingPolicy,
+                    OfferAiBudget.Block accessBlock, boolean limitsAvailable, List<String> unavailableReasons) {}
 
     public AiStatus status() {
         var order = OfferAiConfiguration.order(properties);
@@ -55,7 +58,11 @@ class OfferAiDiagnostics {
         for (Id id : Id.values()) {
             var config = properties.provider(id);
             Policy policy = OfferAiConfiguration.policy(id, config);
-            boolean complete = policy != null && OfferAiConfiguration.validConnection(id, config);
+            var access = OfferAiAccess.read(id, config);
+            boolean complete = policy != null && OfferAiConfiguration.validConnection(id, config, endpoints);
+            String denial = access.denial(now);
+            boolean valid = complete && denial == null;
+            var block = policy == null ? null : budget.block(policy, valid ? access.verifiedAt() : null);
             boolean enabled = config != null && Boolean.parseBoolean(config.enabled());
             boolean confirmed = config != null && Boolean.parseBoolean(config.noCostConfirmed());
             boolean quarantined = scorer.map(service -> service.quarantined(id)).orElse(false);
@@ -66,6 +73,10 @@ class OfferAiDiagnostics {
             if (runs.maxAttempts() == 0) reasons.add("NO_RUN_BUDGET");
             if (!enabled) reasons.add("DISABLED");
             if (!confirmed) reasons.add("NO_COST_UNCONFIRMED");
+            if (denial != null) reasons.add(denial);
+            if (block != null) reasons.add(block.reason().name());
+            if (id == Id.OPENROUTER && !complete && !endpoints.permits(id, OfferAiEndpoints.base(id)))
+                reasons.add("FREE_ROUTING_UNVERIFIED");
             if (!complete) reasons.add("INVALID_CONFIGURATION");
             if (!validOrder) reasons.add("INVALID_ORDER");
             if (!order.contains(id)) reasons.add("NOT_IN_ORDER");
@@ -75,7 +86,11 @@ class OfferAiDiagnostics {
                 reasons.add(until == null ? "BUDGET_EXHAUSTED" : "COOLDOWN");
             providers.add(new ProviderStatus(id, enabled, complete, confirmed,
                     config == null ? null : safeModel(id, config.model()),
-                    order.contains(id) ? order.indexOf(id) + 1 : null, pooling(config), until, quarantined, reasons));
+                    order.contains(id) ? order.indexOf(id) + 1 : null, pooling(config), until, quarantined,
+                    access.verifiedAt(), access.validUntil(), valid,
+                    access.overagesBlocked(), config == null ? null : safeModel(id, config.confirmedModel()),
+                    access.routing(), block, usage != null && (usage.denial(false, 1) == null
+                            || usage.denial(true, 1) == null), reasons));
         }
         return new AiStatus(active, runs.maxAttempts(), validOrder, order, "UNVERIFIED", providers);
     }

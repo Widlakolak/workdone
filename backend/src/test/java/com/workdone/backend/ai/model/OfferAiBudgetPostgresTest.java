@@ -63,7 +63,7 @@ class OfferAiBudgetPostgresTest {
     OfferAiBudgetPostgresTest() {
         var env = new MockEnvironment();
         env.setActiveProfiles("offer-ai-experiment");
-        runs = new AiExecutionPolicy(new OfferAiProperties(List.of(), "10", null, null, null), env);
+        runs = new AiExecutionPolicy(new OfferAiProperties(List.of(), "10", null, null, null, null), env);
     }
 
     private static DriverManagerDataSource source(String database) {
@@ -194,6 +194,46 @@ class OfferAiBudgetPostgresTest {
         return new Policy(Id.GROQ, account, "m", MODEL, 1, 1, 1, 1, 20000, 20000);
     }
 
+    @Test
+    void routerSharesLimitAcrossModelsAndRestarts() {
+        var first = new Policy(Id.OPENROUTER, "shared", "test/one:free", ACCOUNT, 2, 1, 1, 1, 200, 200);
+        var second = new Policy(Id.OPENROUTER, "shared", "test/two:free", ACCOUNT, 2, 1, 1, 1, 200, 200);
+        assertThat(store.reserve(first, runs.startRun(), 100).id()).isNotNull();
+        assertThat(store(61).reserve(second, runs.startManualRun(), 1).denial()).isEqualTo(Reason.RPD);
+        assertThat(store(61).inspect(second).reservedDaily()).isEqualTo(100);
+    }
+
+    @Test
+    void onlyLaterVerificationUnblocksAccountWithoutResettingCooldownOrUsage() {
+        var first = new Policy(Id.OPENROUTER, "blocked", "test/one:free", ACCOUNT, 5, 5, 5, 5, 500, 500);
+        var other = new Policy(Id.OPENROUTER, "blocked", "test/two:free", ACCOUNT, 5, 5, 5, 5, 500, 500, NOW);
+        var id = store.reserve(first, runs.startRun(), 100).id();
+        var outstanding = store.reserve(other, runs.startRun(), 50).id();
+        assertThat(store.sending(first, id, () -> true)).isTrue();
+        store.finish(first, id, new OfferAiClient.Result(null, OfferAiClient.Failure.BILLING_BLOCKED,
+                null, NOW.plusSeconds(3600), false, null));
+        assertThat(store(1).sending(other, outstanding, () -> true)).isFalse();
+        assertThat(store(86401).reserve(other, runs.startRun(), 1).denial()).isEqualTo(Reason.BILLING_BLOCKED);
+        var verified = new Policy(Id.OPENROUTER, "blocked", "test/two:free", ACCOUNT,
+                5, 5, 5, 5, 500, 500, NOW.plusSeconds(2));
+        assertThat(store(5).reserve(verified, runs.startRun(), 1).denial()).isEqualTo(Reason.COOLDOWN);
+        assertThat(store(3600).reserve(verified, runs.startRun(), 1).id()).isNotNull();
+        assertThat(store(3600).inspect(verified).reservedDaily()).isEqualTo(151);
+        assertThat(store(3600).block(other).reason()).isEqualTo(Reason.BILLING_BLOCKED);
+        assertThat(state(id)).isEqualTo("ERROR");
+    }
+
+    @Test
+    void retiredModelDoesNotLockOtherModelsOfAccount() {
+        var first = new Policy(Id.GROQ, "retired", "one", ACCOUNT, 5, 5, 5, 5, 500, 500);
+        var other = new Policy(Id.GROQ, "retired", "two", ACCOUNT, 5, 5, 5, 5, 500, 500);
+        var id = store.reserve(first, runs.startRun(), 100).id();
+        assertThat(store.sending(first, id, () -> true)).isTrue();
+        store.finish(first, id, OfferAiClient.Result.failed(OfferAiClient.Failure.MODEL_UNAVAILABLE));
+        assertThat(store(1).block(first).scope()).isEqualTo(MODEL);
+        assertThat(store(1).reserve(other, runs.startRun(), 1).id()).isNotNull();
+    }
+
     private static String state(UUID id) {
         return DB.queryForObject("SELECT state FROM offer_ai_attempt WHERE id=?", String.class, id);
     }
@@ -274,10 +314,10 @@ class OfferAiBudgetPostgresTest {
             }
         });
         server.start();
-        try (var transport = new OfferAiConfiguration(liveStore, clock, cache()).offerAiTransport()) {
+        try (var transport = new OfferAiConfiguration(liveStore, clock, cache(), OfferAiFixtures.LOOPBACK).offerAiTransport()) {
             var client = new OfferAiClient(p, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
-                    "fixture-credential", transport, new ObjectMapper(), liveStore, clock, cache());
-            var result = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+                    "fixture-credential", transport, new ObjectMapper(), liveStore, clock, cache(), OfferAiFixtures.direct(NOW));
+            var result = client.analyze(JobOfferRecord.builder().title("late429").build(), runs.startRun());
             assertThat(observed.get(1, TimeUnit.SECONDS)).isEqualTo("UNKNOWN");
             assertThat(result.failure()).isEqualTo(OfferAiClient.Failure.RATE_LIMITED);
             assertThat(store(7230).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.COOLDOWN);
@@ -310,10 +350,10 @@ class OfferAiBudgetPostgresTest {
         });
         server.start();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        try (var transport = new OfferAiConfiguration(store, clock, cache()).offerAiTransport()) {
+        try (var transport = new OfferAiConfiguration(store, clock, cache(), OfferAiFixtures.LOOPBACK).offerAiTransport()) {
             var client = new OfferAiClient(p, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
-                    "fixture-credential", transport, new ObjectMapper(), store, clock, cache());
-            var result = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+                    "fixture-credential", transport, new ObjectMapper(), store, clock, cache(), OfferAiFixtures.direct(NOW));
+            var result = client.analyze(JobOfferRecord.builder().title("broken body " + timeout).build(), runs.startRun());
             assertThat(result.unknown()).isTrue();
             assertThat(result.cooldownUntil()).isEqualTo(NOW.plusSeconds(14400));
             assertThat(store(14399).reserve(p, runs.startRun(), 1).denial()).isEqualTo(Reason.COOLDOWN);
@@ -345,9 +385,9 @@ class OfferAiBudgetPostgresTest {
                     "usage", Map.of("total_tokens", 27))));
         });
         var client = new OfferAiClient(p, URI.create("http://127.0.0.1"), "fixture-credential", transport,
-                new ObjectMapper(), store, Clock.fixed(NOW, ZoneOffset.UTC), cache());
-        var task = new FutureTask<>(() -> client.analyze(JobOfferRecord.builder().title("fixture").build(),
-                runs.startRun()));
+                new ObjectMapper(), store, Clock.fixed(NOW, ZoneOffset.UTC), cache(), OfferAiFixtures.direct(NOW));
+        var offer = JobOfferRecord.builder().title("cancel").build();
+        var task = new FutureTask<>(() -> client.analyze(offer, runs.startRun()));
         var caller = Thread.ofVirtual().start(task);
         try {
             assertThat(reading.await(4, TimeUnit.SECONDS)).isTrue();
@@ -367,7 +407,7 @@ class OfferAiBudgetPostgresTest {
             assertThat(settled.daily()).isOne();
             assertThat(settled.cooldownUntil()).isEqualTo(NOW.plusSeconds(3600));
         });
-        var late = client.analyze(JobOfferRecord.builder().title("fixture").build(), runs.startRun());
+        var late = client.analyze(offer, runs.startRun());
         assertThat(late.skipped()).isEqualTo(Reason.CACHE_IN_FLIGHT);
         assertThat(client.metrics().saved.sum()).isZero();
     }
@@ -403,10 +443,10 @@ class OfferAiBudgetPostgresTest {
         server.start();
         URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         var offer = JobOfferRecord.builder().title("fixture").build();
-        var config = new OfferAiConfiguration(store, Clock.fixed(NOW, ZoneOffset.UTC), cache());
+        var config = new OfferAiConfiguration(store, Clock.fixed(NOW, ZoneOffset.UTC), cache(), OfferAiFixtures.LOOPBACK);
         try (var transport = config.offerAiTransport()) {
             java.util.function.IntFunction<OfferAiClient> restart = seconds -> new OfferAiClient(p, uri, "fixture-credential",
-                    transport, new ObjectMapper(), store(seconds), Clock.fixed(NOW.plusSeconds(seconds), ZoneOffset.UTC), cache());
+                    transport, new ObjectMapper(), store(seconds), Clock.fixed(NOW.plusSeconds(seconds), ZoneOffset.UTC), cache(), OfferAiFixtures.direct(NOW));
             var outer = new TransactionTemplate(new DataSourceTransactionManager(DB.getDataSource()));
             outer.executeWithoutResult(status -> assertThat(restart.apply(0).analyze(offer, runs.startRun()).skipped())
                     .isEqualTo(Reason.BUDGET_UNAVAILABLE));

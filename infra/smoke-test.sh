@@ -160,7 +160,7 @@ for variant in (base, proxy, isolated):
     env = app["environment"]
     assert env["DB_HOST"] == database and env["DB_PORT"] == "5432"
     assert env["SPRING_PROFILES_ACTIVE"] == "production" and env["WORKDONE_OFFER_AI_MAX_ATTEMPTS"] == "0"
-    assert all(env[f"WORKDONE_OFFER_AI_{provider}_ENABLED"] == "false" for provider in ("GROQ", "OPENAI", "GEMINI"))
+    assert all(env[f"WORKDONE_OFFER_AI_{provider}_ENABLED"] == "false" for provider in ("GROQ", "OPENAI", "GEMINI", "OPENROUTER"))
     assert not any(key.startswith("WORKDONE_OFFER_AI_") and key.endswith("_API_KEY") for key in env)
     assert all(env[name] == "false" for name in (
         "DISCORD_INSTANT_ENABLED", "DISCORD_DIGEST_ENABLED", "WORKDONE_JOOBLE_ENABLED",

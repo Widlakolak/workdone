@@ -34,6 +34,13 @@ final class OfferAiHeaders {
         return until;
     }
 
+    static Instant routerReset(MessageHeaders headers, Instant now) {
+        String value = header(headers, "X-RateLimit-Reset");
+        if (!value.matches("[0-9]{1,15}")) return null;
+        Instant reset = Instant.ofEpochMilli(Long.parseLong(value));
+        return reset.isAfter(MAX) ? MAX : reset.isAfter(now) ? reset : null;
+    }
+
     static Instant later(Instant a, Instant b) {
         return a == null || b != null && b.isAfter(a) ? b : a;
     }

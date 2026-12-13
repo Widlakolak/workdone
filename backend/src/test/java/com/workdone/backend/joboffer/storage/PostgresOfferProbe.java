@@ -918,7 +918,7 @@ public final class PostgresOfferProbe {
                 };
             }
         };
-        var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null), new StandardEnvironment());
+        var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null, null), new StandardEnvironment());
         return new OfferIngestionOrchestrator(providers,
                 new OfferEnricher(new OfferFingerprintFactory()), store, processor, candidate,
                 new OfferNotifications(store, discord), embeddings, parameters, config, ai, new ProviderErrorMetrics());

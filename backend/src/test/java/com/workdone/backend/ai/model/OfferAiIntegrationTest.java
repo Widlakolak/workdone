@@ -144,7 +144,7 @@ class OfferAiIntegrationTest {
                             .contains("Public fixture role", "Public fixture description")
                             .doesNotContain(PRIVATE_SENTINEL, "synthetic-key-", "\"tools\""));
                 });
-        assertThat(output.getAll()).contains("GROQ model synthetic-groq failed (PERMANENT)")
+        assertThat(output.getAll()).contains("GROQ failed (MODEL_UNAVAILABLE)")
                 .doesNotContain("synthetic-response-secret", "synthetic-key-", PRIVATE_SENTINEL);
     }
 
@@ -199,7 +199,7 @@ class OfferAiIntegrationTest {
         experiment("3").withPropertyValues(provider("groq")).run(context -> {
             var scorer = context.getBean(OfferScoringService.class);
             var policy = context.getBean(AiExecutionPolicy.class);
-            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.PERMANENT);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(status == 404 ? Reason.PERMANENT : Reason.AUTHENTICATION_FAILED);
             clock.now = clock.now.plusSeconds(3600);
             assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
         });
@@ -239,7 +239,7 @@ class OfferAiIntegrationTest {
             assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.COOLDOWN);
             clock.now = clock.now.plusSeconds(1);
             responses.put(GROQ, new Response(200, "{\"error\":{\"code\":\"model_not_found\"}}", null));
-            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.PERMANENT);
+            assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.MODEL_UNAVAILABLE);
             clock.now = clock.now.plusSeconds(3600);
             assertThat(scorer.score(OFFER, policy.startRun()).reason()).isEqualTo(Reason.NO_ELIGIBLE_PROVIDER);
         });
@@ -337,6 +337,10 @@ class OfferAiIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"enabled=false", "no-cost-confirmed=false", "pooling=", "confirmed-model=another",
+            "no-cost-verified-at=", "no-cost-valid-until=", "paid-overages-blocked=false", "no-cost-binding=",
+            "no-cost-verified-at=2026-01-01T00:00:01Z", "no-cost-verified-at=2025-12-31T23:59:59Z",
+            "no-cost-valid-until=2026-01-01T00:00:00Z", "no-cost-valid-until=invalid", "account-scope=other",
+            "no-cost-valid-until=2026-01-15T00:00:00+01:00", "routing-policy=other",
             "account-scope=synthetic-key-groq", "base-url=http://127.0.0.1/synthetic-key-groq", "rpm=-1", "tpd=", "tpm=bad"})
     void invalidOrUnconfirmedProviderCannotSend(String setting) {
         when(cache.acquire(any())).thenReturn(new AiAnalysisCacheStore.Lookup(
@@ -429,7 +433,7 @@ class OfferAiIntegrationTest {
             assertThat(scorer.score(OFFER, run).reason()).isEqualTo(Reason.CACHE_UNRESOLVED);
             assertThat(run.attempts()).isZero();
             verify(cache).acquire(any());
-            verifyNoInteractions(store);
+            verify(store, org.mockito.Mockito.never()).reserve(any(), any(), anyInt());
         });
         assertThat(requests).isEmpty();
     }
@@ -450,9 +454,187 @@ class OfferAiIntegrationTest {
         assertThat(requests).extracting(Request::path).containsExactly(GROQ);
     }
 
+    private static final String ROUTER = "/openrouter/chat/completions";
+    private static final String FREE = "fixture/approved:free";
+
+    private ApplicationContextRunner router(String model) {
+        String key = PREFIX + "openrouter.";
+        return experiment("1").withPropertyValues(provider("openrouter", model)).withPropertyValues(
+                key + "routing-policy=free-only-v1", key + "zero-price-confirmed=true",
+                key + "executor=fixture", key + "response-provider=Fixture");
+    }
+
+    private Response routerResponse(String model, String provider, boolean byok) throws IOException {
+        return new Response(200, json.writeValueAsString(Map.of("model", model, "provider", provider,
+                "usage", Map.of("is_byok", byok, "cost", 0, "total_tokens", 27),
+                "choices", List.of(Map.of("message", Map.of("content", "{\"score\":82,\"explanation\":\"ok\"}"))))), null);
+    }
+
+    @Test
+    void freeRouterPinsModelAndExecutorAndUsesStandardReservationAndCache() throws Exception {
+        responses.put(ROUTER, routerResponse(FREE, "Fixture", false));
+        router(FREE).run(context -> {
+            var service = context.getBean(OfferScoringService.class);
+            var policy = context.getBean(AiExecutionPolicy.class);
+            var run = policy.startRun();
+            assertThat(service.score(OFFER, run).score()).isEqualTo(82);
+            assertThat(run.attempts()).isOne();
+            var body = json.readTree(requests.getFirst().body());
+            assertThat(body.path("model").asText()).isEqualTo(FREE);
+            assertThat(body.has("models") || body.has("tools") || body.has("reasoning_effort")).isFalse();
+            assertThat(body.path("tool_choice").asText()).isEqualTo("none");
+            assertThat(body.at("/plugins/0/enabled").booleanValue()).isFalse();
+            assertThat(body.path("provider")).isEqualTo(json.readTree("""
+                    {"only":["fixture"],"order":["fixture"],"allow_fallbacks":false,"require_parameters":true,
+                     "max_price":{"prompt":0,"completion":0,"image":0,"request":0}}
+                    """));
+            assertThat(body.path("max_tokens").asInt()).isEqualTo(256);
+            when(cache.acquire(any())).thenReturn(new AiAnalysisCacheStore.Lookup(
+                    AiAnalysisCacheStore.State.CACHE_HIT, 82.0, null));
+            assertThat(service.score(OFFER, policy.startRun()).status()).isEqualTo(Status.CACHE);
+            verify(store).reserve(any(), any(), anyInt());
+            verify(cache).dispatch(any(), any());
+            verify(store).finish(any(), any(), any());
+        });
+        assertThat(requests).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fixture/paid", "openrouter/auto", "openrouter/free", "openrouter/auto:free",
+            "fixture/paid:online:free", "fixture/approved:free:online"})
+    void rejectsPaidAndAutomaticModelsEvenWhenConfirmed(String model) {
+        router(model).run(context -> assertThat(context.getBeansOfType(OfferAiClient.class)).isEmpty());
+        verifyNoInteractions(cache, store);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"zero-price-confirmed=false", "pooling=MODEL", "executor=other", "executor=",
+            "routing-policy=auto", "response-provider=Other", "paid-overages-blocked=false"})
+    void routerRequiresExactPolicyAndApproval(String setting) {
+        router(FREE).withPropertyValues(PREFIX + "openrouter." + setting)
+                .run(context -> assertThat(context.getBeansOfType(OfferAiClient.class)).isEmpty());
+        verifyNoInteractions(cache, store);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"provider", "model", "byok"})
+    void rejectsUnexpectedRouterIdentityOrByok(String change) throws Exception {
+        responses.put(ROUTER, routerResponse(change.equals("model") ? "fixture/paid" : FREE,
+                change.equals("provider") ? "Other" : "Fixture", change.equals("byok")));
+        router(FREE).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason())
+                    .isEqualTo(change.equals("byok") ? Reason.BILLING_BLOCKED : Reason.MODEL_UNAVAILABLE);
+            verify(cache, org.mockito.Mockito.never()).complete(any(), org.mockito.ArgumentMatchers.anyDouble());
+        });
+    }
+
+    @Test
+    void changingBothModelFieldsStillRequiresNewBinding() {
+        experiment("1").withPropertyValues(provider("groq"))
+                .withPropertyValues(PREFIX + "groq.model=changed", PREFIX + "groq.confirmed-model=changed")
+                .run(context -> assertThat(context.getBeansOfType(OfferAiClient.class)).isEmpty());
+        verifyNoInteractions(cache, store);
+    }
+
+    @Test
+    void exactEndpointIsPartOfBindingEvenForAllowedTestAddresses() {
+        experiment("1").withPropertyValues(provider("groq"))
+                .withPropertyValues(PREFIX + "groq.base-url=" + base + "/other")
+                .run(context -> assertThat(context.getBeansOfType(OfferAiClient.class)).isEmpty());
+        verifyNoInteractions(cache, store);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"cost\":0}", "{\"is_byok\":false}", "{\"is_byok\":false,\"cost\":0.001}"})
+    void routerRequiresExplicitZeroCostAndNoByok(String usage) {
+        responses.put(ROUTER, new Response(200, """
+                {"provider":"Fixture","model":"fixture/approved:free","usage":%s}
+                """.formatted(usage), null));
+        router(FREE).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason())
+                    .isEqualTo(Reason.BILLING_BLOCKED);
+            verify(cache, org.mockito.Mockito.never()).complete(any(), org.mockito.ArgumentMatchers.anyDouble());
+        });
+    }
+
+    @Test
+    void expiresWithoutRestartAndDeniesWarmCache() {
+        when(cache.acquire(any())).thenReturn(new AiAnalysisCacheStore.Lookup(
+                AiAnalysisCacheStore.State.CACHE_HIT, 91.0, null));
+        experiment("1").withPropertyValues(provider("groq")).run(context -> {
+            var service = context.getBean(OfferScoringService.class);
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(service.score(OFFER, run).status()).isEqualTo(Status.CACHE);
+            clock.now = Instant.parse("2026-01-31T00:00:00Z");
+            assertThat(service.score(OFFER, run).reason()).isEqualTo(Reason.NO_COST_UNCONFIRMED);
+            verify(cache).acquire(any());
+            assertThat(run.attempts()).isZero();
+        });
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void expiresAfterDispatchCommitBeforeSending() {
+        when(cache.dispatch(any(), any())).thenAnswer(call -> {
+            clock.now = Instant.parse("2026-01-31T00:00:00Z");
+            return true;
+        });
+        experiment("1").withPropertyValues(provider("groq")).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason())
+                    .isEqualTo(Reason.AUTHORIZATION_EXPIRED);
+            verify(store).finish(any(), any(), any());
+        });
+        assertThat(requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "402,malformed,BILLING_BLOCKED", "429,rate_limit_exceeded,RATE_LIMITED",
+            "429,insufficient_quota,QUOTA_EXHAUSTED", "429,billing_hard_limit_reached,BILLING_BLOCKED",
+            "400,model_decommissioned,MODEL_UNAVAILABLE", "429,malformed,RATE_LIMITED"})
+    void classifiesWithoutRetainingErrorBody(int status, String code, Reason expected, CapturedOutput log) {
+        String raw = code.equals("malformed") ? "private-error".repeat(900)
+                : "{\"error\":{\"code\":\"" + code + "\",\"message\":\"private-error\"}}";
+        responses.put(OPENAI, new Response(status, raw, "86401"));
+        experiment("1").withPropertyValues(provider("openai")).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason()).isEqualTo(expected);
+            var result = org.mockito.ArgumentCaptor.forClass(OfferAiClient.Result.class);
+            verify(store).finish(any(), any(), result.capture());
+            assertThat(result.getValue().cooldownUntil()).isEqualTo(clock.now.plusSeconds(86401));
+        });
+        assertThat(log.getAll()).doesNotContain("private-error", "synthetic-key-");
+    }
+
+    @Test
+    void modelOptionsAreExplicitAndLocalValidationStillApplies() throws Exception {
+        responses.put(GROQ, chat("{\"score\":101,\"explanation\":\"invalid\"}"));
+        experiment("1").withPropertyValues(provider("groq", "openai/gpt-oss-20b")).run(context -> {
+            var run = context.getBean(AiExecutionPolicy.class).startRun();
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, run).reason()).isEqualTo(Reason.INVALID_PAYLOAD);
+        });
+        var body = json.readTree(requests.getFirst().body());
+        assertThat(body.path("reasoning_effort").asText()).isEqualTo("low");
+        assertThat(body.at("/response_format/json_schema/strict").asBoolean()).isTrue();
+        experiment("1").withPropertyValues(provider("gemini", "gemini-2.5-flash")).run(context ->
+                context.getBean(OfferScoringService.class).score(OFFER, context.getBean(AiExecutionPolicy.class).startRun()));
+        var gemini = json.readTree(requests.getLast().body()).path("generationConfig");
+        assertThat(gemini.at("/thinkingConfig/thinkingBudget").asInt(-1)).isZero();
+        assertThat(gemini.has("responseJsonSchema")).isTrue();
+        assertThat(gemini.has("reasoning_effort")).isFalse();
+        experiment("1").withPropertyValues(provider("groq")).run(context ->
+                context.getBean(OfferScoringService.class).score(OFFER, context.getBean(AiExecutionPolicy.class).startRun()));
+        assertThat(requests.getLast().body()).doesNotContain("response_format", "thinkingConfig", "reasoning_effort");
+    }
+
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner().withBean(AiAnalysisCacheStore.class, () -> cache)
                 .withBean(OfferAiBudget.class, () -> store)
+                .withBean("fixtureEndpoints", OfferAiEndpoints.class, () -> OfferAiFixtures.LOOPBACK,
+                        bean -> bean.setPrimary(true))
                 .withUserConfiguration(AiConfig.class, OfferAiConfiguration.class,
                 BindProperties.class, AiExecutionPolicy.class, OfferAnalysisFacade.class).withBean(Clock.class, () -> clock);
     }
@@ -462,10 +644,20 @@ class OfferAiIntegrationTest {
     }
 
     private String[] provider(String name) {
+        return provider(name, "synthetic-" + name);
+    }
+
+    private String[] provider(String name, String model) {
         String key = PREFIX + name + ".";
+        boolean router = name.equals("openrouter");
+        String route = router ? "free-only-v1|fixture|Fixture" : "direct-v1";
         return new String[]{key + "enabled=true", key + "no-cost-confirmed=true",
-                key + "api-key=synthetic-key-" + name, key + "model=synthetic-" + name,
-                key + "account-scope=fixture", key + "pooling=MODEL", key + "confirmed-model=synthetic-" + name,
+                key + "api-key=synthetic-key-" + name, key + "model=" + model,
+                key + "paid-overages-blocked=true", key + "no-cost-verified-at=2026-01-01T00:00:00Z",
+                key + "no-cost-valid-until=2026-01-31T00:00:00Z",
+                key + "no-cost-binding=" + name.toUpperCase(java.util.Locale.ROOT) + "|fixture|" + model + "|"
+                        + base + "/" + name + "|" + route,
+                key + "account-scope=fixture", key + "pooling=" + (router ? "ACCOUNT" : "MODEL"), key + "confirmed-model=" + model,
                 key + "rpm=8", key + "rpd=80", key + "automatic-daily=60", key + "manual-daily=20",
                 key + "tpm=30000", key + "tpd=60000", key + "base-url=" + base + "/" + name};
     }

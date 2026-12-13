@@ -22,6 +22,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,7 +45,7 @@ public final class OfferAiClient {
             """;
 
     public enum Id {
-        GROQ, OPENAI, GEMINI;
+        GROQ, OPENAI, GEMINI, OPENROUTER;
 
         static Id parse(String name) {
             for (Id id : values()) {
@@ -55,7 +56,17 @@ public final class OfferAiClient {
 
     }
 
-    public enum Failure { PERMANENT, RATE_LIMITED, TRANSIENT, INVALID_PAYLOAD, INTERRUPTED }
+    public enum Failure {
+        AUTHORIZATION_EXPIRED, PERMANENT, RATE_LIMITED, QUOTA_EXHAUSTED, BILLING_BLOCKED, MODEL_UNAVAILABLE,
+        AUTHENTICATION_FAILED, TRANSIENT, INVALID_PAYLOAD, INTERRUPTED;
+
+        public boolean quarantines() {
+            return switch (this) {
+                case PERMANENT, BILLING_BLOCKED, QUOTA_EXHAUSTED, MODEL_UNAVAILABLE, AUTHENTICATION_FAILED -> true;
+                default -> false;
+            };
+        }
+    }
 
     public record Result(Double score, Failure failure, Integer tokens, Instant cooldownUntil,
                          boolean unknown, Reason skipped, boolean cached) {
@@ -84,13 +95,16 @@ public final class OfferAiClient {
     private final Clock clock;
     private final AiAnalysisCacheStore cache;
     private final OfferAiMetrics metrics;
+    private final OfferAiAccess access;
 
     OfferAiMetrics metrics() {
         return metrics;
     }
 
     OfferAiClient(OfferAiBudget.Policy policy, URI base, String apiKey, CloseableHttpClient transport,
-                  ObjectMapper mapper, OfferAiBudget budget, Clock clock, AiAnalysisCacheStore cache) {
+                  ObjectMapper mapper, OfferAiBudget budget, Clock clock, AiAnalysisCacheStore cache,
+                  OfferAiAccess access) {
+        this.access = access;
         this.metrics = new OfferAiMetrics(clock.instant());
         this.policy = policy;
         this.budget = budget;
@@ -135,11 +149,35 @@ public final class OfferAiClient {
             return Result.skip(Reason.INPUT_REJECTED);
         }
 
+        AiAnalysisCacheStore.Key key;
         try {
-            var lookup = cache.acquire(OfferAiContract.CURRENT.key(policy, endpoint, listing, body));
+            var contract = OfferAiContract.CURRENT;
+            key = contract.key(policy, endpoint, listing, body, access);
+            // Every candidate, including the first after reordering or quarantine, checks the same task.
+            var pending = cache.pendingDispatch(contract.task(), key.inputHash());
+            if (pending.isPresent()) {
+                metrics.record(pending.get());
+                return Result.skip(pending.get() == State.CACHE_IN_FLIGHT
+                        ? Reason.CACHE_IN_FLIGHT : Reason.CACHE_UNRESOLVED);
+            }
+        } catch (RuntimeException unavailable) {
+            return cacheError();
+        }
+
+        try {
+            if (access.denial(clock.instant()) != null) return Result.skip(Reason.NO_COST_UNCONFIRMED);
+            var blocked = budget.block(policy);
+            if (blocked != null) return Result.skip(blocked.reason());
+        } catch (RuntimeException unavailable) {
+            return Result.skip(Reason.BUDGET_UNAVAILABLE);
+        }
+        try {
+            var lookup = cache.acquire(key);
             metrics.record(lookup.state());
-            if (lookup.state() == State.CACHE_HIT)
+            if (lookup.state() == State.CACHE_HIT) {
+                if (access.denial(clock.instant()) != null) return Result.skip(Reason.NO_COST_UNCONFIRMED);
                 return new Result(lookup.score(), null, null, null, false, null, true);
+            }
             if (lookup.state() == State.CACHE_IN_FLIGHT) return Result.skip(Reason.CACHE_IN_FLIGHT);
             if (lookup.state() == State.CACHE_UNRESOLVED) return Result.skip(Reason.CACHE_UNRESOLVED);
 
@@ -164,6 +202,7 @@ public final class OfferAiClient {
     }
 
     private Result attempt(String body, RunBudget run, Lease lease) {
+        if (access.denial(clock.instant()) != null) return Result.skip(Reason.NO_COST_UNCONFIRMED);
         if (run.exhausted()) return Result.skip(Reason.BUDGET_EXHAUSTED);
         HttpPost request = new HttpPost(endpoint);
         int estimate = body.getBytes(StandardCharsets.UTF_8).length + 128 + OUTPUT;
@@ -177,7 +216,8 @@ public final class OfferAiClient {
         }
         long dispatchStart = System.nanoTime();
         try {
-            if (!budget.sending(policy, reservation.id(), () -> cache.dispatch(lease, reservation.id())))
+            if (!budget.sending(policy, reservation.id(), () -> access.denial(clock.instant()) == null
+                    && cache.dispatch(lease, reservation.id())))
                 return Result.skip(Reason.BUDGET_UNAVAILABLE);
         } catch (RuntimeException unavailable) {
             return Result.skip(Reason.BUDGET_UNAVAILABLE);
@@ -221,6 +261,8 @@ public final class OfferAiClient {
         var confirmed = new AtomicReference<Instant>();
         var exchange = CompletableFuture.supplyAsync(() -> {
             try {
+                if (budget.block(policy) != null || access.denial(clock.instant()) != null)
+                    return Result.failed(Failure.AUTHORIZATION_EXPIRED);
                 // Never start a delayed worker on a stale dispatch authorization.
                 if (System.nanoTime() - dispatchStart >= TimeUnit.SECONDS.toNanos(OfferAiBudget.RECOVERY_SECONDS) || request.isCancelled())
                     return uncertain(Failure.TRANSIENT, null);
@@ -252,20 +294,25 @@ public final class OfferAiClient {
             int status = response.getCode();
             Instant until = OfferAiHeaders.cooldown(response, clock.instant(), status, estimate);
             confirmed.set(until);
+            if (id == Id.OPENROUTER && status == 429) {
+                until = OfferAiHeaders.later(until, OfferAiHeaders.routerReset(response, clock.instant()));
+                confirmed.set(until);
+            }
+            boolean rejected = status >= 400 && status < 500 && status != 408;
+            int limit = rejected ? 8192 : MAX_RESPONSE_BYTES;
             Result result;
-            if (status == 429 || status >= 400 && status < 500 && status != 408) {
-                request.cancel();
-                result = Result.failed(status == 429 ? Failure.RATE_LIMITED : Failure.PERMANENT);
-            } else {
+            try {
                 var entity = response.getEntity();
-                byte[] body = entity == null ? new byte[0] : entity.getContent().readNBytes(MAX_RESPONSE_BYTES + 1);
-                if (body.length > MAX_RESPONSE_BYTES) {
+                byte[] body = entity == null ? new byte[0] : entity.getContent().readNBytes(limit + 1);
+                if (body.length > limit) {
                     request.cancel();
-                    result = Result.failed(status >= 200 && status < 300
-                            ? Failure.INVALID_PAYLOAD : Failure.TRANSIENT);
-                } else {
-                    result = interpret(status, body);
+                    body = new byte[0];
                 }
+                result = interpret(status, body);
+            } catch (IOException | RuntimeException brokenBody) {
+                request.cancel();
+                if (!rejected) throw brokenBody;
+                result = error(status, mapper.missingNode());
             }
             if (result.failure == Failure.TRANSIENT || result.failure == Failure.INVALID_PAYLOAD)
                 until = OfferAiHeaders.later(until, clock.instant().plusSeconds(10));
@@ -281,15 +328,26 @@ public final class OfferAiClient {
 
     private String requestBody(String listing) throws IOException {
         var writer = mapper.writer(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        var capabilities = OfferAiCapabilities.forModel(id, model);
+        var options = new HashMap<String, Object>();
+        capabilities.apply(options, access);
         if (id == Id.GEMINI) {
+            options.put("maxOutputTokens", OUTPUT);
+            options.put("responseMimeType", "application/json");
             return writer.writeValueAsString(Map.of(
                     "systemInstruction", Map.of("parts", List.of(Map.of("text", SYSTEM_MESSAGE))),
                     "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", listing)))),
-                    "generationConfig", Map.of("maxOutputTokens", OUTPUT, "responseMimeType", "application/json")));
+                    "generationConfig", options));
         }
-        return writer.writeValueAsString(Map.of("model", model, "max_completion_tokens", OUTPUT,
-                "messages", List.of(Map.of("role", "system", "content", SYSTEM_MESSAGE),
-                        Map.of("role", "user", "content", listing))));
+        options.put("model", model);
+        options.put(id == Id.OPENROUTER ? "max_tokens" : "max_completion_tokens", OUTPUT);
+        options.put("messages", List.of(Map.of("role", "system", "content", SYSTEM_MESSAGE),
+                Map.of("role", "user", "content", listing)));
+        return writer.writeValueAsString(options);
+    }
+
+    private Result error(int status, JsonNode error) {
+        return Result.failed(OfferAiErrors.classify(id, status, error));
     }
 
     private Result interpret(int status, byte[] body) {
@@ -297,27 +355,33 @@ public final class OfferAiClient {
             var reader = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
             JsonNode envelope = reader.readTree(body);
-            if (envelope == null) return Result.failed(Failure.INVALID_PAYLOAD);
+            if (envelope == null) return error(status, mapper.missingNode());
             JsonNode usage = id == Id.GEMINI ? envelope.path("usageMetadata").path("totalTokenCount")
                     : envelope.path("usage").path("total_tokens");
             Integer tokens = usage.isIntegralNumber() && usage.canConvertToInt() && usage.intValue() > 0
                     ? usage.intValue() : null;
-            Result result = score(status, envelope, reader);
+            Result result = validate(status, envelope, reader);
             return new Result(result.score, result.failure, tokens, null, false, null);
         } catch (IOException e) {
-            return Result.failed(status < 200 || status >= 300 ? Failure.TRANSIENT : Failure.INVALID_PAYLOAD);
+            return error(status, mapper.missingNode());
         }
     }
 
-    private Result score(int status, JsonNode envelope, com.fasterxml.jackson.databind.ObjectReader reader) {
+    private Result validate(int status, JsonNode envelope, com.fasterxml.jackson.databind.ObjectReader reader) {
+        if (status < 200 || status >= 300 || envelope.hasNonNull("error"))
+            return error(status, envelope.path("error"));
+        if (id == Id.OPENROUTER && (!model.equals(envelope.path("model").textValue())
+                || !access.responseProvider().equals(envelope.path("provider").textValue())))
+            return Result.failed(Failure.MODEL_UNAVAILABLE);
+        if (id == Id.OPENROUTER) {
+            JsonNode routerUsage = envelope.path("usage");
+            var cost = routerUsage.path("cost");
+            var byok = routerUsage.path("is_byok");
+            if (!cost.isNumber() || !Double.isFinite(cost.asDouble()) || cost.decimalValue().signum() != 0
+                    || !byok.isBoolean() || byok.booleanValue())
+                return Result.failed(Failure.BILLING_BLOCKED);
+        }
         try {
-            JsonNode error = envelope.path("error");
-            if ("model_not_found".equals(error.path("code").asText())
-                    || "model_not_found".equals(error.path("type").asText())) {
-                return Result.failed(Failure.PERMANENT);
-            }
-            if (status < 200 || status >= 300) return Result.failed(Failure.TRANSIENT);
-            if (envelope.hasNonNull("error")) return Result.failed(Failure.INVALID_PAYLOAD);
             JsonNode choice = envelope.path(id == Id.GEMINI ? "candidates" : "choices").path(0);
             JsonNode finish = choice.path(id == Id.GEMINI ? "finishReason" : "finish_reason");
             if (!finish.isMissingNode() && !"stop".equalsIgnoreCase(finish.asText()))
@@ -327,7 +391,7 @@ public final class OfferAiClient {
                     : choice.path("message").path("content");
             if (!content.isTextual()) return Result.failed(Failure.INVALID_PAYLOAD);
             JsonNode payload = reader.readTree(content.textValue());
-            if (payload == null) return Result.failed(Failure.INVALID_PAYLOAD);
+            if (payload == null || payload.size() != 2) return Result.failed(Failure.INVALID_PAYLOAD);
             JsonNode score = payload.path("score");
             JsonNode explanation = payload.path("explanation");
             if (score.isNumber() && Double.isFinite(score.doubleValue())
@@ -337,7 +401,7 @@ public final class OfferAiClient {
                 return new Result(score.doubleValue(), null, null, null, false, null);
             }
         } catch (IOException e) {
-            if (status < 200 || status >= 300) return Result.failed(Failure.TRANSIENT);
+            // Never retain malformed provider output.
         }
         return Result.failed(Failure.INVALID_PAYLOAD);
     }

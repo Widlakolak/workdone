@@ -13,7 +13,15 @@ record OfferAiContract(String task, String prompt, String normalization, String 
             "listing-clarity", "prompt-v2", OfferAiInput.VERSION, "score-explanation-v1");
 
     Key key(OfferAiBudget.Policy policy, URI endpoint, String listing, String requestBody) {
+        return key(policy, endpoint, listing, requestBody, null);
+    }
+
+    Key key(OfferAiBudget.Policy policy, URI endpoint, String listing, String requestBody, OfferAiAccess access) {
         String contract = String.join("/", task, prompt, normalization, schema);
+        String route = access == null ? "direct-v1" : access.routing();
+        if (policy.provider() == OfferAiClient.Id.OPENROUTER && access != null)
+            route += "/" + access.executor() + "/" + access.responseProvider();
+        String version = contract + "/transport-v2/" + hash(route);
         String input = hash(listing);
         String target = hash(endpoint.toASCIIString());
         // Validated identifiers cannot contain a newline. The sorted wire body also
@@ -22,8 +30,9 @@ record OfferAiContract(String task, String prompt, String normalization, String 
         String payload = String.join("\n", input, hash(requestBody));
         // A normalization upgrade invalidates scores but must not replay the same POST.
         String previous = String.join("/", task, prompt, "listing-nfkc-v1", schema);
-        return new Key(hash(String.join("\n", scope, contract, payload)), input, target, contract,
-                hash(String.join("\n", scope, previous, payload)));
+        return new Key(hash(String.join("\n", scope, version, payload)), input, target, version,
+                hash(String.join("\n", scope, previous, payload)), hash(String.join("\n", scope, contract, payload)),
+                policy.provider().name(), policy.account(), policy.model());
     }
 
     private static String hash(String value) {

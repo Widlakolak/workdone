@@ -54,8 +54,8 @@ public class OfferScoringService {
             Reason reason = Reason.valueOf(failure.name());
             outcome = new OfferScoringResult(Status.FAILED, reason, client.id(), client.model(), null);
             if (result.unknown() || failure == Failure.INTERRUPTED) return outcome;
-            if (failure == Failure.PERMANENT) provider.quarantined = true;
-            log.warn("Offer AI provider {} model {} failed ({})", client.id(), client.model(), reason);
+            if (failure.quarantines()) provider.quarantined = true;
+            log.warn("Offer AI provider {} failed ({})", client.id(), reason);
         }
         return outcome;
     }

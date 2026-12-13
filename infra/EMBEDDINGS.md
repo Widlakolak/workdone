@@ -163,3 +163,69 @@ docker compose --env-file "$WORKDONE_ENV_FILE" \
 Gotowość po włączeniu widać w diagnostyce właściciela. Powrót do oceny
 deterministycznej następuje po ustawieniu `WORKDONE_SEMANTIC_ENABLED=false`
 i odtworzeniu kontenera backendu. Worker można wtedy zatrzymać.
+
+## 05B.1 - External semantic providers and comparative benchmark
+
+To plan niezależnego etapu. Nie warunkuje rozpoczęcia 06A. W 05C.4
+nie podłączam adapterów, nie przeliczam bazy ofert i nie zmieniam modeli.
+
+### Stan po audycie
+
+W historii Git widać wprowadzenie integracji Cohere w `65982d2`, zmiany
+konfiguracji i testów w `4c700d1` oraz reorganizację w `2fda20e`.
+W `5295fef` zniknęła konfiguracja klientów zewnętrznych w `AiConfig`.
+`CohereEmbeddingAdapter` nadal wymaga beana `Cohere`. Używa
+`SEARCH_DOCUMENT`, domyślnie `embed-multilingual-v3.0`, porcji do 96 tekstów
+i ogranicznika w procesie. Nie zapewnia rozróżnienia zapytania od dokumentu
+ani trwałego budżetu. Nie przywracam go przez samo dodanie klucza.
+
+W Spring AI automatyczne modele chat i embedding są wyłączone.
+`OfferEmbeddingService` i profil korzystają z `LocalHashEmbeddingModel`
+o 1024 wymiarach. Konfiguracja pgvector wskazuje 1024 wymiary, HNSW
+i odległość kosinusową. W `FallbackEmbeddingModel` pozostały opcjonalne
+zależności historyczne. Oddzielny cache V18 przechowuje 384-wymiarowe
+wektory lokalnego `multilingual-e5-small` INT8. Zachowuję wszystkie
+historyczne wektory i ich dotychczasowe znaczenie.
+
+### Kolejność porównania
+
+1. Ustalam bazę lokalną dla haszowania i E5. Jako pierwszego zewnętrznego
+   kandydata sprawdzę Cloudflare Workers AI z `@cf/baai/bge-m3`.
+2. Rozdzielę próby tekstowe `gemini-embedding-001` i `gemini-embedding-2`.
+   Dla każdego modelu sprawdzę dozwolony wymiar, sposób oznaczenia celu
+   i normalizację. Nie mieszam przestrzeni obu generacji.
+3. Cohere Embed ocenię wyłącznie w zakresie dozwolonym dla Trial.
+   Cohere Rerank może później uporządkować krótką listę z tego samego
+   wyszukiwania. Osobno zmierzę przyrost jakości i koszt tej operacji.
+4. Hugging Face pozostaje źródłem lokalnych artefaktów. Dla Mistral
+   i OpenAI wymagam osobnego potwierdzenia kosztów. Dla każdego wariantu
+   zewnętrznego obowiązuje [audyt dostępu](AI-PROVIDERS.md).
+
+### Kontrakt i pomiar
+
+- Przestrzeń identyfikuję przez dostawcę, model, rewizję, wymiar, wersję
+  przygotowania wejścia, pooling, normalizację i metrykę. Zapisuję cel
+  `query` lub `document` i stosuję tylko pary zgodne z kontraktem modelu.
+  Każda przestrzeń ma osobny indeks. Zgodny wymiar nie wystarcza do
+  porównania. Wektor bez pewnej tożsamości pozostawiam w historii.
+- Klucz osobnego cache embeddingów zawiera pełną tożsamość, cel, zakres
+  danych i skrót zminimalizowanej treści. Po deduplikacji rezerwuję generację
+  raz. Zapis i wyszukiwanie wykorzystają gotowy wektor. Nie wywołam
+  dodatkowo `VectorStore.add(Document)` ani wyszukiwania tekstowego,
+  które mogłyby ponownie uruchomić embedding.
+- Stosuję [atomowy budżet batcha](PERSISTENCE.md#przyszłe-jednostki-budżetu).
+  Waliduję kolejność i liczbę wyników, wymiar, normę i skończoność liczb.
+  Nie zastępuję brakujących wektorów wynikiem z innego modelu.
+- Pierwsze porównanie wykonam na zamrożonym, wersjonowanym korpusie
+  syntetycznym z etykietami trafności. Osobno ocenię PL-PL, EN-EN, PL-EN
+  i EN-PL, parafrazy i trudne negatywy. Na zewnątrz może trafić wyłącznie
+  zatwierdzony minimalny opis umiejętności i publiczny fragment oferty.
+  Wykluczam CV, kontakty, identyfikatory, historię decyzji i pełny profil.
+- Dla tych samych zapytań i kandydatów podam Recall@5 i Recall@10
+  (udział trafnych dokumentów odzyskanych w pierwszych K) oraz MRR
+  (średnią odwrotność pozycji pierwszego trafienia, zero przy braku trafienia).
+  Oddzielę zapytania bez trafnych dokumentów. Zmierzę p50 i p95 latencji
+  dla zimnego i ciepłego cache, błędy, CPU, RAM, miejsce w bazie, liczbę
+  żądań, wejść, tokenów i Neurons. Zapiszę SHA, wersję korpusu, komendy,
+  konfigurację i ograniczenia według [protokołu ewaluacji](MATCHING-QUALITY.md).
+  Wynik benchmarku nie uruchamia automatycznej zmiany modelu ani reindeksacji.

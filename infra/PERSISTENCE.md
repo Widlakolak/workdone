@@ -729,7 +729,7 @@ które były dostępne tylko w pamięci procesu.
 
 Rezerwuję po jednym tokenie na bajt UTF-8 całego JSON, 128 na narzut
 szablonu i 256 na maksymalną odpowiedź. To zachowawczy szacunek.
-Dodatnia całkowita wartość `usage.total_tokens` (Groq, OpenAI) lub
+Dodatnia całkowita wartość `usage.total_tokens` (Groq, OpenRouter, OpenAI) lub
 `usageMetadata.totalTokenCount` (Gemini) zastępuje szacunek w obu oknach,
 również gdy jest większa. Bez wiarygodnej wartości zostaje rezerwacja.
 Nie sumuję szacunku i rzeczywistego zużycia tej samej próby. Przekroczenie
@@ -765,6 +765,23 @@ docker exec workdone-budget-test pg_isready -U postgres -h 127.0.0.1
 docker stop workdone-budget-test
 ```
 
+### Blokady dostępu od 05C.4
+
+Pozostaję na V21. Wykorzystuję `failure` i `finished_at` rozliczonych prób
+`ERROR` z V19. Wśród błędów od `NO_COST_VERIFIED_AT` włącznie sprawdzam
+`BILLING_BLOCKED`, `QUOTA_EXHAUSTED` i `AUTHENTICATION_FAILED` dla dostawcy
+i konta oraz `MODEL_UNAVAILABLE` dla tego samego modelu. Blokada konta ma
+pierwszeństwo. Nie ograniczam odczytu do ruchomej doby. Wcześniejszy,
+ogólny kod `PERMANENT` nie identyfikuje przyczyny, więc nie zmieniam jego
+znaczenia wstecz. Przy przejściu na 05C.4 wymagam pełnego potwierdzenia.
+
+Sprawdzam blokadę przed cache, pod blokadą wiersza konta przy rezerwacji
+i zmianie na `SENDING` oraz przed rozpoczęciem HTTP. [Ponowne potwierdzenie](DEPLOYMENT.md#ponowne-potwierdzenie-dostępu-ai)
+zmienia wersję konfiguracji. Poprzednia wersja nadal widzi blokadę.
+Nie usuwam błędów, tokenów ani cooldownów. Zakładam zgodny czas UTC instancji
+i zachowanie historii. Po awarii zapisu błędu znam tylko ostatni zatwierdzony
+stan, więc przywracam dostęp dopiero po uzgodnieniu z panelem dostawcy.
+
 ## Cache oceny ogłoszenia od V20
 
 Rozwijam `AiAnalysisCacheStore` i jego implementację JDBC. Wpisy V5
@@ -787,6 +804,22 @@ zmienia wejścia ani flagi obcięcia, nie wymusza powtórki.
 Przy przejściu z `listing-nfkc-v1` na `listing-nfkc-v2` zmienia się klucz.
 Dla tego samego ciała POST sprawdzam też klucz v1, wyłącznie w celu wykrycia
 aktywnej lub nierozstrzygniętej próby. Nie używam oceny z innej wersji.
+Od 05C.4 `transport-v2` uwzględnia też wersję routingu, wykonawcę
+i oczekiwaną nazwę w odpowiedzi. Parametry rozumowania, schemat i limity
+wchodzą do skrótu ciała POST. Sprawdzam oba dawne klucze dla aktywnych
+rezerwacji. W obrębie jednego dostawcy nadal sprawdzam zgodność wejścia,
+endpointu, konta i modelu przy przejmowaniu klucza.
+
+Osobno, przed sprawdzeniem uprawnień do wyniku, wykonuję jeden odczyt
+`pendingDispatch` dla każdego rozważanego klienta. Łączę rezerwację w
+`offer_ai_cache` z próbą po UUID. Porównuję `input_sha256` i nazwę zadania
+z pierwszej części `contract`, niezależnie od dostawcy i wersji kontraktu.
+Uwzględniam tylko wysłane próby `SENDING` i `UNKNOWN`. Odczyt nie pobiera
+`score`, nie zakłada rezerwacji i nie zmienia budżetu. Spóźnione rozliczenie
+zmienia stan próby, a decyzja właściciela z V21 usuwa powiązaną rezerwację.
+Obie operacje kończą ochronę tej konkretnej wysyłki. Pozostałe blokady,
+uprawnienia do wyniku i limity nadal obowiązują.
+
 Przy aktualizacji wyłączam stare instancje przed uruchomieniem nowych.
 Starszy kod nie sprawdza blokad nowej wersji.
 
@@ -850,3 +883,21 @@ i odzyskanie. Powtórzenie nie zmienia historii. Decyzja nie zwraca budżetu
 i nie skraca przerwy. Spóźniony wynik może nadal rozliczyć tę próbę.
 Nie uprawnia do zapisu w cache po przejęciu klucza. Kolejny niezależny
 skan podlega normalnej kontroli budżetu.
+
+## Przyszłe jednostki budżetu
+
+W 05B.1 rozszerzę rezerwację próby o pozycje z jednostką, zakresem puli,
+oknem, ilością zarezerwowaną i rozliczoną. Jedno UUID powiąże żądanie,
+liczbę wejść w batchu, tokeny wejściowe, wyjściowe z rozumowaniem i ewentualne
+Neurons. Każda pozycja będzie mieć własny limit i regułę resetu. Miesiąc
+rozliczeniowy wymaga strefy, daty początku i końca. Nie zastąpi go ruchome
+30 dni. Dla Cloudflare potrzebna jest doba od 00:00 UTC i wersjonowany,
+konserwatywny przelicznik z zaokrągleniem w górę.
+
+Pod tą samą blokadą konta sprawdzę wszystkie jednostki przed zapisaniem
+całego batcha. Brak jednej puli odrzuci całą rezerwację. Uwzględnię tylko
+unikalne chybienia cache. Po częściowej odpowiedzi rozliczę znane pozycje
+jeden raz, zachowam szacunki dla pozostałych i wstrzymam powtórkę niepewnych
+wejść. Bez wiarygodnej górnej granicy kosztu odrzucę wysyłkę. Nie sumuję
+różnych jednostek w jednym liczniku. W 05C.4 pozostają dotychczasowe
+okna i łączny licznik tokenów.
