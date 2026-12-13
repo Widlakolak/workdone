@@ -51,16 +51,20 @@ public class JdbcAiAnalysisCacheStore implements AiAnalysisCacheStore {
         if (ttlHours < 1 || retentionHours < ttlHours || retentionHours > 2160)
             throw new IllegalStateException("Invalid AI cache lifetime");
         return tx.execute(status -> {
-            if (!key.digest().equals(key.previousDigest())) {
-                // Check the previous normalization only for pending identical requests, never for a score.
-                var previous = db.query("""
-                        SELECT valid_until > clock_timestamp() AS active FROM offer_ai_cache c
-                        WHERE cache_key=? AND owner_id IS NOT NULL
-                          AND (valid_until > clock_timestamp() OR %s)
-                        """.formatted(UNRESOLVED), (rs, row) -> rs.getBoolean("active")
-                        ? CACHE_IN_FLIGHT : CACHE_UNRESOLVED, key.previousDigest());
-                if (!previous.isEmpty()) return new Lookup(previous.getFirst(), null, null);
-            }
+            // Legacy digests protect live leases. Once dispatched, compare the input and target
+            // independently of the schema, request options and cache contract version.
+            var previous = db.query("""
+                    SELECT c.valid_until > clock_timestamp() AS active
+                    FROM offer_ai_cache c LEFT JOIN offer_ai_attempt a ON a.id=c.attempt_id
+                    WHERE c.owner_id IS NOT NULL AND c.cache_key<>? AND (
+                        (c.cache_key IN (?,?) AND c.valid_until > clock_timestamp())
+                        OR (c.input_sha256=? AND c.endpoint_sha256=? AND a.provider=? AND a.account_scope=?
+                            AND a.model=? AND a.sent_at IS NOT NULL AND a.state IN ('SENDING','UNKNOWN')))
+                    LIMIT 1
+                    """, (rs, row) -> rs.getBoolean("active") ? CACHE_IN_FLIGHT : CACHE_UNRESOLVED,
+                    key.digest(), key.previousDigest(), key.legacyDigest(), key.inputHash(), key.endpointHash(),
+                    key.provider(), key.account(), key.model());
+            if (!previous.isEmpty()) return new Lookup(previous.getFirst(), null, null);
             Lease lease = new Lease(key.digest(), UUID.randomUUID());
             int inserted = db.update("""
                     INSERT INTO offer_ai_cache(cache_key, input_sha256, endpoint_sha256, contract,

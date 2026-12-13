@@ -109,15 +109,15 @@ class OfferAiCachePostgresTest {
     }
 
     private OfferAiClient client() {
-        return new OfferAiClient(policy, base, "synthetic-key", transport, new ObjectMapper(), budget(), CLOCK, cache());
+        return new OfferAiClient(policy, base, "synthetic-key", transport, new ObjectMapper(), budget(), CLOCK, cache(), OfferAiFixtures.direct(CLOCK.instant()));
     }
 
     @BeforeEach
     void start() throws Exception {
         var env = new MockEnvironment();
         env.setActiveProfiles("offer-ai-experiment");
-        runs = new AiExecutionPolicy(new OfferAiProperties(List.of(), "1", null, null, null), env);
-        transport = new OfferAiConfiguration(budget(), CLOCK, cache()).offerAiTransport();
+        runs = new AiExecutionPolicy(new OfferAiProperties(List.of(), "1", null, null, null, null), env);
+        transport = new OfferAiConfiguration(budget(), CLOCK, cache(), OfferAiFixtures.LOOPBACK).offerAiTransport();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             try (exchange) {
@@ -157,6 +157,8 @@ class OfferAiCachePostgresTest {
         String prefix = "workdone.ai.offer-analysis.";
         String groq = prefix + "groq.";
         var application = new ApplicationContextRunner()
+                .withBean("fixtureEndpoints", OfferAiEndpoints.class, () -> OfferAiFixtures.LOOPBACK,
+                        bean -> bean.setPrimary(true))
                 .withUserConfiguration(AiConfig.class, OfferAiConfiguration.class, AiExecutionPolicy.class, OfferAiDiagnostics.class)
                 .withBean(Clock.class, () -> CLOCK)
                 .withBean(JdbcTemplate.class, () -> DB)
@@ -164,6 +166,10 @@ class OfferAiCachePostgresTest {
                 .withBean(JdbcAiAnalysisCacheStore.class, this::cache)
                 .withPropertyValues("spring.profiles.active=offer-ai-experiment", prefix + "max-attempts=1",
                         groq + "enabled=true", groq + "no-cost-confirmed=true", groq + "base-url=" + base,
+                        groq + "paid-overages-blocked=true",
+                        groq + "no-cost-verified-at=" + CLOCK.instant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+                        groq + "no-cost-valid-until=" + CLOCK.instant().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+                        groq + "no-cost-binding=GROQ|" + policy.account() + "|model|" + base + "|direct-v1",
                         groq + "model=model", groq + "confirmed-model=model", groq + "api-key=synthetic-key",
                         groq + "account-scope=" + policy.account(), groq + "pooling=ACCOUNT",
                         groq + "rpm=8", groq + "rpd=80", groq + "automatic-daily=60", groq + "manual-daily=20",
@@ -180,7 +186,7 @@ class OfferAiCachePostgresTest {
             assertThat(scorer.score(OFFER, runs.startRun()).status()).isEqualTo(Status.AI);
             assertThat(diagnostics.cache().process().get(Id.GROQ).saved()).isOne();
             status = 401;
-            assertThat(scorer.score(OFFER.withTitle("Other"), runs.startRun()).reason()).isEqualTo(Reason.PERMANENT);
+            assertThat(scorer.score(OFFER.withTitle("Other"), runs.startRun()).reason()).isEqualTo(Reason.AUTHENTICATION_FAILED);
             assertThat(diagnostics.status().providers().getFirst().quarantined()).isTrue();
             assertThat(calls.get()).isEqualTo(2);
         });
@@ -189,14 +195,29 @@ class OfferAiCachePostgresTest {
             assertThat(diagnostics.status().providers().getFirst().quarantined()).isFalse();
             assertThat(diagnostics.cache().process().get(Id.GROQ).saved()).isZero();
             assertThat(diagnostics.budgets().pools().getFirst().usage().daily()).isEqualTo(2);
-            assertThat(context.getBean(OfferScoringService.class).score(OFFER, runs.startRun()).status()).isEqualTo(Status.CACHE);
-            assertThat(diagnostics.cache().process().get(Id.GROQ).hitRate()).isEqualTo(1);
+            assertThat(diagnostics.status().providers().getFirst().accessBlock().scope()).isEqualTo(OfferAiBudget.Pooling.ACCOUNT);
+            assertThat(context.getBean(OfferScoringService.class).score(OFFER, runs.startRun()).reason())
+                    .isEqualTo(Reason.AUTHENTICATION_FAILED);
+            assertThat(diagnostics.cache().process().get(Id.GROQ).hitRate()).isNull();
         });
         application.withPropertyValues(prefix + "max-attempts=0").run(context -> {
             var diagnostics = context.getBean(OfferAiDiagnostics.class);
-            assertThat(diagnostics.status().providers().getFirst().unavailableReasons()).containsExactly("NO_RUN_BUDGET");
+            assertThat(diagnostics.status().providers().getFirst().unavailableReasons()).containsExactly("NO_RUN_BUDGET", "AUTHENTICATION_FAILED");
             assertThat(diagnostics.budgets().pools().getFirst().usage().daily()).isEqualTo(2);
         });
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void http402BlocksWarmCacheAndNewRequestsAfterRestart() {
+        assertThat(client().analyze(OFFER, runs.startRun()).score()).isEqualTo(73);
+        status = 402;
+        assertThat(client().analyze(OFFER.withTitle("another"), runs.startRun()).failure())
+                .isEqualTo(OfferAiClient.Failure.BILLING_BLOCKED);
+        var restarted = client();
+        assertThat(restarted.analyze(OFFER, runs.startRun()).skipped()).isEqualTo(Reason.BILLING_BLOCKED);
+        assertThat(restarted.metrics().count(CACHE_HIT)).isZero();
+        assertThat(restarted.snapshot().daily()).isEqualTo(2);
         assertThat(calls.get()).isEqualTo(2);
     }
 
@@ -361,7 +382,9 @@ class OfferAiCachePostgresTest {
     @Test
     void normalizationUpgradeCannotReplaySameWireRequestOrReuseOldScore() {
         var v1 = new OfferAiContract("listing-clarity", "prompt-v2", "listing-nfkc-v1", "score-explanation-v1");
-        var old = v1.key(policy, base, "listing", "body");
+        var legacy = v1.key(policy, base, "listing", "body");
+        var old = new Key(legacy.legacyDigest(), legacy.inputHash(), legacy.endpointHash(), "listing-nfkc-v1",
+                legacy.previousDigest(), legacy.legacyDigest(), legacy.provider(), legacy.account(), legacy.model());
         assertThat(old.digest()).isNotEqualTo(key().digest());
         var lease = cache().acquire(old).lease();
         var attempt = budget().reserve(policy, runs.startRun(), 50).id();
@@ -370,6 +393,8 @@ class OfferAiCachePostgresTest {
                 null, null, true, null));
         expire(old.digest());
         assertThat(cache().acquire(key()).state()).isEqualTo(CACHE_UNRESOLVED);
+        var changed = OfferAiContract.CURRENT.key(policy, base, "listing", "new schema and options");
+        assertThat(cache().acquire(changed).state()).isEqualTo(CACHE_UNRESOLVED);
         budget().finish(policy, attempt, new OfferAiClient.Result(86.0, null, 17, null, false, null));
         assertThat(cache().acquire(key()).state()).isEqualTo(CACHE_MISS);
 
@@ -418,7 +443,7 @@ class OfferAiCachePostgresTest {
     void invalidTtlCannotTriggerAnUncachedRequest(String ttl) {
         var invalid = new JdbcAiAnalysisCacheStore(DB, new DataSourceTransactionManager(DB.getDataSource()), ttl, "4");
         var client = new OfferAiClient(policy, base, "synthetic-key", transport, new ObjectMapper(),
-                budget(), CLOCK, invalid);
+                budget(), CLOCK, invalid, OfferAiFixtures.direct(CLOCK.instant()));
         assertThat(client.analyze(OFFER, runs.startRun()).skipped()).isEqualTo(Reason.CACHE_ERROR);
         assertThat(client.snapshot().daily()).isZero();
         assertThat(calls.get()).isZero();

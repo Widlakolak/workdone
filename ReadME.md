@@ -313,19 +313,22 @@ o zwolnieniu pojedynczej blokady. Nie ponawia wysyłki.
   `0` blokuje żądania i odczyt cache. Limit obejmuje każdą próbę, także błędy
   i fallback, i jest odnawiany na początku każdego skanu.
 - Kolejność ustawia `WORKDONE_OFFER_AI_ORDER`, domyślnie
-  `groq,openai,gemini`. Lista może zawierać podzbiór. Każdy dostawca jest
+  `groq,gemini,openrouter,openai`. Jawna lista zachowuje kolejność i może zawierać podzbiór. Każdy dostawca jest
   osobno konfigurowany przez zmienne
   `WORKDONE_OFFER_AI_<PROVIDER>_ENABLED`,
   `WORKDONE_OFFER_AI_<PROVIDER>_NO_COST_CONFIRMED`,
   `WORKDONE_OFFER_AI_<PROVIDER>_BASE_URL`,
   `WORKDONE_OFFER_AI_<PROVIDER>_MODEL` oraz
   `WORKDONE_OFFER_AI_<PROVIDER>_API_KEY`.
-  Podstaw `GROQ`, `OPENAI` lub `GEMINI` za `<PROVIDER>`. Brak pełnych
+  Podstaw `GROQ`, `GEMINI`, `OPENROUTER` lub `OPENAI` za `<PROVIDER>`. Brak pełnych
   ustawień lub potwierdzenia wyłącza dostawcę.
-- Podaj bazowy URL bez sekretów z odpowiednim prefiksem wersji API. Groq i OpenAI
-  dopisują `/chat/completions`, a Gemini `/models/{model}:generateContent`.
-  Dla Gemini podaj sam identyfikator modelu. HTTP jest dozwolone na
-  `127.0.0.1` dla atrap. Pozostałe adresy wymagają HTTPS.
+- Akceptuję wyłącznie `https://api.groq.com/openai/v1`,
+  `https://generativelanguage.googleapis.com/v1beta` i `https://api.openai.com/v1`
+  dla właściwego dostawcy. Nie dopisuj portu, końcowego ukośnika, klucza
+  ani ścieżki metody. Klient dodaje `/chat/completions` albo dla Gemini
+  `/models/{model}:generateContent`. HTTP na loopback działa tylko w testach.
+  OpenRouter pozostaje zablokowany poza atrapami. OpenAI pozostawiam wyłączone.
+  [Audyt taryf i routingu](infra/AI-PROVIDERS.md)
 - Dla każdego dostawcy ustaw też poniższe zmienne z tym samym prefiksem
   `WORKDONE_OFFER_AI_<PROVIDER>_`. W YAML odpowiadają im pola pod
   `workdone.ai.offer-analysis.<provider>`, np. `automatic-daily`.
@@ -333,11 +336,23 @@ o zwolnieniu pojedynczej blokady. Nie ponawia wysyłki.
 | Sufiks | Znaczenie |
 | --- | --- |
 | `CONFIRMED_MODEL` | Dokładny identyfikator modelu zweryfikowanego jako bezpłatny. Musi być równy `MODEL`. |
+| `NO_COST_VERIFIED_AT`, `NO_COST_VALID_UNTIL` | Czas sprawdzenia i wyłączny koniec ważności w UTC, np. `2026-01-01T00:00:00Z`. Maksymalnie 30 dni. |
+| `PAID_OVERAGES_BLOCKED` | `true` dopiero po sprawdzeniu technicznej blokady płatnych przekroczeń. |
+| `ROUTING_POLICY` | Dla połączeń bezpośrednich `direct-v1`. Zasady OpenRouter opisuje audyt. |
+| `NO_COST_BINDING` | Dokładne powiązanie z konfiguracją według wzoru poniżej. |
 | `ACCOUNT_SCOPE` | Stały, niesekretny alias konta lub organizacji, np. `lab-1`. Małe litery ASCII, cyfry, kropki, myślniki i podkreślenia, pierwszy znak alfanumeryczny, do 96 znaków. Zachowaj go przy rotacji klucza. |
 | `POOLING` | `MODEL` dla potwierdzonych osobnych pul albo `ACCOUNT` dla jednej puli wszystkich modeli konta u dostawcy. |
 | `RPM`, `RPD` | Wspólny limit żądań w ostatniej minucie i dobie. |
 | `AUTOMATIC_DAILY`, `MANUAL_DAILY` | Dodatkowe limity dobowe dla harmonogramu i skanów uruchomionych przez użytkownika. |
 | `TPM`, `TPD` | Wspólny limit tokenów w ostatniej minucie i dobie. |
+
+W `NO_COST_BINDING` wpisuję kolejno nazwę dostawcy wielkimi literami,
+alias konta, model, bazowy URL i wersję routingu, oddzielone znakiem `|`.
+Przykład składni to `GROQ|lab-1|openai/gpt-oss-20b|https://api.groq.com/openai/v1|direct-v1`.
+Dla OpenRouter na końcu dopisuję `|EXECUTOR|RESPONSE_PROVIDER` z wartościami
+obu pól. Nie wyliczam potwierdzenia automatycznie z bieżących ustawień.
+Zmiana któregokolwiek elementu wymaga ponownego sprawdzenia. Po błędzie
+stosuję [procedurę ponownego potwierdzenia](infra/DEPLOYMENT.md#ponowne-potwierdzenie-dostępu-ai).
 
 Wszystkie sześć limitów wymaga liczby całkowitej od 0 do 2147483647.
 Zero blokuje korzystanie z danej puli. Puste lub błędne pole wyłącza
@@ -389,12 +404,18 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   opcjonalny worker, osobny cache i dwujęzyczny korpus syntetyczny.
   Aktywacja pozostaje związana z pomiarem jakości i odbiorem na QNAP.
   [Konfiguracja, pomiary i ograniczenia](infra/EMBEDDINGS.md)
-- [x] **05C - implementacja zakończona, odbiór produkcyjny otwarty.** Budżety i diagnostyka AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
+- [ ] **05B.1 - External semantic providers and comparative benchmark.**
+  [Plan porównania PL/EN](infra/EMBEDDINGS.md#05b1---external-semantic-providers-and-comparative-benchmark).
+  Osobny etap, niezależny od 06A.
+- [ ] **05C - trwa przegląd zmian, odbiór produkcyjny otwarty.** Budżety i diagnostyka AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
   - **05C.1 - scalone w PR #32.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Odbiór produkcyjny pozostaje otwarty.
   - **05C.2 - scalone w [PR #33](https://github.com/Widlakolak/workdone/pull/33).** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna.
-  - **05C.3 - do przeglądu i scalenia.** [Diagnostyka i decyzje właściciela](infra/AI-API.md),
+  - **05C.3 - scalone w [PR #34](https://github.com/Widlakolak/workdone/pull/34).** [Diagnostyka i decyzje właściciela](infra/AI-API.md),
     raport przebiegu i regresja techniczna. Bez wdrożenia na QNAP.
+  - **05C.4 - do przeglądu i scalenia.** [Zgodność dostawców i bezpieczeństwo rozliczeń](infra/AI-PROVIDERS.md).
+    OpenRouter działa tylko z atrapą. Bez aktywacji dostawców i wdrożenia.
+  - Po niezależnej walidacji jakości zaplanuję [ekstrakcję niejednoznacznych wymagań](infra/MATCHING.md#przyszła-ekstrakcja-wymagań).
 - [x] **05D - prace zakończone.** Pełna walidacja jakości pozostaje nierozstrzygnięta. Odbiór produkcyjny `STRUCTURED_V1` pozostaje otwarty.
   - **05D.1 — zaimplementowane i scalone w [PR #20](https://github.com/Widlakolak/workdone/pull/20).** Ewaluator offline i 22 etykietowane oferty syntetyczne. [Wyniki i odtworzenie](infra/MATCHING-QUALITY.md#wersje-i-odtworzenie-bazy).
   - **05D.2 — diagnostyka offline scalona w [PR #22](https://github.com/Widlakolak/workdone/pull/22).** Audyt scalony w PR #20. Odtworzyłem bazę 05D.1, opisałem osiem pominięć i porównałem limity oraz kategorie na tym samym korpusie syntetycznym. [Wyniki 05D.2](infra/MATCHING-QUALITY.md#diagnostyka-i-ranking-05d2).
@@ -406,7 +427,7 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.4e - scalone w [PR #29](https://github.com/Widlakolak/workdone/pull/29).** Porównałem trzy widoki offline i oznaczyłem w digescie oferty do weryfikacji. Progi i uprawnienia do wysyłki pozostały bez zmian. Po pierwszych pomiarach CALIBRATION obu profili oddzieliłem wybór ofert od grupowania w sekcje. [Korekta R2](infra/MATCHING-QUALITY.md#korekta-rankingu-05d4e-r2) została objęta końcowymi pomiarami offline. [Wyniki i procedura](infra/MATCHING-QUALITY.md#routing-i-ranking-05d4e)
   - **05D.4f.1 - scalone w [PR #30](https://github.com/Widlakolak/workdone/pull/30).** Dodałem [narzędzia i protokół niezależnej walidacji](infra/evaluation/INDEPENDENT.md). Sprawdziłem je na danych syntetycznych.
   - **05D.4f.5 - [podsumowanie walidacji](infra/MATCHING-QUALITY.md#podsumowanie-walidacji-05d4f5).** Porównałem profile v1 i v2 na HOLDOUT (15 ofert) i Independent (42 z planowanych 50). W obu próbach zabrakło ofert `ELIGIBLE + RELEVANT`. W sekcjach R2 Top 5 dla HOLDOUT v2 znalazły się 3 oferty `INELIGIBLE` przy wymaganym zerze.
-- [ ] **06A - Durable notification outbox.** Następny etap. Trwały outbox powiadomień.
+- [ ] **06A - Durable notification outbox.** Następny etap po odbiorze 05C.4. Trwały outbox powiadomień.
 - [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [ ] **06D** Raportowanie powiadomień i dostawców.

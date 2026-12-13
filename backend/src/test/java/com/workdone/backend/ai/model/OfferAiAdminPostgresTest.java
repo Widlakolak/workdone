@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "workdone.ai.offer-analysis.groq.enabled=true",
         "workdone.ai.offer-analysis.groq.no-cost-confirmed=true",
         "workdone.ai.offer-analysis.groq.api-key=synthetic-secret",
-        "workdone.ai.offer-analysis.groq.base-url=http://127.0.0.1:1/private-path",
+        "workdone.ai.offer-analysis.groq.base-url=https://api.groq.com/openai/v1",
         "workdone.ai.offer-analysis.groq.account-scope=private-scope",
         "workdone.ai.offer-analysis.groq.pooling=ACCOUNT",
         "workdone.ai.offer-analysis.groq.model=model",
@@ -69,7 +69,8 @@ class OfferAiAdminPostgresTest {
     private static final String URL = "jdbc:postgresql://127.0.0.1:55439/";
     private static final JdbcTemplate ADMIN = new JdbcTemplate(new DriverManagerDataSource(URL + "postgres", "postgres", "fixture"));
     private static final Policy POLICY = new Policy(Id.GROQ, "private-scope", "model", ACCOUNT, 8, 80, 60, 20, 1000, 10000);
-    private static final Key KEY = new Key("a".repeat(64), "b".repeat(64), "c".repeat(64), "fixture", "a".repeat(64));
+    private static final Key KEY = new Key("a".repeat(64), "b".repeat(64), "c".repeat(64), "fixture",
+            "a".repeat(64), "a".repeat(64), "GROQ", POLICY.account(), POLICY.model());
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
@@ -126,7 +127,7 @@ class OfferAiAdminPostgresTest {
         cache = new JdbcAiAnalysisCacheStore(db, transactions, "2", "4");
         var env = new MockEnvironment();
         env.setActiveProfiles("offer-ai-experiment");
-        runs = new AiExecutionPolicy(new OfferAiProperties(List.of(), "3", null, null, null), env);
+        runs = new AiExecutionPolicy(new OfferAiProperties(List.of(), "3", null, null, null, null), env);
     }
 
     @Test
@@ -165,7 +166,12 @@ class OfferAiAdminPostgresTest {
         read("status").andExpect(jsonPath("$.experimentActive").value(false))
                 .andExpect(jsonPath("$.maxAttempts").value(0))
                 .andExpect(jsonPath("$.apiAvailability").value("UNVERIFIED"))
-                .andExpect(jsonPath("$.providers.length()").value(3))
+                .andExpect(jsonPath("$.providers.length()").value(4))
+                .andExpect(jsonPath("$.providers[3].provider").value("OPENROUTER"))
+                .andExpect(jsonPath("$.providers[3].noCostValid").value(false))
+                .andExpect(jsonPath("$.providers[0].approvedModel").value("model"))
+                .andExpect(jsonPath("$.providers[0].noCostValid").value(false))
+                .andExpect(jsonPath("$.providers[0].limitsAvailable").value(true))
                 .andExpect(jsonPath("$.providers[0].configurationComplete").value(true))
                 .andExpect(jsonPath("$.providers[0].position").value(1))
                 .andExpect(jsonPath("$.providers[0].enabled").value(true))
@@ -186,6 +192,17 @@ class OfferAiAdminPostgresTest {
         read("cache").andExpect(jsonPath("$.postgres.unresolvedLocks").value(1));
         read("attempts");
         assertThat(snapshot(db)).isEqualTo(before);
+    }
+
+    @Test
+    void exposesAccountBlockWithoutReturningRawSettings() throws Exception {
+        var pending = dispatch();
+        budget.finish(POLICY, pending.id(), OfferAiClient.Result.failed(OfferAiClient.Failure.BILLING_BLOCKED));
+        read("status").andExpect(jsonPath("$.providers[0].accessBlock.scope").value("ACCOUNT"))
+                .andExpect(jsonPath("$.providers[0].accessBlock.reason").value("BILLING_BLOCKED"))
+                .andExpect(jsonPath("$.providers[0].accessBlock.blockedAt").isNotEmpty());
+        read("attempts?provider=GROQ").andExpect(jsonPath("$.items[0].failure").value("BILLING_BLOCKED"));
+        read("attempts?provider=OPENROUTER").andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test

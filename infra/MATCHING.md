@@ -385,8 +385,8 @@ REST i Discord ręczny. Liczy się sposób rozpoczęcia skanu, niezależnie od
 czytelności ogłoszenia nie zmienia lokalnego dopasowania ani powiadomień.
 Ścieżka `STRUCTURED_V1` pozostaje bez zmian.
 
-Groq i OpenAI korzystają z chat completions, Gemini z generateContent.
-Wszystkie trzy ścieżki wysyłają POST przez `OfferAiClient`. Klient przesyła
+Groq, OpenRouter i OpenAI korzystają z chat completions, Gemini z generateContent.
+Wszystkie ścieżki wysyłają POST przez `OfferAiClient`. Klient przesyła
 tytuł do 256 i opis do 4000 jednostek UTF-16. Nie dołącza profilu ani CV.
 Embeddingi oferty i profilu korzystają z lokalnego haszowania. Historyczny
 adapter Cohere wymaga nieobecnego beana klienta, a modele Spring AI chat
@@ -414,8 +414,8 @@ odczytu lub anulowaniu zachowuję późniejszy z terminów wynikających
 z nagłówków i domyślnej przerwy. Spóźniona odpowiedź może uzupełnić
 rozliczenie próby, ale nie zmienia zwróconego już wyniku lokalnego.
 Błąd przejściowy lub wadliwa odpowiedź powoduje co najmniej 10 s przerwy.
-Błąd trwały, np. 401 lub brak modelu, wyłącza klienta w procesie do restartu
-po korekcie konfiguracji. Skan nie czeka na reset.
+Błąd trwały wyłącza klienta w procesie. Dodatkowe blokady od 05C.4
+obowiązują także po restarcie. Skan nie czeka na reset.
 
 `OfferAiClient.snapshot()` udostępnia liczniki, wolne limity, tokeny
 rozliczone i nadal zarezerwowane oraz koniec przerwy. `OfferScoringResult`
@@ -456,7 +456,7 @@ adresu źródła ani klucza API do treści dla modelu. Instrukcja systemowa
 traktuje wszystkie pola JSON użytkownika jako niezaufane dane. Rozdzielenie
 ról ogranicza ryzyko prompt injection, ale nie gwarantuje zachowania modelu.
 
-Dla każdego klienta najpierw sprawdzam [cache V20](PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20).
+Po potwierdzeniu uprawnień klienta sprawdzam [cache V20](PERSISTENCE.md#cache-oceny-ogłoszenia-od-v20).
 Trafienie kończy analizę ze statusem `CACHE`, bez HTTP, rezerwacji i zużycia
 próby, również po wykorzystaniu dodatniego limitu przebiegu. Gdy nie ma wyniku,
 tylko właściciel rezerwacji klucza może wystąpić o budżet 05C.1.
@@ -492,3 +492,46 @@ i przerwy zapisane w bazie. Dostępność rzeczywistego API pozostaje
 niezweryfikowana. Wskaźnik trafień liczę jako `HIT / (HIT + MISS + EXPIRED)`.
 Pominięcia, odrzucenia przed odczytem i osobne liczniki błędów nie zwiększają
 mianownika. Gdy nie ma obserwacji, zwracam `null`.
+
+### 05C.4 - zgodność dostawców
+
+[Warunki taryf i źródła](AI-PROVIDERS.md) sprawdzam przed konfiguracją.
+Przed cache i wysyłką klient odczytuje czas z `Clock`. Wymaga ważnego
+potwierdzenia i braku blokady w rejestrze. Adres bazowy musi być identyczny
+z adresem kontraktu. Przy nawiązywaniu połączenia odrzucam prywatne
+i lokalne adresy DNS. Klucz trafia tylko do nagłówka. Nie wysyłam narzędzi.
+
+W `OfferAiCapabilities` dodatkowe opcje włączam wyłącznie dla jawnej pary
+dostawcy i modelu. Dla Groq GPT-OSS 20B obniżam wysiłek rozumowania,
+dla Gemini 2.5 Flash wyłączam myślenie. Dla obu opisuję dwa wymagane pola
+w schemacie. Budżet wyjścia 256 obejmuje także rozumowanie. Walidacja Javy
+pozostaje obowiązkowa. Nie ponawiam żądania z uproszczonym schematem,
+innymi opcjami ani innym modelem. Kolejny klient wymaga własnej rezerwacji.
+Nierozstrzygnięta wysyłka nadal zatrzymuje fallback.
+
+| Sygnał | Decyzja |
+| --- | --- |
+| 402, kod blokady rozliczeń, budżet 403 OpenRouter w `error.metadata.limit_source`, `BILLING_DISABLED` Google | `BILLING_BLOCKED` dla konta. Ostrożnie blokuję też 402 z czasowym limitem wydatków. |
+| `insufficient_quota` w kodzie lub typie, `RESOURCE_QUOTA_EXCEEDED` Google | `QUOTA_EXHAUSTED` dla konta, do ponownego sprawdzenia. |
+| Inne 429 | `RATE_LIMITED` z przerwą. Samo `RESOURCE_EXHAUSTED` nie rozstrzyga rodzaju limitu. Dla OpenRouter odczytuję też `X-RateLimit-Reset` jako milisekundy od epoki Unix. |
+| 401, pozostałe 403, nieważny klucz | `AUTHENTICATION_FAILED`. Zachowawczo blokuję konto również przy niejednoznacznym 403. |
+| `model_not_found`, `model_decommissioned`, brak akceptacji warunków lub uprawnień do modelu Groq, 404 z `NOT_FOUND` Gemini lub niezgodna tożsamość w OpenRouter | `MODEL_UNAVAILABLE` dla modelu. Samo 503 może oznaczać czasowy brak trasy. |
+| 400, 422, nieprawidłowy wynik | `INVALID_PAYLOAD`. Pozostałe nierozpoznane trwałe błędy 4xx dają `PERMANENT` i kwarantannę procesu. |
+| 408, awaria transportu, 5xx lub przerwanie | `TRANSIENT` albo `INTERRUPTED`. Dla 408 i niepewnej wysyłki zachowuję rezerwację i blokadę powtórki. |
+
+Przy odrzuceniu 4xx poza 408 czytam najwyżej 8192 bajty i jeden bajt
+kontrolny. Przy większym lub uszkodzonym ciele korzystam z kodu HTTP.
+Nie klasyfikuję po tekście komunikatu. Nagłówki obsługuję przed parsowaniem.
+W bazie pozostają wyłącznie kody lokalne i rozliczenia.
+[Przyczyny błędów Google](https://github.com/googleapis/googleapis/blob/master/google/api/error_reason.proto)
+
+## Przyszła ekstrakcja wymagań
+
+Po niezależnej walidacji jakości wydzielę osobny etap. Limit AI przeznaczę
+przede wszystkim na niejednoznaczne wymagania w wartościowych ofertach.
+Ocena czytelności każdego ogłoszenia nie jest celem. Ekstrakcja ma zwracać
+rolę, wymagania obowiązkowe, wymagany staż z kontekstem, warunki pracy
+zdalnej i biurowej, wynagrodzenie oraz odniesienia do fragmentów źródłowych.
+Brak dowodu pozostawia pole nierozstrzygnięte. Java sprawdzi fragmenty,
+zakwalifikuje ofertę, obliczy punkty i podejmie decyzję. W 05C.4 nie zmieniam
+rankingu R2, profili, progów ani sposobu kwalifikacji.

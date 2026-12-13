@@ -77,7 +77,7 @@ dependencies {
 fun Test.isolateRuntime() {
     // A developer's runtime configuration must not select real endpoints or databases in tests.
     val runtimePrefixes = listOf("SPRING_", "WORKDONE_", "DB_", "DISCORD_", "JOOBLE_",
-        "OPENAI_", "GEMINI_", "GROQ_", "COHERE_")
+        "OPENAI_", "GEMINI_", "GROQ_", "OPENROUTER_", "COHERE_")
     setEnvironment(environment.filterKeys { name -> runtimePrefixes.none { name.startsWith(it, ignoreCase = true) } })
 }
 

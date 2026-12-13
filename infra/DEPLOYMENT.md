@@ -93,8 +93,8 @@ włączenia oraz potwierdzenia zasad dostępu i retencji dla każdej tablicy.
 Domyślna konfiguracja zawiera pustą listę. [Ustawienia i limity tablic](PROVIDERS.md#tablice-pracodawców)
 
 Compose używa profilu `production`, budżetu `WORKDONE_OFFER_AI_MAX_ATTEMPTS=0`
-oraz wyłącza Groq, OpenAI i Gemini. Klucze, URL-e i modele eksperymentu nie
-są przekazywane z `.env`. Nazwy zmiennych eksperymentu Stage 02B są w
+oraz wyłącza Groq, Gemini, OpenRouter i OpenAI. Klucze, URL-e i modele eksperymentu nie
+są przekazywane z `.env`. Nazwy zmiennych eksperymentu 05C.4 są w
 [README](../ReadME.md#eksperymentalna-ocena-treści-ofert). Produkcyjny backend
 korzysta z lokalnego scoringu i embeddingów. Harmonogramy można wyłączyć przez
 `WORKDONE_INGESTION_CRON=-` lub `WORKDONE_DIGEST_CRON=-`.
@@ -261,6 +261,29 @@ pgvector, zgodność QNAP i zużycie zasobów. Zachować PGDATA 15.4 do akceptac
 Po pomyślnej migracji produkcji można przełączyć domyślny zakres CI.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
+
+## Ponowne potwierdzenie dostępu AI
+
+Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
+Starsze konfiguracje z samym `NO_COST_CONFIRMED=true` nie dopuszczają odczytu
+cache ani wysyłki. Nie wstawiam dat przy starcie i nie odnawiam ich w skrypcie.
+
+1. Wyłączam eksperyment na wszystkich instancjach i czekam na zakończenie
+   prób. Sprawdzam zegar UTC oraz `accessBlock`, historię, nierozstrzygnięte
+   wysyłki i cooldown w [API](AI-API.md). Blokada konta obowiązuje wszystkie
+   jego modele. Przy blokadzie modelu sprawdzam konkretny model i endpoint.
+2. Wyjaśniam przyczynę w panelu. Ponownie sprawdzam [warunki taryfy](AI-PROVIDERS.md),
+   uprawnienia, brak płatnych przekroczeń i limity. Utrzymuję rzeczywisty zakres
+   konta. Nie obchodzę blokady przez zmianę aliasu. Nie wybieram modelu zastępczego
+   automatycznie.
+3. Po potwierdzeniu ustawiam komplet [pól klienta](../ReadME.md#konfiguracja-próby).
+   Czas weryfikacji musi być późniejszy niż `blockedAt` i nie może wyprzedzać
+   zegara aplikacji. Ustawiam koniec ważności najdalej za 30 dni od weryfikacji.
+   Po zmianie konfiguracji restartuję instancje. Kontroluję status, obowiązujące
+   przerwy i liczniki. Sam restart z poprzednimi wartościami nie wystarczy.
+4. Nie edytuję prób, cache ani historii Flyway. Zwolnienie blokady wysyłki
+   w V21 nie usuwa blokady rozliczeniowej. W razie braku potwierdzenia pozostawiam
+   dostawcę wyłączonego. Procedura nie odblokowuje OpenRouter w produkcji.
 
 ## Odbiór 05C na QNAP
 

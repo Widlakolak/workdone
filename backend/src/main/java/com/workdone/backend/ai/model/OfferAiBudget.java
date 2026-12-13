@@ -23,16 +23,27 @@ public class OfferAiBudget {
     enum Pooling { MODEL, ACCOUNT }
 
     record Policy(OfferAiClient.Id provider, String account, String model, Pooling pooling,
-                  int rpm, int rpd, int automatic, int manual, int tpm, int tpd) {
+                  int rpm, int rpd, int automatic, int manual, int tpm, int tpd, Instant verifiedAt) {
+        Policy(OfferAiClient.Id provider, String account, String model, Pooling pooling,
+               int rpm, int rpd, int automatic, int manual, int tpm, int tpd) {
+            this(provider, account, model, pooling, rpm, rpd, automatic, manual, tpm, tpd, Instant.EPOCH);
+        }
+
+        Policy {
+            if (provider == OfferAiClient.Id.OPENROUTER && pooling != Pooling.ACCOUNT)
+                throw new IllegalArgumentException();
+        }
+
         static Policy parse(OfferAiClient.Id id, OfferAiProperties.Provider p) {
             if (p.model() == null || p.model().isBlank() || !p.model().equals(p.confirmedModel()) || p.accountScope() == null
                     || !p.accountScope().matches("[a-z0-9][a-z0-9._-]{0,95}")
-                    || p.accountScope().equals(p.apiKey()) || p.pooling() == null) {
+                    || (p.apiKey() != null && !p.apiKey().isBlank() && p.accountScope().contains(p.apiKey()))
+                    || p.pooling() == null) {
                 throw new IllegalArgumentException();
             }
             return new Policy(id, p.accountScope(), p.model(), Pooling.valueOf(p.pooling()),
                     limit(p.rpm()), limit(p.rpd()), limit(p.automaticDaily()), limit(p.manualDaily()),
-                    limit(p.tpm()), limit(p.tpd()));
+                    limit(p.tpm()), limit(p.tpd()), OfferAiAccess.parse(p.noCostVerifiedAt()));
         }
 
         private static int limit(String value) {
@@ -92,10 +103,34 @@ public class OfferAiBudget {
         });
     }
 
+    record Block(Reason reason, Pooling scope, Instant blockedAt) {}
+
+    // A later explicit verification supersedes this failure without editing the ledger.
+    Block block(Policy p) {
+        return block(p, p.verifiedAt);
+    }
+
+    Block block(Policy p, Instant verifiedAt) {
+        return db.query("""
+                SELECT failure, finished_at FROM offer_ai_attempt
+                WHERE provider=? AND account_scope=? AND state='ERROR' AND finished_at >= ?
+                  AND (failure IN ('BILLING_BLOCKED','AUTHENTICATION_FAILED','QUOTA_EXHAUSTED')
+                       OR (failure='MODEL_UNAVAILABLE' AND model=?))
+                ORDER BY (failure='MODEL_UNAVAILABLE'), finished_at DESC LIMIT 1
+                """, (rs, row) -> {
+            Reason reason = Reason.valueOf(rs.getString(1));
+            return new Block(reason, reason == Reason.MODEL_UNAVAILABLE ? Pooling.MODEL : Pooling.ACCOUNT,
+                    rs.getTimestamp(2).toInstant());
+        }, p.provider.name(), p.account, Timestamp.from(verifiedAt == null ? Instant.EPOCH : verifiedAt),
+                p.model).stream().findFirst().orElse(null);
+    }
+
     Reservation reserve(Policy p, RunBudget run, int tokens) {
         if (TransactionSynchronizationManager.isActualTransactionActive() || tokens <= 0)
             return new Reservation(null, Reason.BUDGET_UNAVAILABLE);
         return locked(p, now -> {
+            var blocked = block(p);
+            if (blocked != null) return new Reservation(null, blocked.reason());
             // A late dispatch starts its own recovery interval.
             Timestamp cutoff = Timestamp.from(now.minusSeconds(RECOVERY_SECONDS));
             db.update("""
@@ -117,7 +152,7 @@ public class OfferAiBudget {
 
     boolean sending(Policy p, UUID id, BooleanSupplier claimLease) {
         // Link the cache owner and mark SENDING in the same short account transaction.
-        return locked(p, now -> cooldown(p, now) == null && claimLease.getAsBoolean() && db.update("""
+        return locked(p, now -> block(p) == null && cooldown(p, now) == null && claimLease.getAsBoolean() && db.update("""
                 UPDATE offer_ai_attempt SET state='SENDING', sent_at=?
                 WHERE id=? AND state='RESERVED' AND reserved_at > ?
                 """, Timestamp.from(now), id, Timestamp.from(now.minusSeconds(RECOVERY_SECONDS))) == 1);

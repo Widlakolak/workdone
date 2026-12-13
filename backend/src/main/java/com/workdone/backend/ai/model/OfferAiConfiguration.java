@@ -36,12 +36,14 @@ public class OfferAiConfiguration {
 
     private final OfferAiBudget budget;
     private final Clock clock;
+    private final OfferAiEndpoints endpoints;
     private final AiAnalysisCacheStore cache;
 
-    OfferAiConfiguration(OfferAiBudget budget, Clock clock, AiAnalysisCacheStore cache) {
+    OfferAiConfiguration(OfferAiBudget budget, Clock clock, AiAnalysisCacheStore cache, OfferAiEndpoints endpoints) {
         this.budget = budget;
         this.clock = clock;
         this.cache = cache;
+        this.endpoints = endpoints;
     }
 
     @Bean(destroyMethod = "close")
@@ -57,6 +59,7 @@ public class OfferAiConfiguration {
                 .build();
         return HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
+                        .setDnsResolver(endpoints)
                         .setDefaultConnectionConfig(connectionConfig).build())
                 .setDefaultRequestConfig(requestConfig)
                 .disableAutomaticRetries()
@@ -72,6 +75,15 @@ public class OfferAiConfiguration {
             @Qualifier("offerAiTransport") CloseableHttpClient offerAiTransport,
                                   ObjectMapper mapper) {
         return client(GROQ, properties.groq(), offerAiTransport, mapper);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "workdone.ai.offer-analysis.openrouter",
+            name = {"enabled", "no-cost-confirmed"}, havingValue = "true")
+    OfferAiClient openrouterOfferClient(OfferAiProperties properties,
+            @Qualifier("offerAiTransport") CloseableHttpClient offerAiTransport,
+                                  ObjectMapper mapper) {
+        return client(OPENROUTER, properties.openrouter(), offerAiTransport, mapper);
     }
 
     @Bean
@@ -109,11 +121,13 @@ public class OfferAiConfiguration {
     private OfferAiClient client(OfferAiClient.Id id, OfferAiProperties.Provider config,
                                  CloseableHttpClient transport, ObjectMapper mapper) {
         var policy = policy(id, config);
-        if (policy == null || !validConnection(id, config)) {
+        var access = OfferAiAccess.read(id, config);
+        if (policy == null || !validConnection(id, config, endpoints) || access.denial(clock.instant()) != null) {
             log.warn("Offer AI provider {} disabled: incomplete or invalid configuration", id);
             return null;
         }
-        return new OfferAiClient(policy, baseUri(config.baseUrl()), config.apiKey(), transport, mapper, budget, clock, cache);
+        return new OfferAiClient(policy, URI.create(config.baseUrl()), config.apiKey(), transport, mapper,
+                budget, clock, cache, access);
     }
 
     static List<OfferAiClient.Id> order(OfferAiProperties properties) {
@@ -134,30 +148,20 @@ public class OfferAiConfiguration {
     }
 
     static boolean validModel(OfferAiClient.Id id, String model) {
-        String pattern = id == GEMINI ? "[A-Za-z0-9._-]{1,120}" : "[A-Za-z0-9._:/-]{1,120}";
-        return model != null && model.matches(pattern);
+        if (model == null || model.length() > 120 || model.contains("..")) return false;
+        return switch (id) {
+            case GEMINI -> model.matches("[A-Za-z0-9][A-Za-z0-9._-]*");
+            case OPENROUTER -> model.matches("[a-z0-9][a-z0-9._-]*/[a-zA-Z0-9][a-zA-Z0-9._-]*:free")
+                    && !model.startsWith("openrouter/");
+            default -> model.matches("[A-Za-z0-9][A-Za-z0-9._:/-]*") && !model.contains("://");
+        };
     }
 
-    static boolean validConnection(OfferAiClient.Id id, OfferAiProperties.Provider config) {
-        if (config == null || !validModel(id, config.model())) return false;
-        URI base = baseUri(config.baseUrl());
-        return base != null && config.apiKey() != null && config.apiKey().matches("[!-~]{1,1024}")
-                && !config.model().equals(config.apiKey()) && !base.getPath().contains(config.apiKey());
-    }
-
-    private static URI baseUri(String baseUrl) {
-        if (baseUrl == null || baseUrl.isBlank()) return null;
-        try {
-            URI uri = URI.create(baseUrl);
-            boolean loopback = "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost());
-            if (uri.getHost() != null && ("https".equals(uri.getScheme()) || loopback)
-                    && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
-                    && uri.getPort() <= 65535) {
-                return uri;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Configuration text may have been pasted with credentials.
-        }
-        return null;
+    static boolean validConnection(OfferAiClient.Id id, OfferAiProperties.Provider config, OfferAiEndpoints endpoints) {
+        if (config == null || !validModel(id, config.model()) || !endpoints.permits(id, config.baseUrl())) return false;
+        String key = config.apiKey();
+        return key != null && key.matches("[!-~]{1,1024}") && !config.model().contains(key)
+                && !config.baseUrl().contains(key) && (config.executor() == null || !config.executor().contains(key))
+                && (config.responseProvider() == null || !config.responseProvider().contains(key));
     }
 }

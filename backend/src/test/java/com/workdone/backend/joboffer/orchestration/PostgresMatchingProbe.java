@@ -334,7 +334,7 @@ public final class PostgresMatchingProbe {
         var settings = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), configs);
         var model = new LocalHashEmbeddingModel();
         var candidate = new CandidateProfileService(candidates, null, model, null);
-        var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null), new StandardEnvironment());
+        var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null, null), new StandardEnvironment());
         var cycle = new OfferIngestionOrchestrator(List.of(source), new OfferEnricher(new OfferFingerprintFactory()), offers,
                 null, candidate, new OfferNotifications(offers, discord),
                 new OfferEmbeddingService(model, new OfferContentBuilder(), new JdbcEmbeddingCacheStore(jdbc)),

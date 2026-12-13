@@ -17,7 +17,7 @@ class AiExecutionPolicyTest {
     void eachRunHasItsOwnAtomicAttemptLimit() throws Exception {
         var environment = new MockEnvironment();
         environment.setActiveProfiles("offer-ai-experiment");
-        var policy = new AiExecutionPolicy(new OfferAiProperties(List.of(), "3", null, null, null), environment);
+        var policy = new AiExecutionPolicy(new OfferAiProperties(List.of(), "3", null, null, null, null), environment);
         var budget = policy.startRun();
         var start = new CountDownLatch(1);
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
