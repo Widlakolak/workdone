@@ -143,6 +143,13 @@ Aby wysłać panel sterowania przy włączonym transporcie, użyj nagłówka wł
 POST /api/admin/test/show-panel
 ```
 
+### Import i decyzje właściciela
+
+Wybierz **Importuj ofertę** i wklej URL oraz treść. Brak treści przy poprawnym
+URL pozwala zapisać szkic. Wróć do zapisanych ofert przez **Ręczne do decyzji**.
+**Do decyzji** w panelu nadal rezerwuje powiadomienia o ofertach dostawców.
+[Szczegóły importu, oceny i obsługi starszych przycisków](infra/MANUAL-IMPORT.md#import-i-decyzje-w-discordzie).
+
 ### Najważniejsze akcje
 - `config|status`
 - `config|refresh_cv`
@@ -436,8 +443,8 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] **06A - Durable notification outbox.** Scalony w PR #37.
   [Kolejka, rozliczenia i odzyskiwanie wiadomości](infra/PERSISTENCE.md#v22---trwała-kolejka-rekomendacji).
   Bez aktywacji dispatchera i wdrożenia na QNAP.
-- [ ] **06B.** Kanały i harmonogramy Discord dla poszczególnych profili. Implementacja do przeglądu.
-- [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
+- [x] **06B.** Kanały i harmonogramy Discord dla poszczególnych profili. Scalony w PR #38.
+- [x] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [ ] **06D** Raportowanie powiadomień i dostawców.
 - [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,
   weryfikacja pgvector, sprzętu, zużycia zasobów i odłożonej regresji.

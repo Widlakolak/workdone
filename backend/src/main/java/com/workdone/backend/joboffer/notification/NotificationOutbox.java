@@ -104,6 +104,14 @@ class NotificationOutbox {
         var included = valid.stream().map(item -> UUID.fromString(item.offer().id())).toList();
         String payloadHash = discord.fingerprint(message, valid);
         UUID nonce = lease.nonce();
+        if (lease.payloadHash() != null && !payloadHash.equals(lease.payloadHash()) && lease.route() != NotificationRoute.DIGEST) {
+            // Preserve a previously fingerprinted payload when retrying across the button-format upgrade.
+            var legacy = discord.render(lease.route(), nonce, valid, lease.target(), lease.profile(), true);
+            if (lease.payloadHash().equals(discord.fingerprint(legacy, valid))) {
+                message = legacy;
+                payloadHash = lease.payloadHash();
+            }
+        }
         if (!payloadHash.equals(lease.payloadHash())) {
             // V22 jobs have no pinned destination outside their original payload fingerprint.
             if (lease.retryUnknown() || lease.target() == null && lease.payloadHash() != null) {

@@ -103,7 +103,7 @@ class NotificationPostgresTest {
                 INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
                 VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
                 """);
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isOne();
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(2);
         assertThat(DB.queryForMap("""
                 SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
                 AND delivery_target IS NULL AND transport='BOT' AND attempts=1
@@ -237,6 +237,30 @@ class NotificationPostgresTest {
         assertThat(message.endpoint().address()).isEqualTo("111");
         assertThat(message.payload()).containsEntry("enforce_nonce", true);
         assertThat(message.payload().get("content").toString()).contains("Profil: JAVA_BACKEND");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void decisionInDeliveryChannelRequiresTheMatchingSentOutboxMessage() {
+        var active = activate(Map.of(JAVA_BACKEND, instant("111", 20)), null);
+        var item = observe("decision channel");
+        finishStructured(item, active, INSTANT, JAVA_BACKEND);
+        var lease = queue.claim();
+        assertThat(queue.begin(lease)).isNotNull();
+        var store = context.getBean(JdbcOfferStore.class);
+        var applied = OfferStore.Decision.APPLIED;
+        assertThat(store.decideFromDiscord(item.offerId(), null, item.revisionId(), applied, "67890", "111"))
+                .isEqualTo(JdbcOfferStore.DiscordDecisionResult.FORBIDDEN);
+
+        queue.settle(lease, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "67890", 0));
+        assertThat(store.decideFromDiscord(item.offerId(), null, item.revisionId(), applied, "67890", "222"))
+                .isEqualTo(JdbcOfferStore.DiscordDecisionResult.FORBIDDEN);
+        assertThat(store.decideFromDiscord(item.offerId(), null, item.revisionId(), applied, "12345", "111"))
+                .isEqualTo(JdbcOfferStore.DiscordDecisionResult.FORBIDDEN);
+        assertThat(store.decideFromDiscord(item.offerId(), null, item.revisionId() + 1, applied, "67890", "111"))
+                .isEqualTo(JdbcOfferStore.DiscordDecisionResult.STALE);
+        assertThat(store.decideFromDiscord(item.offerId(), null, null, applied, "67890", "111"))
+                .isEqualTo(JdbcOfferStore.DiscordDecisionResult.SAVED);
         assertThat(requests).isEmpty();
     }
 
@@ -693,6 +717,27 @@ class NotificationPostgresTest {
         } finally {
             server.removeContext("/slow-rate-limit");
         }
+    }
+
+    @Test
+    void retriesAnExactlyMatchingOldButtonPayloadAcrossUpgrade() {
+        var item = observe("old button payload");
+        finish(item, INSTANT, 90);
+        var original = queue.claim();
+        var members = offers.lockForDelivery(original.id(), original.route());
+        var legacy = delivery.render(original.route(), original.nonce(), members, original.target(), original.profile(), true);
+        assertThat(legacy.payload().toString()).contains("applied|https://jobs.test/");
+        String legacyHash = delivery.fingerprint(legacy, members);
+        assertThat(queue.begin(original)).isNotNull();
+        DB.update("UPDATE notification_outbox SET payload_sha256=? WHERE id=?", legacyHash, original.id());
+        expire(original);
+        assertThat(queue.claim()).isNull();
+        var retry = new Decision(Unresolved.UNKNOWN, 0, Action.RETRY, true, null);
+        assertThat(admin.recover(original.id(), retry, () -> "owner").getStatusCode().value()).isEqualTo(204);
+
+        var replacement = queue.claim();
+        assertThat(replacement.nonce()).isEqualTo(original.nonce());
+        assertThat(queue.begin(replacement)).isEqualTo(legacy);
     }
 
     @Test

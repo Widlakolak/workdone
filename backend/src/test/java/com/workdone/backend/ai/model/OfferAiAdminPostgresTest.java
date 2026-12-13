@@ -98,7 +98,7 @@ class OfferAiAdminPostgresTest {
                 """);
         String before = snapshot(jdbc);
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
         assertThat(snapshot(jdbc)).isEqualTo(before);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         registry.add("spring.datasource.url", () -> URL + DATABASE);
@@ -112,7 +112,7 @@ class OfferAiAdminPostgresTest {
                 SELECT jsonb_build_array((SELECT jsonb_agg(a ORDER BY id) FROM offer_ai_attempt a),
                   (SELECT jsonb_agg(c ORDER BY cache_key) FROM offer_ai_cache c),
                   (SELECT jsonb_agg(p ORDER BY provider,account_scope) FROM offer_ai_account p),
-                  (SELECT jsonb_agg(h ORDER BY installed_rank) FROM flyway_schema_history h WHERE version NOT IN ('21','22','23')))::text
+                  (SELECT jsonb_agg(h ORDER BY installed_rank) FROM flyway_schema_history h WHERE installed_rank <= 20))::text
                 """, String.class);
     }
 

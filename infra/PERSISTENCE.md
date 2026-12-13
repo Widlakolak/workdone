@@ -149,8 +149,7 @@ minut. Nie ma gwarancji exactly-once. [Execute Webhook](https://docs.discord.com
 wywołuję z `wait=true`, żeby dostać obiekt wiadomości. Wybieram webhook
 tylko przy braku kompletnej konfiguracji bota. Po próbie nie zmieniam
 transportu. Zwykły webhook bez powiązania z aplikacją nie obsługuje
-interaktywnych przycisków. Dla Bot API zachowuję akcje `applied` i `reject`.
-Gdy URL jest za długi, używam UUID oferty w limicie
+interaktywnych przycisków. Nowe przyciski `applied` i `reject` zawierają UUID i numer rewizji oferty w limicie
 [100 znaków custom_id](https://docs.discord.com/developers/components/reference#custom-id).
 [Rate limits](https://docs.discord.com/developers/topics/rate-limits#exceeding-a-rate-limit)
 określają czas oczekiwania w sekundach, również ułamkowych.
@@ -255,6 +254,19 @@ profili w `profileDigestCycles`. W tym widoku i w szczegółach wpisu
 `GET /api/admin/notifications/{id}` widać wersje konfiguracji, profil
 i cel dostawy. Adresy webhooków i tokeny pozostają w środowisku aplikacji.
 
+### V24 - idempotencja interakcji Discord
+
+Tabela `discord_offer_interaction` przechowuje identyfikatory odebranych
+interakcji zapisu przez 15 minut. Rejestracja i mutacja importu lub decyzji
+zatwierdzają się razem. Kolejny zapis usuwa wygasłe identyfikatory. Treść
+formularza i token odpowiedzi nie są częścią tego rejestru.
+
+Nowe karty zawierają UUID i rewizję. Decyzja sprawdza aktualną rewizję pod
+blokadą wiersza oferty, korzysta z `user_decision` i wyłącza dalsze
+powiadomienia dla tej oferty. Przy ponawianiu dostaw rozpoczętych przed
+aktualizacją outbox może odtworzyć starszy format przycisków, o ile cały
+odcisk wiadomości się zgadza. [Zachowanie przycisków](MANUAL-IMPORT.md#import-i-decyzje-w-discordzie).
+
 ## V9 i okno przełączenia
 
 V1–V8 są zachowane. Podczas V9 zostaje dodana jedna migawka
@@ -299,9 +311,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22 → V23. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22 → V23 → V24. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V23.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V24.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh

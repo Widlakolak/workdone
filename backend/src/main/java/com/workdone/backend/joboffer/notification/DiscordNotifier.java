@@ -1,7 +1,6 @@
 package com.workdone.backend.joboffer.notification;
 
 import com.workdone.backend.common.config.WorkDoneProperties;
-import com.workdone.backend.common.model.JobOfferRecord;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -58,11 +57,13 @@ public class DiscordNotifier {
                                 Map.of("type", 2, "style", 1, "label", "📊 Status", "custom_id", "config|status"),
                                 Map.of("type", 2, "style", 1, "label", "⏳ Do decyzji", "custom_id", "config|pending"),
                                 Map.of("type", 2, "style", 3, "label", "🚀 Szukaj Ofert", "custom_id", "config|run_ingestion"),
-                                Map.of("type", 2, "style", 2, "label", "❓ Pomoc", "custom_id", "config|help")
+                                Map.of("type", 2, "style", 2, "label", "❓ Pomoc", "custom_id", "config|help"),
+                                Map.of("type", 2, "style", 1, "label", "Importuj ofertę", "custom_id", "offer|import")
                         )),
                         Map.of("type", 1, "components", List.of(
                                 Map.of("type", 2, "style", 1, "label", "📄 Skille z CV", "custom_id", "config|use_cv_skills"),
-                                Map.of("type", 2, "style", 4, "label", "🔄 Odśwież CV", "custom_id", "config|refresh_cv")
+                                Map.of("type", 2, "style", 4, "label", "🔄 Odśwież CV", "custom_id", "config|refresh_cv"),
+                                Map.of("type", 2, "style", 1, "label", "Ręczne do decyzji", "custom_id", "offer|pending")
                         )),
                         Map.of("type", 1, "components", List.of(
                                 Map.of("type", 2, "style", 2, "label", "Lokalne 70", "custom_id", "config|semantic|70"),
@@ -122,23 +123,6 @@ public class DiscordNotifier {
             }
         }
         return false;
-    }
-
-    static Map<String, Object> instantPayload(String content, JobOfferRecord offer) {
-        String decisionTarget = offer.sourceUrl();
-        if (decisionTarget == null || decisionTarget.length() > 92) {
-            if (offer.id() == null) return Map.of("content", content);
-            decisionTarget = "id:" + offer.id();
-        }
-        return Map.of(
-                "content", content,
-                "components", List.of(
-                        Map.of("type", 1, "components", List.of(
-                                Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + decisionTarget),
-                                Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + decisionTarget)
-                        ))
-                )
-        );
     }
 
     private boolean isBlank(String value) {

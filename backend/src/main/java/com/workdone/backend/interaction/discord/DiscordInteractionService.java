@@ -2,15 +2,10 @@ package com.workdone.backend.interaction.discord;
 
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
-import com.workdone.backend.joboffer.storage.OfferStore.Decision;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
-import com.workdone.backend.joboffer.storage.OfferStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-
-import java.util.Locale;
-import java.util.UUID;
 
 /**
  * Serwis obsługujący to, co kliknę w Discordzie. 
@@ -20,7 +15,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class DiscordInteractionService {
 
-    private final OfferStore store;
     private final DynamicConfigService dynamicConfig;
     private final CandidateProfileService profileService;
     private final OfferIngestionOrchestrator orchestrator;
@@ -67,31 +61,7 @@ public class DiscordInteractionService {
             }
         }
 
-        ParsedAction action = parse(customId);
-        if (action == null) return "❌ Coś nie tak z tą akcją (błąd parsowania).";
-
-        Decision decision = switch (action.action()) {
-            case "applied" -> Decision.APPLIED;
-            case "reject" -> Decision.REJECTED;
-            default -> null;
-        };
-
-        if (decision == null) return "❌ Nie wiem, co mam zrobić z tą ofertą.";
-
-        boolean updated = decide(action.target(), decision);
-        return updated ? "✅ Zapisałem wybór: " + action.action() + "." : "❌ Nie znalazłem tej oferty w bazie (może stara?).";
-    }
-
-    private boolean decide(String target, Decision decision) {
-        if (target.isBlank()) return false;
-        if (!target.startsWith("id:")) return store.decide(target, decision);
-        UUID id;
-        try {
-            id = UUID.fromString(target.substring(3));
-        } catch (IllegalArgumentException error) {
-            return false;
-        }
-        return store.decideById(id, decision);
+        return "Nieznana akcja Discorda.";
     }
 
     private String getHelpMessage() {
@@ -100,7 +70,9 @@ public class DiscordInteractionService {
                 
                 🛠 **Panel Sterowania:**
                 - `status` - aktualne filtry i miasta
-                - `pending` - wyślij oferty czekające na decyzję
+                - `pending` - dodaj rekomendacje dostawców do kolejki powiadomień
+                - `Importuj ofertę` - wklej adres i treść ogłoszenia
+                - `Ręczne do decyzji` - otwórz zapisane oferty ręczne
                 - `refresh_cv` - skan dokumentów do przeglądu
                 - `profile_status` - stan skanu i zatwierdzenia
                 - `run_ingestion` - natychmiastowe szukanie ofert
@@ -114,10 +86,4 @@ public class DiscordInteractionService {
                 """;
     }
 
-    private ParsedAction parse(String customId) {
-        String[] parts = customId.split("\\|", 2);
-        return parts.length == 2 ? new ParsedAction(parts[0].toLowerCase(Locale.ROOT), parts[1]) : null;
-    }
-
-    private record ParsedAction(String action, String target) {}
 }

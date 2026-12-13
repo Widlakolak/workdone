@@ -61,6 +61,45 @@ z samym `opportunityType` pozostaje szkicem. Kwotę projektu przekazuje się w
 zachowuje podany okres i godziny, bez przeliczania budżetu projektu na
 pensję miesięczną.
 
+## Import i decyzje w Discordzie
+
+Otwórz aktualny panel WorkDone w kanale interakcji skonfigurowanym przez
+`DISCORD_INTERACTION_CHANNEL_ID`. Przycisk **Importuj ofertę** otwiera
+formularz z URL (do 2000 znaków) i wklejaną treścią (do 4000 znaków).
+Obowiązują te same zasady walidacji i deduplikacji co w API. Dłuższy opis
+i dodatkowe pola można przekazać przez API. W przypadku szkicu wybierz
+**Uzupełnij** i wklej pełniejszą treść. Odpowiedź zawiera identyfikator
+szkicu, który pozwala go również otworzyć przez API. Możesz odzyskać
+otwarty szkic w Discordzie, wpisując ponownie sam URL.
+
+Import pokazuje prywatny podgląd dopasowania, profilu głównego,
+kwalifikowalności i powodów oceny z bieżącej konfiguracji i zatwierdzonego
+profilu kandydata. Podgląd korzysta z istniejącej oceny deterministycznej
+i nie wymaga zmiany aktywnego trybu dopasowania. Brak zatwierdzonego profilu
+pozwala zapisać ofertę i wrócić do oceny później.
+
+**Ręczne do decyzji** otwiera prywatną listę zapisanych ofert ręcznych bez
+decyzji. Możesz do niej wrócić w dowolnym momencie, pozostawiając kartę
+bez wyboru. Model nie ma terminu odłożenia ani przypomnień.
+**Aplikowano** i **Odrzuć** zapisują decyzję tylko dla aktualnej rewizji.
+Ponowienie tej samej decyzji jest bezskutkowe, a druga akcja nie nadpisuje
+pierwszej. **Do decyzji** w panelu używa dotychczasowej kolejki
+rekomendacji dostawców.
+
+Przyciski w kanałach dostaw bota, w tym profilowych z 06B, działają dla
+właściciela we wskazanej gildii
+po powiązaniu wiadomości, kanału i oferty z potwierdzoną dostawą outboxa.
+Starszy przycisk z URL lub UUID używa rewizji zapisanej przy dostawie.
+Gdy brak takiego zapisu, w kanale interakcji działa tylko wtedy, gdy oferta
+ma jedną rewizję. W pozostałych przypadkach potrzebna jest aktualna karta.
+
+Discord wymaga pierwszej odpowiedzi w ciągu 3 sekund. Otwarcie formularza
+odpowiada bezpośrednio, a import, odczyt i decyzja potwierdzają interakcję
+od razu i uzupełniają prywatną odpowiedź w oknie 15 minut. Po przerwie
+w działaniu aplikacji lub błędzie odpowiedzi można ponownie otworzyć
+formularz albo listę. Zatwierdzony zapis pozostaje w PostgreSQL.
+[Protokół interakcji Discord](https://docs.discord.com/developers/interactions/receiving-and-responding).
+
 ## API właściciela
 
 | Trasa | Wynik |
