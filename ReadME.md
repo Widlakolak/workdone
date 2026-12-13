@@ -469,8 +469,10 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] **06B.** Kanały i harmonogramy Discord dla poszczególnych profili. Scalony w PR #38.
 - [x] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [x] **06D** [Raportowanie powiadomień i dostawców](#raport-status).
-- [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,
-  weryfikacja pgvector, sprzętu, zużycia zasobów i odłożonej regresji.
-  Zachować pierwotny PGDATA do akceptacji. Zmienić domyślną wersję CI
-  po pomyślnej migracji produkcji.
+- [x] **07A - Przygotowanie migracji PostgreSQL 15.4 → 17.**
+  [Narzędzia, instrukcja SSH, przełączenie i rollback](infra/pg17/README.md).
+- [ ] **07B - Migracja próbna na QNAP.** Odtworzenie rzeczywistych danych
+  w odizolowanym klastrze, weryfikacja Flyway i odbiór zasobów na TS-451.
+- [ ] **07 - Przełączenie produkcji po odbiorze 07B.** Zachować PGDATA 15.4
+  i kopie. Zmienić domyślną wersję CI po pomyślnym przełączeniu.
 - [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.

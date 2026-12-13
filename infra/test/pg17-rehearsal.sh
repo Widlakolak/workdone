@@ -1,0 +1,123 @@
+#!/bin/sh
+set -eu
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+infra=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
+backend=${1:?Usage: pg17-rehearsal.sh LOCAL_BACKEND_IMAGE PG17_FIXTURE_IMAGE}
+pg17=${2:?Provide the PostgreSQL 17 fixture image from the regression workflow}
+pg15=ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+scratch=$(mktemp -d)
+source=workdone-pg15-fixture-$$
+app=$source-backend
+password=synthetic-db-password-for-07a
+
+d() { docker --host=unix:///var/run/docker.sock "$@"; }
+sql() { d exec -i "$source" psql -X -v ON_ERROR_STOP=1 -Atq -U fixture -d workdone "$@"; }
+rehearse() { sh "$infra/pg17/rehearse.sh" "$@"; }
+
+cleanup() {
+    result=$?
+    if [ "$result" -ne 0 ]; then
+        printf 'PostgreSQL 17 rehearsal fixture failed. Diagnostics: %s\n' "$scratch" >&2
+        d logs --tail 20 "$app" >&2 2>/dev/null || true
+        for log in "$scratch"/workdone-pg17-*/*.log; do
+            case "$log" in */preflight.log) continue;; esac
+            [ ! -s "$log" ] || tail -20 "$log" >&2
+        done
+    fi
+    if [ -n "${target:-}" ]; then d rm -f "$target" >/dev/null 2>&1 || true; fi
+    d rm -f "$app" "$source" >/dev/null 2>&1 || true
+    if [ "$result" -eq 0 ]; then
+        # Both PostgreSQL mounts are disposable CI fixtures under this mktemp directory.
+        d run --rm --pull never --network none --entrypoint sh -v "$scratch:/fixture" "$pg17" \
+            -ec 'rm -rf /fixture/pg15 /fixture/workdone-pg17-*' >/dev/null
+        rm -rf "$scratch"
+    fi
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+
+reject() {
+    expected=$1
+    shift
+    if rehearse "$@" > "$scratch/refusal" 2>&1; then
+        printf 'Expected refusal: %s\n' "$expected" >&2
+        exit 1
+    fi
+    grep -F "$expected" "$scratch/refusal"
+}
+
+d image inspect "$pg15" >/dev/null 2>&1 || d pull "$pg15" >/dev/null
+mkdir "$scratch/pg15"
+d run -d --name "$source" --network none --pull never --memory=384m --cpus=0.75 \
+    -e POSTGRES_USER=fixture -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=workdone \
+    -v "$scratch/pg15:/var/lib/postgresql/data" "$pg15" >/dev/null
+for attempt in $(seq 1 60); do
+    if d exec "$source" pg_isready -qh 127.0.0.1 -U fixture -d workdone; then break; fi
+    sleep 1
+done
+d run -d --name "$app" --network "container:$source" --pull never --memory=640m --cpus=1 \
+    -e SPRING_PROFILES_ACTIVE=production -e SPRING_FLYWAY_TARGET=23 \
+    -e DB_HOST=127.0.0.1 -e DB_NAME=workdone -e DB_USERNAME=fixture -e DB_PASSWORD="$password" \
+    -e WORKDONE_OWNER_TOKEN=synthetic-owner-for-stage-07a-smoke \
+    -e WORKDONE_INGESTION_CRON=- -e WORKDONE_DIGEST_CRON=- "$backend" >/dev/null
+for attempt in $(seq 1 90); do
+    if d exec "$app" wget -q -Y off -O /dev/null http://127.0.0.1:8080/actuator/health; then break; fi
+    [ "$(d inspect --format '{{.State.Running}}' "$app")" = true ]
+    sleep 2
+done
+d exec "$app" wget -q -Y off -O /dev/null http://127.0.0.1:8080/actuator/health
+d stop "$app" >/dev/null
+d rm "$app" >/dev/null
+[ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
+sql -f - < "$infra/test/current-offer-fixture.sql"
+sql <<'SQL'
+UPDATE job_offers SET embedding = array_fill(1::real, ARRAY[1024])::vector WHERE fingerprint='fixture-pending';
+INSERT INTO embedding_cache(text_hash,vector) VALUES ('fixture-07a',array_fill(1::real,ARRAY[1024])::vector);
+INSERT INTO offer_ai_account VALUES ('fixture-provider','fixture-scope','ACCOUNT');
+INSERT INTO offer_ai_attempt(id,provider,account_scope,model,manual,reserved_at,sent_at,state,reserved_tokens)
+VALUES (gen_random_uuid(),'fixture-provider','fixture-scope','fixture-model',false,now(),now(),'UNKNOWN',100);
+INSERT INTO notification_outbox(route,state) VALUES ('INSTANT','UNKNOWN');
+SQL
+
+ln -s "$scratch/pg15" "$scratch/production-alias"
+reject 'inside PGDATA' prepare "$source" workdone fixture "$scratch/production-alias" "$backend"
+run=$(rehearse prepare "$source" workdone fixture "$scratch" "$backend")
+rehearse backup "$run"
+
+# A different checksum prevents startup. An existing PGDATA or alias is rejected too.
+mv "$run/workdone.dump.sha256" "$run/checksum.original"
+sed 's/^[0-9a-f]\{64\}/0000000000000000000000000000000000000000000000000000000000000000/' "$run/checksum.original" > "$run/workdone.dump.sha256"
+reject 'workdone.dump: FAILED' restore "$run"
+mv "$run/checksum.original" "$run/workdone.dump.sha256"
+ln -s "$scratch/pg15" "$run/pgdata"
+reject 'Target already exists' restore "$run"
+unlink "$run/pgdata"
+rehearse restore "$run"
+target=$(cat "$run/target.id")
+[ "$(d inspect --format '{{.HostConfig.NetworkMode}}' "$target")" = none ]
+[ "$(d exec "$target" psql -X -Atqc 'SHOW server_version_num' -U fixture -d workdone_rehearsal | cut -c1-2)" = 17 ]
+grep -Fq "$(printf 'state\tnotification_outbox.state\tUNKNOWN\t1')" "$run/restored.tsv"
+grep -Fq "$(printf 'state\toffer_ai_attempt.state\tUNKNOWN\t1')" "$run/restored.tsv"
+reject 'Target already exists' restore "$run"
+
+d inspect --format '{{.Id}}' "$source" > "$run/target.id"
+reject 'production container cannot be the target' stop "$run"
+printf '%s\n' "$target" > "$run/target.id"
+
+# Change one value without changing row counts.
+d exec "$target" psql -X -v ON_ERROR_STOP=1 -U fixture -d workdone_rehearsal -c \
+    "UPDATE embedding_cache SET vector=array_fill(2::real, ARRAY[1024])::vector WHERE text_hash='fixture-07a'" >/dev/null
+reject 'Restored data changed before Flyway' migrate "$run"
+d exec "$target" psql -X -v ON_ERROR_STOP=1 -U fixture -d workdone_rehearsal -c \
+    "UPDATE embedding_cache SET vector=array_fill(1::real, ARRAY[1024])::vector WHERE text_hash='fixture-07a'" >/dev/null
+rehearse migrate "$run"
+grep -Fq 'Flyway before: 23' "$run/flyway.log"
+grep -Fq 'Flyway validated through: 24' "$run/flyway.log"
+test -f "$run/flyway.verified"
+grep -Fq 'HNSW cosine query and extensions verified' "$run/migrated.validation"
+grep -Eq '^elapsed_seconds=[0-9]+$' "$run/flyway.timing"
+[ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
+rehearse stop "$run" >/dev/null
+test -s "$run/workdone.dump"
+test -d "$run/pgdata"
+printf 'PostgreSQL 15.4 → 17, archive guards, isolated restore, data equality and Flyway V23 → V24 verified.\n'

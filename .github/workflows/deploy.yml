@@ -136,6 +136,9 @@ jobs:
           PGVECTOR_VERSION: ${{ matrix.postgres == '17' && '0.8.2' || '0.5.1' }}
           WORKDONE_POSTGRES_FIXTURES_JAR: ${{ runner.temp }}/workdone-build/workdone-postgres-fixtures.jar
         run: sh infra/smoke-test.sh --mode "$REGRESSION_MODE" workdone-ci:smoke "$POSTGRES_IMAGE" "$PGVECTOR_VERSION"
+      - name: Verify the logical PostgreSQL 15.4 to 17 rehearsal
+        if: matrix.postgres == '17'
+        run: sh infra/test/pg17-rehearsal.sh workdone-ci:smoke pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
 
   test:
     if: always()

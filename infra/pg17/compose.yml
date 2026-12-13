@@ -1,0 +1,31 @@
+services:
+  postgres-workdone:
+    image: ${REHEARSAL_POSTGRES_IMAGE:?}
+    pull_policy: never
+    network_mode: none
+    stop_grace_period: 60s
+    labels:
+      com.workdone.pg17.rehearsal: ${REHEARSAL_PROJECT:?}
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: workdone_rehearsal
+      POSTGRES_USER: ${REHEARSAL_ROLE:?}
+      POSTGRES_PASSWORD: ${REHEARSAL_PASSWORD:?}
+      POSTGRES_INITDB_ARGS: ${REHEARSAL_INITDB_ARGS:?}
+    # Match the resource settings in infra/docker-compose.yml.
+    command: [postgres, -c, "max_connections=20", -c, "shared_buffers=64MB",
+              -c, "work_mem=4MB", -c, "maintenance_work_mem=32MB",
+              -c, "log_min_error_statement=panic", -c, "log_error_verbosity=terse"]
+    cpus: 0.75
+    mem_limit: 384m
+    volumes:
+      - type: bind
+        source: ${REHEARSAL_PGDATA:?}
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

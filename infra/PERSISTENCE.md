@@ -327,7 +327,7 @@ sh infra/smoke-test.sh --mode full workdone-local:smoke \
 Oba wywołania używają PostgreSQL 15.4 z pgvector 0.5.1. Pełny tryb
 wymaga także dostępności przypiętych historycznych obrazów. Opcjonalny
 przebieg zgodności używa PostgreSQL 17 z pgvector 0.8.2 oraz przypiętym
-obrazem z workflow. Regresja 17 pozostaje odłożona do etapu 07.
+obrazem z workflow. Tryb 17 obejmuje też [próbę migracji logicznej 07A](pg17/README.md).
 
 CI dobiera zakres z różnicy względem bazy PR lub początku aktualizacji
 `main`. Zmiana infrastruktury, workflow, zależności, zasobów Springa,
