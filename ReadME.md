@@ -130,6 +130,10 @@ administracyjnych i profilu wymaga ograniczenia ich do zaufanej sieci.
 
 ## 🎮 Sterowanie z Discorda
 
+Od V22 rekomendacje trafiają do [outboxa w PostgreSQL](infra/PERSISTENCE.md#v22---trwała-kolejka-rekomendacji).
+Dispatcher jest domyślnie wyłączony. [Przełączenie i odbiór](infra/DEPLOYMENT.md#przełączenie-powiadomień-v22)
+obejmują osobną kontrolę stanu kolejki. Panel i alerty systemowe pozostają poza nią.
+
 ### Panel
 Aby wysłać panel sterowania przy włączonym transporcie, użyj nagłówka właściciela:
 
@@ -407,13 +411,13 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [ ] **05B.1 - External semantic providers and comparative benchmark.**
   [Plan porównania PL/EN](infra/EMBEDDINGS.md#05b1---external-semantic-providers-and-comparative-benchmark).
   Osobny etap, niezależny od 06A.
-- [ ] **05C - trwa przegląd zmian, odbiór produkcyjny otwarty.** Budżety i diagnostyka AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
+- [ ] **05C - zmiany scalone, odbiór produkcyjny otwarty.** Budżety i diagnostyka AI. Opcjonalni bezpłatni dostawcy AI, jawne budżety zapytań
   i ograniczone dane wejściowe. [Wymagania budżetów AI](infra/MATCHING.md#etap-05c)
   - **05C.1 - scalone w PR #32.** Trwały budżet, kontrola częstotliwości i rozliczenia w PostgreSQL. Odbiór produkcyjny pozostaje otwarty.
   - **05C.2 - scalone w [PR #33](https://github.com/Widlakolak/workdone/pull/33).** Wersjonowany cache, minimalizacja wejścia i diagnostyka wewnętrzna.
   - **05C.3 - scalone w [PR #34](https://github.com/Widlakolak/workdone/pull/34).** [Diagnostyka i decyzje właściciela](infra/AI-API.md),
     raport przebiegu i regresja techniczna. Bez wdrożenia na QNAP.
-  - **05C.4 - do przeglądu i scalenia.** [Zgodność dostawców i bezpieczeństwo rozliczeń](infra/AI-PROVIDERS.md).
+  - **05C.4 - scalone w [PR #35](https://github.com/Widlakolak/workdone/pull/35).** [Zgodność dostawców i bezpieczeństwo rozliczeń](infra/AI-PROVIDERS.md).
     OpenRouter działa tylko z atrapą. Bez aktywacji dostawców i wdrożenia.
   - Po niezależnej walidacji jakości zaplanuję [ekstrakcję niejednoznacznych wymagań](infra/MATCHING.md#przyszła-ekstrakcja-wymagań).
 - [x] **05D - prace zakończone.** Pełna walidacja jakości pozostaje nierozstrzygnięta. Odbiór produkcyjny `STRUCTURED_V1` pozostaje otwarty.
@@ -427,8 +431,10 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.4e - scalone w [PR #29](https://github.com/Widlakolak/workdone/pull/29).** Porównałem trzy widoki offline i oznaczyłem w digescie oferty do weryfikacji. Progi i uprawnienia do wysyłki pozostały bez zmian. Po pierwszych pomiarach CALIBRATION obu profili oddzieliłem wybór ofert od grupowania w sekcje. [Korekta R2](infra/MATCHING-QUALITY.md#korekta-rankingu-05d4e-r2) została objęta końcowymi pomiarami offline. [Wyniki i procedura](infra/MATCHING-QUALITY.md#routing-i-ranking-05d4e)
   - **05D.4f.1 - scalone w [PR #30](https://github.com/Widlakolak/workdone/pull/30).** Dodałem [narzędzia i protokół niezależnej walidacji](infra/evaluation/INDEPENDENT.md). Sprawdziłem je na danych syntetycznych.
   - **05D.4f.5 - [podsumowanie walidacji](infra/MATCHING-QUALITY.md#podsumowanie-walidacji-05d4f5).** Porównałem profile v1 i v2 na HOLDOUT (15 ofert) i Independent (42 z planowanych 50). W obu próbach zabrakło ofert `ELIGIBLE + RELEVANT`. W sekcjach R2 Top 5 dla HOLDOUT v2 znalazły się 3 oferty `INELIGIBLE` przy wymaganym zerze.
-- [ ] **06A - Durable notification outbox.** Następny etap po odbiorze 05C.4. Trwały outbox powiadomień.
-- [ ] **06B** Kanały i harmonogramy Discord dla poszczególnych profili.
+- [ ] **06A - Durable notification outbox.** Implementacja do przeglądu i scalenia.
+  [Kolejka, rozliczenia i odzyskiwanie wiadomości](infra/PERSISTENCE.md#v22---trwała-kolejka-rekomendacji).
+  Bez aktywacji dispatchera i wdrożenia na QNAP.
+- [ ] **06B - następny etap.** Kanały i harmonogramy Discord dla poszczególnych profili.
 - [ ] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [ ] **06D** Raportowanie powiadomień i dostawców.
 - [ ] **07** Odtworzenie danych PostgreSQL 15.4 w osobnym klastrze 17,

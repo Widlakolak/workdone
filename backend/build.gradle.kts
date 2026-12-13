@@ -82,7 +82,7 @@ fun Test.isolateRuntime() {
 }
 
 tasks.test {
-    useJUnitPlatform { excludeTags("live", "ai-postgres") }
+    useJUnitPlatform { excludeTags("live", "ai-postgres", "notification-postgres") }
     isolateRuntime()
 }
 
@@ -151,6 +151,16 @@ tasks.register<Test>("aiBudgetPostgresTest") {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("ai-postgres") }
+    isolateRuntime()
+    outputs.upToDateWhen { false }
+}
+
+tasks.register<Test>("notificationPostgresTest") {
+    description = "Checks the notification outbox against the local PostgreSQL fixture"
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("notification-postgres") }
     isolateRuntime()
     outputs.upToDateWhen { false }
 }

@@ -89,12 +89,96 @@ oczekujących obejmuje również pasma `INSTANT` i `TRACKING`. W STRUCTURED_V1
 panel wymaga INSTANT i zgody na PENDING, a digest dopuszcza także INSTANT
 ze zgodą na DIGEST. [Warunki i oznaczenia](MATCHING.md#routing-i-prezentacja-05d4e)
 
-Bezpośrednio przed wysyłką ponownie sprawdzana jest bieżąca decyzja i rewizja.
-Rezerwacja zapisuje jedną próbę i zmienia wynik dostawy na `UNKNOWN`.
-Pomiędzy rezerwacją a wysyłką pozostaje krótkie okno na zmianę decyzji.
-Awaria po rezerwacji może pominąć wiadomość. Przyciski nadal zawierają URL
-i podlegają limitowi długości `custom_id` Discorda. Ponowienia, pełne
-rozliczanie digestu, krótkie identyfikatory i outbox należą do Stage 06.
+### V22 - trwała kolejka rekomendacji
+
+W V22 tylko nowy zapis oferty może ustawić `outbox_eligible`. Istniejące
+wiersze, również `PENDING` i niewysłane `NOT_SENT`, pozostają poza kolejką.
+Migracja zachowuje historię dostaw i decyzje. `notification_item.offer_id`
+jest kluczem głównym wspólnym dla wszystkich tras. Zużycie uprawnienia
+i zapis wiadomości z odwołaniem do rewizji następują w jednej transakcji.
+Dla `INSTANT` jest to transakcja kończąca ocenę, również przy zapisie partii
+ocen. Wybór `LEGACY_FALLBACK` pozostaje na końcu przebiegu. `PENDING`
+wywołuje podpisana akcja panelu, a `DIGEST` dotychczasowy harmonogram.
+
+Każda część digestu dostaje własny wpis w `notification_outbox`. Wybieram
+do 20 ofert według priorytetu i UUID. Zachowuję kolejność i oznaczenia
+„Do weryfikacji” oraz „Tryb awaryjny”. Część zawiera nagłówek i pełne pozycje.
+Dla zbyt długiej pozycji skracam tekst bez rozcinania pary surogatów.
+Pomijam link, jeśli nie mieści się razem ze skróconą pozycją. Po zmianie
+decyzji pomijam tylko wycofaną ofertę. Pusta część przechodzi w `CANCELLED`.
+Kolejna część czeka na zakończenie automatycznych prób poprzedniej.
+
+1. Co 5 sekund po zakończeniu poprzedniego wywołania dispatcher pobiera
+   najwyżej jedną gotową wiadomość (`QUEUED` lub `RETRY_WAIT`).
+   Krótka blokada `notification_control`, `SKIP LOCKED` i częściowy indeks
+   unikalny ograniczają obciążenie do jednej aktywnej rezerwacji w bazie.
+2. Przed przejściem z `CLAIMED` do `SENDING` sprawdzam token dzierżawy,
+   bieżącą rewizję i URL, stan przetwarzania, decyzję, zgodę na trasę,
+   aktywację profilu, dostępność i termin. Dla ocen strukturalnych
+   sprawdzam też powiązanie z aktualną partią, konfiguracją i kandydatem.
+   Zapisuję skład części i próbę w bazie, po czym zwalniam transakcję.
+   Decyzja podjęta już podczas HTTP może minąć się z wysyłką.
+3. Dzierżawa trwa 60 sekund od rezerwacji i kolejne 60 od rozpoczęcia
+   wysyłki. Po wygaśnięciu `CLAIMED` odzyskuję zadanie. Po wygaśnięciu
+   `SENDING` ustawiam `UNKNOWN`. Spóźniona odpowiedź nie rozliczy nowej
+   rezerwacji. Dotyczy to również awarii po przyjęciu wiadomości przez
+   Discord, zanim udało się zapisać odpowiedź.
+4. Tylko potwierdzenie z ID ustawia `SENT` i `DELIVERED` na powiązanych
+   ofertach. Szczegółowy stan prób przechowuje outbox. Pole
+   `offer_lifecycle.notification_state` po rozpoczęciu próby ma wartość
+   `UNKNOWN` do potwierdzenia. Rozliczenie nie zmienia decyzji użytkownika.
+5. Przy błędzie nawiązania połączenia lub 429 ponawiam do czterech prób
+   łącznie, z przerwami co najmniej 5, 10 i 20 sekund. Przy 429 biorę
+   większy z `Retry-After` i `retry_after`, zaokrąglam w górę do sekund,
+   a bez poprawnej wartości przyjmuję 60 sekund. Wspólny cooldown
+   rekomendacji pozostaje w PostgreSQL także po ostatniej próbie i restarcie.
+   Błąd trwały lub wyczerpanie prób daje `DEAD_LETTER`. Timeout odpowiedzi,
+   zerwanie połączenia, 408, 5xx i brak poprawnego ID dają `UNKNOWN`.
+   Żaden z tych dwóch stanów nie uruchamia automatycznej wysyłki.
+
+#### Kontrakt Discorda
+
+[Create Message](https://docs.discord.com/developers/resources/message#create-message)
+dopuszcza do 2000 znaków treści i 25 znaków `nonce`. Dla Bot API koduję
+trwały UUID wiadomości w 22 znakach Base64 URL i ustawiam `enforce_nonce=true`.
+Discord sprawdza ten sam identyfikator u tego samego autora tylko przez kilka
+minut. Nie ma gwarancji exactly-once. [Execute Webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook)
+wywołuję z `wait=true`, żeby dostać obiekt wiadomości. Wybieram webhook
+tylko przy braku kompletnej konfiguracji bota. Po próbie nie zmieniam
+transportu. Zwykły webhook bez powiązania z aplikacją nie obsługuje
+interaktywnych przycisków. Dla Bot API zachowuję akcje `applied` i `reject`.
+Gdy URL jest za długi, używam UUID oferty w limicie
+[100 znaków custom_id](https://docs.discord.com/developers/components/reference#custom-id).
+[Rate limits](https://docs.discord.com/developers/topics/rate-limits#exceeding-a-rate-limit)
+określają czas oczekiwania w sekundach, również ułamkowych.
+
+#### Odzyskiwanie pojedynczej wiadomości
+
+Z nagłówkiem `X-WorkDone-Owner-Token` odczytuję
+`GET /api/admin/notifications?after=0`. Wynik zawiera flagę dispatchera,
+liczniki stanów, cooldown i do 20 nierozstrzygniętych lub odrzuconych
+wiadomości. Kolejną stronę pobieram po ostatnim ID.
+`GET /api/admin/notifications/{id}` pokazuje powiązania z ofertami, wynik
+i do 20 ostatnich decyzji. Odczyty nie uruchamiają wysyłki.
+
+Przed odzyskaniem sprawdzam kanał i przyczynę błędu. Wywołuję
+`POST /api/admin/notifications/{id}/recover` z bieżącą generacją i stanem.
+Przykład potwierdzenia dostawy z ID odczytanym w Discordzie
+
+```json
+{"expectedState":"UNKNOWN","generation":0,"action":"CONFIRM_SENT","messageId":"123456789012345678"}
+```
+
+- `CONFIRM_SENT` dotyczy tylko `UNKNOWN`. Zapisuje potwierdzenie bez HTTP.
+- `CANCEL` zamyka `UNKNOWN` lub `DEAD_LETTER` bez ponowienia.
+- `RETRY` przywraca jedną wiadomość do kolejki z nowym budżetem prób.
+  Dla `UNKNOWN` wymaga `"acknowledgeDuplicateRisk":true`. Może powstać
+  duplikat. Ponownie obowiązują kwalifikacja, kontrola transportu i cooldown.
+
+Sukces zwraca 204, błędna decyzja 400, a niezgodność ID, stanu lub generacji
+409. W tej samej transakcji zapisuję autora, czas, poprzedni stan, błąd,
+liczbę prób i decyzję w nieedytowalnym `notification_recovery`.
+Nie zapisuję treści HTTP, tokenów ani adresów webhooków w outboxie.
 
 ## V9 i okno przełączenia
 
@@ -140,9 +224,9 @@ syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V21.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V22.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh
@@ -174,11 +258,11 @@ ręcznie, wybrać **Actions → Verify and publish WorkDone → Run workflow**.
 Pole `postgres` ma opcje `15.4` (domyślna), `17` i `both`.
 Ręczne i tygodniowe przebiegi kończą się na weryfikacji.
 
-W każdym przebiegu zadanie `build` uruchamia również `aiBudgetPostgresTest`
+W każdym przebiegu zadanie `build` uruchamia również `aiBudgetPostgresTest` i `notificationPostgresTest`
 na osobnym kontenerze PostgreSQL 15.4 z pgvector 0.5.1. Testy tworzą własną
 bazę i korzystają z lokalnych atrap HTTP. Wybór wersji w macierzy dotyczy
-regresji Compose. Nie wyłącza testów budżetu i cache. Błąd startu kontenera lub
-testu budżetu lub cache przerywa build i blokuje pozytywny wynik kontroli `test`.
+regresji Compose. Nie wyłącza testów budżetu, cache i outboxa. Błąd startu kontenera lub
+jednego z tych testów przerywa build i blokuje pozytywny wynik kontroli `test`.
 
 Gradle buduje JAR i sondy raz. Każde wybrane zadanie PostgreSQL pobiera
 ten sam artefakt i sprawdza ID obrazu, SHA commita oraz sumę JAR-a sond.
@@ -767,7 +851,7 @@ docker stop workdone-budget-test
 
 ### Blokady dostępu od 05C.4
 
-Pozostaję na V21. Wykorzystuję `failure` i `finished_at` rozliczonych prób
+W 05C.4 wykorzystuję `failure` i `finished_at` rozliczonych prób
 `ERROR` z V19. Wśród błędów od `NO_COST_VERIFIED_AT` włącznie sprawdzam
 `BILLING_BLOCKED`, `QUOTA_EXHAUSTED` i `AUTHENTICATION_FAILED` dla dostawcy
 i konta oraz `MODEL_UNAVAILABLE` dla tego samego modelu. Blokada konta ma

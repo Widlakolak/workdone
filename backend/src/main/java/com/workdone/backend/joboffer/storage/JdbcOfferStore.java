@@ -9,7 +9,7 @@ import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -27,7 +27,6 @@ import java.util.Objects;
 import java.util.UUID;
 
 @Repository
-@RequiredArgsConstructor
 @Profile("!test")
 public class JdbcOfferStore implements OfferStore {
     private static final long IDENTITY_LOCK = 0x574F524B444F4E45L;
@@ -64,6 +63,14 @@ public class JdbcOfferStore implements OfferStore {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
+    private final boolean instantEnabled;
+
+    public JdbcOfferStore(JdbcTemplate jdbc, ObjectMapper json,
+            @Value("${workdone.discord.instant.enabled:false}") boolean instantEnabled) {
+        this.jdbc = jdbc;
+        this.json = json;
+        this.instantEnabled = instantEnabled;
+    }
 
     @Override
     @Transactional
@@ -243,8 +250,8 @@ public class JdbcOfferStore implements OfferStore {
         if (current == null) {
             jdbc.update("""
                     INSERT INTO offer_lifecycle (offer_id, current_revision_id, actionable_url, processing_state,
-                        recommendation_band, user_decision, notification_state, work_due_at, notifications_allowed)
-                    VALUES (?, ?, ?, 'PENDING', 'UNCLASSIFIED', 'NONE', 'NOT_SENT', statement_timestamp(), ?)
+                        recommendation_band, user_decision, notification_state, work_due_at, notifications_allowed, outbox_eligible)
+                    VALUES (?, ?, ?, 'PENDING', 'UNCLASSIFIED', 'NONE', 'NOT_SENT', statement_timestamp(), ?, TRUE)
                     """, offerId, revision, offer.sourceUrl(), !isManual && !restricted);
             return new Observation(ObservationState.CREATED, offerId, revision);
         }
@@ -347,8 +354,16 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     @Override
+    @Transactional
     public Completion finish(Claim claim, ProcessingResult result) {
-        return finish(claim, result, !result.filtered());
+        return queueInstant(claim, result, finish(claim, result, !result.filtered()));
+    }
+
+    private Completion queueInstant(Claim claim, ProcessingResult result, Completion completion) {
+        if (instantEnabled && completion == Completion.NOTIFICATION_ELIGIBLE && result.band() == MatchingBand.INSTANT) {
+            reserveNotification(claim.offerId(), claim.revisionId(), NotificationRoute.INSTANT);
+        }
+        return completion;
     }
 
     @Override
@@ -362,14 +377,14 @@ public class JdbcOfferStore implements OfferStore {
         if (!completion.stored()) return completion;
         long id = AssessmentHistory.append(jdbc, json, claim.offerId(), claim.revisionId(), assessment, true);
         jdbc.update("UPDATE offer_lifecycle SET current_assessment_batch_id=? WHERE offer_id=?", id, claim.offerId());
-        return completion;
+        return queueInstant(claim, result, completion);
     }
 
     private Completion finish(Claim claim, ProcessingResult result, boolean routeAllowed) {
         return jdbc.query("""
                 UPDATE offer_lifecycle SET processing_state = ?, recommendation_band = ?, matching_score = ?,
                     priority_score = ?, work_due_at = NULL, claim_token = NULL, current_assessment_batch_id = NULL,
-                    notifications_allowed = (notifications_allowed AND ? AND user_decision = 'NONE' AND NOT ghost_job
+                    notifications_allowed = (notifications_allowed AND outbox_eligible AND ? AND user_decision = 'NONE' AND NOT ghost_job
                         AND attempts = 1 AND legacy_status IS NULL AND notification_state = 'NOT_SENT'
                         AND notification_attempted_at IS NULL)
                 WHERE offer_id = ? AND current_revision_id = ? AND claim_token = ? AND work_due_at > statement_timestamp()
@@ -415,41 +430,92 @@ public class JdbcOfferStore implements OfferStore {
                 """, decision.name(), offerId) == 1;
     }
 
+    private static final String CANDIDATE = """
+            SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id,
+                (SELECT a.evidence->>'eligibility' FROM offer_assessment_batch b JOIN offer_assessment a ON a.batch_id=b.id
+                    AND a.search_profile_id=b.primary_profile_id
+                    WHERE b.id=l.current_assessment_batch_id) AS eligibility
+            FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
+            LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
+            """;
+    private static final String ELIGIBLE = """
+            WHERE l.notifications_allowed AND l.processing_state='PROCESSED' AND l.user_decision='NONE'
+                AND NOT l.ghost_job AND l.legacy_status IS NULL AND l.attempts=1
+            """ + ROUTING_ALLOWED;
+    private static final String UNRESERVED = ELIGIBLE + """
+            AND l.outbox_eligible AND l.notification_state='NOT_SENT' AND l.notification_attempted_at IS NULL
+            """;
+
     @Override
     public List<NotificationCandidate> notificationCandidates(MatchingBand band) {
         String route = band == MatchingBand.DIGEST ? NotificationRoute.DIGEST.name() : NotificationRoute.PENDING.name();
-        return jdbc.query("""
-                SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id,
-                    (SELECT a.evidence->>'eligibility' FROM offer_assessment_batch b JOIN offer_assessment a ON a.batch_id=b.id
-                        AND a.search_profile_id=b.primary_profile_id
-                        WHERE b.id=l.current_assessment_batch_id) AS eligibility
-                FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
-                LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
-                WHERE notifications_allowed AND l.processing_state = 'PROCESSED' AND l.user_decision = 'NONE'
-                    AND l.notification_state = 'NOT_SENT' AND l.notification_attempted_at IS NULL
-                    AND l.recommendation_band IN ('INSTANT','DIGEST','TRACKING')
-                    AND (?::text IS NULL OR l.recommendation_band = ? OR l.current_assessment_batch_id IS NOT NULL AND ?='DIGEST')
-                """ + ROUTING_ALLOWED + """
+        return jdbc.query(CANDIDATE + UNRESERVED + """
+                AND (?::text IS NULL OR l.recommendation_band=? OR l.current_assessment_batch_id IS NOT NULL AND ?='DIGEST')
                 ORDER BY l.priority_score DESC NULLS LAST, l.offer_id LIMIT ?
-                """, (rs, row) -> new NotificationCandidate(rs.getLong("id"), readOffer(rs),
-                        rs.getString("eligibility") == null ? null : Eligibility.Outcome.valueOf(rs.getString("eligibility"))),
-                band == null ? null : band.name(), band == null ? null : band.name(), band == null ? null : band.name(),
-                route, route, NOTIFICATION_LIMIT);
+                """, this::candidate, route, route, band == null ? null : band.name(), band == null ? null : band.name(),
+                band == null ? null : band.name(), NOTIFICATION_LIMIT);
+    }
+
+    private NotificationCandidate candidate(ResultSet rs, int row) throws SQLException {
+        var eligibility = rs.getString("eligibility");
+        return new NotificationCandidate(rs.getLong("id"), readOffer(rs),
+                eligibility == null ? null : Eligibility.Outcome.valueOf(eligibility));
     }
 
     @Override
+    @Transactional
     public boolean reserveNotification(UUID offerId, long revisionId) {
         return reserveNotification(offerId, revisionId, NotificationRoute.INSTANT);
     }
 
     @Override
+    @Transactional
     public boolean reserveNotification(UUID offerId, long revisionId, NotificationRoute route) {
-        return jdbc.update("""
-                UPDATE offer_lifecycle l SET notification_state = 'UNKNOWN', notification_attempted_at = statement_timestamp()
-                WHERE offer_id = ? AND current_revision_id = ? AND notifications_allowed
-                    AND processing_state = 'PROCESSED' AND user_decision = 'NONE'
-                    AND notification_state = 'NOT_SENT' AND notification_attempted_at IS NULL
-                """ + ROUTING_ALLOWED, offerId, revisionId, route.name(), route.name()) == 1;
+        return append(null, offerId, revisionId, route, 0) != null;
+    }
+
+    @Override
+    @Transactional
+    public void enqueueDigest(List<List<NotificationCandidate>> parts) {
+        if (parts.stream().mapToInt(List::size).sum() > NOTIFICATION_LIMIT) throw new IllegalArgumentException();
+        for (var part : parts) {
+            Long id = null;
+            int position = 0;
+            for (var entry : part) {
+                id = append(id, UUID.fromString(entry.offer().id()), entry.revisionId(), NotificationRoute.DIGEST, position++);
+            }
+        }
+    }
+
+    // Consume the same permission across all routes. A failed insert rolls the update back.
+    private Long append(Long id, UUID offer, long revision, NotificationRoute route, int position) {
+        int reserved = jdbc.update("UPDATE offer_lifecycle l SET outbox_eligible=false " + UNRESERVED
+                + " AND l.offer_id=? AND l.current_revision_id=?", route.name(), route.name(), offer, revision);
+        if (reserved == 0) return id;
+        if (id == null) {
+            id = jdbc.queryForObject("INSERT INTO notification_outbox(route) VALUES (?) RETURNING id", Long.class, route.name());
+        }
+        jdbc.update("""
+                INSERT INTO notification_item(offer_id,revision_id,assessment_id,candidate_activation,url_hash,notification_id,position)
+                SELECT offer_id,current_revision_id,current_assessment_batch_id,
+                    (SELECT activation_version FROM active_candidate_profile WHERE singleton),md5(actionable_url),?,?
+                FROM offer_lifecycle WHERE offer_id=?
+                """, id, position, offer);
+        return id;
+    }
+
+    @Override
+    public List<NotificationCandidate> lockForDelivery(long notificationId, NotificationRoute route) {
+        return jdbc.query(CANDIDATE + """
+                JOIN notification_item i ON i.offer_id=l.offer_id AND i.revision_id=l.current_revision_id
+                    AND i.assessment_id IS NOT DISTINCT FROM l.current_assessment_batch_id
+                    AND i.url_hash=md5(l.actionable_url)
+                """ + ELIGIBLE + """
+                AND i.notification_id=? AND NOT i.cancelled AND l.notification_state IN ('NOT_SENT','UNKNOWN')
+                AND r.provenance='PROVIDER'
+                AND i.candidate_activation=(SELECT activation_version FROM active_candidate_profile WHERE singleton)
+                ORDER BY i.position FOR UPDATE OF l
+                """, this::candidate, route.name(), route.name(), notificationId);
     }
 
     private JobOfferRecord readOffer(ResultSet rs) throws SQLException {

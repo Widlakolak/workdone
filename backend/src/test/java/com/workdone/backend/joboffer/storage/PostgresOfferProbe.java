@@ -29,7 +29,6 @@ import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProvider;
 import com.workdone.backend.joboffer.manual.ManualOfferException;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
-import com.workdone.backend.joboffer.notification.DiscordNotifier;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
@@ -57,7 +56,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -65,8 +63,6 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import static com.workdone.backend.joboffer.storage.OfferStore.Completion.*;
@@ -114,6 +110,8 @@ public final class PostgresOfferProbe {
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(datasource));
             context.registerBean(ProviderCallExecutor.class,
                     () -> new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC()));
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                    "notification-fixture", java.util.Map.of("workdone.discord.instant.enabled", "true")));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, ManualOfferImports.class, ManualOfferJson.class,
                     TechStackExtractor.class, OfferEnricher.class, OfferFingerprintFactory.class, ProviderPollStore.class);
@@ -148,14 +146,14 @@ public final class PostgresOfferProbe {
     static class Transactions {}
 
     private void waitForProfile() {
-        var discord = new RecordingDiscord();
+        long beforeQueue = lastNotification();
         var before = jdbc.queryForObject("SELECT count(*) FROM offer_lifecycle WHERE processing_state='PENDING' AND attempts=0", Long.class);
         long manualBefore = count("SELECT count(*) FROM offer_content_revision WHERE provenance = ?", "MANUAL");
         var offer = offer("waiting-for-approval", "feed", "waiting-for-approval", "synthetic");
-        var cycle = orchestrator(List.of(offer), discord);
+        var cycle = orchestrator(List.of(offer));
         cycle.runIngestion();
         check(cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
-                && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Unapproved profile blocked observation or processed offers");
+                && cycle.lastReport().processed() == 0 && queuedSince(beforeQueue).isEmpty(), "Unapproved profile blocked observation or processed offers");
         check(jdbc.queryForObject("SELECT count(*) FROM offer_lifecycle WHERE processing_state='PENDING' AND attempts=0", Long.class) == before + 1,
                 "Waiting for candidate approval consumed a queue attempt");
         check(manualBefore > 0 && count("""
@@ -194,11 +192,11 @@ public final class PostgresOfferProbe {
             var properties = new SolidJobsProperties("http://127.0.0.1:" + server.getAddress().getPort(),
                     "workdone-smoke", List.of("IT"), List.of("qa automation"), List.of());
             var provider = new SolidJobsProvider(RestClient.builder(), properties, providerCalls, Clock.systemUTC());
-            var discord = new RecordingDiscord();
-            var cycle = orchestratorWithProviders(List.of(provider), discord);
+            long beforeQueue = lastNotification();
+            var cycle = orchestratorWithProviders(List.of(provider));
             cycle.runIngestion();
             check(hits.get() > 0 && cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
-                    && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "SOLID.Jobs failed before approval");
+                    && cycle.lastReport().processed() == 0 && queuedSince(beforeQueue).isEmpty(), "SOLID.Jobs failed before approval");
             check("PENDING".equals(state(SOLID_URL, "processing_state")) && "0".equals(state(SOLID_URL, "attempts")),
                     "SOLID.Jobs consumed an unapproved offer's queue attempt");
 
@@ -267,11 +265,11 @@ public final class PostgresOfferProbe {
                     URI.create("http://127.0.0.1:" + server.getAddress().getPort() + uri.getRawPath() + "?" + uri.getRawQuery()), method));
             var settings = new FreelancehuntProperties("true", "fixture-token", "101", "3", "30", "120");
             var provider = new FreelancehuntProvider(client, settings, providerCalls, Clock.systemUTC());
-            var discord = new RecordingDiscord();
-            var cycle = orchestratorWithProviders(List.of(provider), discord);
+            long beforeQueue = lastNotification();
+            var cycle = orchestratorWithProviders(List.of(provider));
             cycle.runIngestion();
             check(hits.get() == 2 && cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
-                    && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Freelancehunt failed before approval");
+                    && cycle.lastReport().processed() == 0 && queuedSince(beforeQueue).isEmpty(), "Freelancehunt failed before approval");
             check("PENDING".equals(state(FREELANCE_URL, "processing_state")) && "0".equals(state(FREELANCE_URL, "attempts")),
                     "Freelancehunt consumed an unapproved offer's queue attempt");
             check(count("SELECT count(*) FROM provider_poll_window WHERE provider=? AND next_at > statement_timestamp() + INTERVAL '170 minutes'",
@@ -283,7 +281,7 @@ public final class PostgresOfferProbe {
             var before = state(FREELANCE_URL, "current_revision_id");
             var freshExecutor = new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC());
             var emptyFeed = new FreelancehuntProvider(client, settings, freshExecutor, Clock.systemUTC());
-            orchestratorWithProviders(List.of(emptyFeed), discord).runIngestion();
+            orchestratorWithProviders(List.of(emptyFeed)).runIngestion();
             check(hits.get() == 3 && before.equals(state(FREELANCE_URL, "current_revision_id"))
                     && "APPLIED".equals(state(FREELANCE_URL, "user_decision")), "An empty page changed project history");
             System.out.println("Freelancehunt retained a successful page before HTTP 429 and persisted its cooldown.");
@@ -372,11 +370,11 @@ public final class PostgresOfferProbe {
         try {
             var origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
             var employer = PostgresEmployerProbe.fixture(RestClient.builder(), config, jdbc, providerCalls, Clock.systemUTC(), origin);
-            var discord = new RecordingDiscord();
-            var cycle = orchestratorWithProviders(List.of(employer), discord);
+            long beforeQueue = lastNotification();
+            var cycle = orchestratorWithProviders(List.of(employer));
             cycle.runIngestion();
             check(hits.get() == 1 && cycle.lastReport().waitingForCandidateApproval() && cycle.lastReport().created() == 1
-                    && cycle.lastReport().processed() == 0 && discord.sent.isEmpty(), "Employer ingestion failed before profile approval");
+                    && cycle.lastReport().processed() == 0 && queuedSince(beforeQueue).isEmpty(), "Employer ingestion failed before profile approval");
             check("PENDING".equals(state(ATS_URL, "processing_state")) && "0".equals(state(ATS_URL, "attempts")),
                     "Employer observation consumed an unapproved offer's queue attempt");
             check(store.decide(ATS_URL, OfferStore.Decision.REJECTED), "Employer decision failed");
@@ -482,10 +480,10 @@ public final class PostgresOfferProbe {
     }
 
     private void activeIngestion() {
-        var discord = new RecordingDiscord();
-        var recovery = orchestrator(List.of(), discord);
+        long beforeQueue = lastNotification();
+        var recovery = orchestrator(List.of());
         recovery.runIngestion();
-        check(recovery.lastReport().completed() && recovery.lastReport().resumed() >= 1 && discord.sent.isEmpty(),
+        check(recovery.lastReport().completed() && recovery.lastReport().resumed() >= 1 && queuedSince(beforeQueue).isEmpty(),
                 "Legacy queue must resume without providers or alerts");
         check(count("""
                 SELECT count(*) FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
@@ -507,17 +505,17 @@ public final class PostgresOfferProbe {
                 "Freelancehunt cooldown did not survive a fresh probe process");
         var fresh = offer("new", "feed", "new", "fresh content");
         var filtered = offer("filtered", "feed", "filtered", "filter this fixture");
-        var cycle = orchestrator(List.of(fresh, filtered, fresh), discord);
+        var cycle = orchestrator(List.of(fresh, filtered, fresh));
         cycle.runIngestion();
         var report = cycle.lastReport();
         check(report.completed() && report.created() == 2 && report.duplicates() == 1 && report.processed() == 1
                 && report.mustHaveFiltered() == 1 && report.aiAttempts() == 0, "Incorrect pipeline metrics");
-        check(discord.sent.equals(List.of(fresh.sourceUrl())), "Only the fresh eligible offer may notify");
+        check(queuedSince(beforeQueue).equals(List.of(fresh.sourceUrl())), "Only the fresh eligible offer may notify");
         check("FILTERED".equals(state(filtered.sourceUrl(), "processing_state")), "Filtering must be durable");
         check("false".equals(state(filtered.sourceUrl(), "notifications_allowed")), "Filtered offer kept notification eligibility");
-        check("UNKNOWN".equals(state(fresh.sourceUrl(), "notification_state")), "Send does not prove delivery");
-        orchestrator(List.of(fresh.withRawDescription("substantive edit")), discord).runIngestion();
-        check(discord.sent.size() == 1, "A revision must not notify");
+        check("NOT_SENT".equals(state(fresh.sourceUrl(), "notification_state")), "Queueing must not imply delivery");
+        orchestrator(List.of(fresh.withRawDescription("substantive edit"))).runIngestion();
+        check(queuedSince(beforeQueue).size() == 1, "A revision must not notify");
     }
 
     private void identitiesAndRevisions() throws Exception {
@@ -777,13 +775,13 @@ public final class PostgresOfferProbe {
         for (int i = 0; i < OfferStore.BATCH_SIZE; i++) {
             imports.create(manualFixture("https://jobs.test/manual-batch/" + i, body));
         }
-        var discord = new RecordingDiscord();
-        var cycle = orchestrator(List.of(), discord);
+        long beforeQueue = lastNotification();
+        var cycle = orchestrator(List.of());
         cycle.runIngestion();
-        check(cycle.lastReport().processed() == OfferStore.BATCH_SIZE && discord.sent.isEmpty(),
+        check(cycle.lastReport().processed() == OfferStore.BATCH_SIZE && queuedSince(beforeQueue).isEmpty(),
                 "Manual batch bypassed the durable limit or sent a notification");
         cycle.runIngestion();
-        check(cycle.lastReport().processed() > 0 && cycle.lastReport().processed() < OfferStore.BATCH_SIZE && discord.sent.isEmpty(),
+        check(cycle.lastReport().processed() > 0 && cycle.lastReport().processed() < OfferStore.BATCH_SIZE && queuedSince(beforeQueue).isEmpty(),
                 "Manual remainder did not resume on the next cycle");
         check(count("""
                 SELECT count(*) FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
@@ -808,15 +806,15 @@ public final class PostgresOfferProbe {
     }
 
     private void prepareNotificationBatch() {
-        var discord = new RecordingDiscord();
+        long beforeQueue = lastNotification();
         var batch = batchOffers();
-        var cycle = orchestrator(batch, discord);
+        var cycle = orchestrator(batch);
         cycle.runIngestion();
         check(cycle.lastReport().created() == batch.size() && cycle.lastReport().processed() == OfferStore.BATCH_SIZE,
                 "Expected all observations to persist but only one batch to process");
         check(count("SELECT count(*) FROM job_offers WHERE source_url LIKE ?", BATCH_URL + "%") == batch.size(),
                 "Observations beyond the batch limit were not persisted");
-        check(discord.sent.size() == OfferStore.BATCH_SIZE, "Expected one first notification per processed offer");
+        check(queuedSince(beforeQueue).size() == OfferStore.BATCH_SIZE, "Expected one first notification per processed offer");
         check(pendingFirstNotifications() == DEFERRED, "The deferred offers lost their initial eligibility");
         check(store.decide(deferredUrl(3), OfferStore.Decision.APPLIED) && store.decide(deferredUrl(4), OfferStore.Decision.REJECTED),
                 "Could not set a decision before the first claim");
@@ -824,32 +822,33 @@ public final class PostgresOfferProbe {
 
     private void resumeNotificationBatch() {
         check(pendingFirstNotifications() == DEFERRED - 2, "Deferred eligibility did not survive restart or a decision");
-        var discord = new RecordingDiscord();
-        var cycle = orchestrator(List.of(), discord);
+        long beforeQueue = lastNotification();
+        var cycle = orchestrator(List.of());
         cycle.runIngestion();
         check(cycle.lastReport().returnedOffers() == 0 && cycle.lastReport().processed() == DEFERRED,
                 "Deferred offers did not process without provider observations after restart");
-        check(discord.sent.equals(List.of(deferredUrl(0))), "Only the undecided deferred instant offer should notify");
+        check(queuedSince(beforeQueue).equals(List.of(deferredUrl(0))), "Only the undecided deferred instant offer should notify");
         check("APPLIED".equals(state(deferredUrl(3), "user_decision")) && "REJECTED".equals(state(deferredUrl(4), "user_decision")),
                 "Delayed processing overwrote a user decision");
-        var notifications = new OfferNotifications(store, discord);
+        var notifications = new OfferNotifications(store, new OfferContentBuilder(), true, true);
         notifications.digest();
         notifications.pending();
         var expected = List.of(deferredUrl(0), deferredUrl(1), deferredUrl(2));
-        check(discord.sent.equals(expected), "Digest and pending selectors did not send the eligible deferred offers");
+        check(queuedSince(beforeQueue).equals(expected), "Digest and pending selectors did not queue the eligible deferred offers");
 
-        var repeated = orchestrator(batchOffers(), discord);
+        var repeated = orchestrator(batchOffers());
         repeated.runIngestion();
         notifications.digest();
         notifications.pending();
         check(repeated.lastReport().duplicates() == batchOffers().size() && repeated.lastReport().processed() == 0
-                && discord.sent.equals(expected), "Repeated observations or selectors duplicated a notification");
+                && queuedSince(beforeQueue).equals(expected), "Repeated observations or selectors duplicated a notification");
         check(count("""
-                SELECT count(*) FROM offer_lifecycle WHERE actionable_url LIKE ? AND notification_attempted_at IS NOT NULL
-                    AND notification_state = 'UNKNOWN' AND delivered_at IS NULL
+                SELECT count(*) FROM offer_lifecycle JOIN notification_item USING (offer_id)
+                WHERE actionable_url LIKE ? AND notification_attempted_at IS NULL
+                    AND notification_state = 'NOT_SENT' AND delivered_at IS NULL
                 """, BATCH_URL + "%") == OfferStore.BATCH_SIZE + 3,
-                "Expected one stored attempt per eligible offer without marking delivery confirmed");
-        System.out.println("03B notification batch passed after restart (37 observations, 32 + 5 processed, 35 first attempts).");
+                "Expected one intent per eligible offer without marking delivery confirmed");
+        System.out.println("03B notification batch passed after restart (37 observations, 32 + 5 processed, 35 intents).");
     }
 
     private long pendingFirstNotifications() {
@@ -874,36 +873,27 @@ public final class PostgresOfferProbe {
         return BATCH_URL + (OfferStore.BATCH_SIZE + index);
     }
 
-    private static class RecordingDiscord extends DiscordNotifier {
-        private final List<String> sent = new ArrayList<>();
-
-        RecordingDiscord() {
-            super(null, new OfferContentBuilder(), RestClient.builder());
-        }
-
-        @Override
-        public void sendInstant(JobOfferRecord offer, BooleanSupplier permitSend) {
-            if (permitSend.getAsBoolean()) sent.add(offer.sourceUrl());
-        }
-
-        @Override
-        public boolean sendDigest(List<JobOfferRecord> offers, Predicate<JobOfferRecord> permitSend) {
-            var included = offers.stream().filter(permitSend).map(JobOfferRecord::sourceUrl).toList();
-            sent.addAll(included);
-            return !included.isEmpty();
-        }
+    private long lastNotification() {
+        return jdbc.queryForObject("SELECT coalesce(max(id),0) FROM notification_outbox", Long.class);
     }
 
-    private OfferIngestionOrchestrator orchestrator(List<JobOfferRecord> offers, DiscordNotifier discord) {
+    private List<String> queuedSince(long id) {
+        return jdbc.queryForList("""
+                SELECT l.actionable_url FROM notification_item i JOIN offer_lifecycle l USING (offer_id)
+                WHERE i.notification_id>? ORDER BY i.notification_id,i.position
+                """, String.class, id);
+    }
+
+    private OfferIngestionOrchestrator orchestrator(List<JobOfferRecord> offers) {
         JobProvider provider = new JobProvider() {
             public String sourceName() { return "feed"; }
             public Scope scope() { return Scope.GLOBAL; }
             public List<JobOfferRecord> fetchOffers(SearchContext ignored, ProviderRunMetrics metrics) { return offers; }
         };
-        return orchestratorWithProviders(offers.isEmpty() ? List.of() : List.of(provider), discord);
+        return orchestratorWithProviders(offers.isEmpty() ? List.of() : List.of(provider));
     }
 
-    private OfferIngestionOrchestrator orchestratorWithProviders(List<JobProvider> providers, DiscordNotifier discord) {
+    private OfferIngestionOrchestrator orchestratorWithProviders(List<JobProvider> providers) {
         var parameters = new JobSearchParametersProvider(config, new com.workdone.backend.joboffer.analysis.MustHaveGroupConfig());
         var processor = new OfferProcessor(null, null, null, new OfferAnalysisFacade(java.util.Optional.empty()), null, null) {
             @Override public JobOfferRecord prepare(JobOfferRecord offer, float[] candidate, float[] vector) {
@@ -921,7 +911,7 @@ public final class PostgresOfferProbe {
         var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null, null), new StandardEnvironment());
         return new OfferIngestionOrchestrator(providers,
                 new OfferEnricher(new OfferFingerprintFactory()), store, processor, candidate,
-                new OfferNotifications(store, discord), embeddings, parameters, config, ai, new ProviderErrorMetrics());
+                new OfferNotifications(store, new OfferContentBuilder(), true, true), embeddings, parameters, config, ai, new ProviderErrorMetrics());
     }
 
     private JobOfferRecord offer(String path, String platform, String externalId, String description) {

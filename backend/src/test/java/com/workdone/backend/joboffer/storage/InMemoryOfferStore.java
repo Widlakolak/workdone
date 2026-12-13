@@ -163,6 +163,16 @@ public class InMemoryOfferStore implements OfferStore {
     }
 
     @Override
+    public synchronized void enqueueDigest(List<List<NotificationCandidate>> parts) {
+        parts.forEach(part -> part.forEach(item -> reserveNotification(UUID.fromString(item.offer().id()), item.revisionId())));
+    }
+
+    @Override
+    public List<NotificationCandidate> lockForDelivery(long notificationId, NotificationRoute route) {
+        throw new UnsupportedOperationException("Dispatch requires PostgreSQL");
+    }
+
+    @Override
     public synchronized boolean reserveNotification(UUID id, long revisionId) {
         Entry entry = entries.get(id);
         if (entry == null || entry.revision != revisionId || !entry.eligible()) return false;

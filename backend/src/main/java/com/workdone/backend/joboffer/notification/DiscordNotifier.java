@@ -1,7 +1,6 @@
 package com.workdone.backend.joboffer.notification;
 
 import com.workdone.backend.common.config.WorkDoneProperties;
-import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.common.model.JobOfferRecord;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -12,18 +11,15 @@ import org.springframework.web.client.RestClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Pattern;
-import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
 
 /**
  * Serwis od powiadomień. 
- * Wykorzystuje Bot API dla interaktywnych paneli i Webhooki jako fallback.
+ * Wysyła panele i alerty systemowe poza kolejką rekomendacji.
  */
 @Slf4j
 @Component
@@ -34,41 +30,14 @@ public class DiscordNotifier {
     private static final Pattern NUMERIC_PATTERN = Pattern.compile("\\b\\d+(?:\\.\\d+)?(?:ms|s)?\\b");
 
     private final WorkDoneProperties properties;
-    private final OfferContentBuilder contentBuilder;
 
     private final RestClient client;
     private final ConcurrentMap<String, Instant> aiAlertCooldowns = new ConcurrentHashMap<>();
 
-    public DiscordNotifier(WorkDoneProperties properties, OfferContentBuilder contentBuilder,
+    public DiscordNotifier(WorkDoneProperties properties,
             @Qualifier("workDoneRestClientBuilder") RestClient.Builder builder) {
         this.properties = properties;
-        this.contentBuilder = contentBuilder;
         this.client = builder.clone().build();
-    }
-
-    public void sendInstant(JobOfferRecord offer, BooleanSupplier permitSend) {
-        sendRecommendation(offer, permitSend, "");
-    }
-
-    public void sendLegacyFallback(JobOfferRecord offer, BooleanSupplier permitSend) {
-        sendRecommendation(offer, permitSend, "**Rekomendacja awaryjna z podsumowania**\n");
-    }
-
-    private void sendRecommendation(JobOfferRecord offer, BooleanSupplier permitSend, String heading) {
-        if (!properties.discord().instant().enabled()) return;
-        String content = heading + contentBuilder.buildInstantMessage(offer);
-        if (permitSend.getAsBoolean()) {
-            postMessage(properties.discord().instant().url(), instantPayload(content, offer));
-        }
-    }
-
-    public boolean sendDigest(List<JobOfferRecord> offers, Predicate<JobOfferRecord> permitSend) {
-        if (!properties.discord().digest().enabled()) return false;
-        var included = offers.stream()
-                .sorted(Comparator.comparing(JobOfferRecord::priorityScore, Comparator.nullsFirst(Comparator.naturalOrder())).reversed())
-                .limit(20).filter(permitSend).toList();
-        if (included.isEmpty()) return false;
-        return postMessage(properties.discord().digest().url(), Map.of("content", contentBuilder.buildDigestMessage(included)));
     }
 
     public void sendAiAlert(String message) {
@@ -134,10 +103,10 @@ public class DiscordNotifier {
                 return true;
             } catch (Exception ex) {
                 log.warn("Discord Bot API request failed ({})", ex.getClass().getSimpleName());
+                return false;
             }
         }
         
-        // Fallback na Webhook
         if (!isBlank(webhookUrl)) {
             try {
                 client.post()
