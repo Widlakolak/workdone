@@ -17,7 +17,7 @@ class ManualOfferNotificationTest {
         var content = new OfferContentBuilder();
         var instant = content.buildInstantMessage(offer);
         assertThat(instant).doesNotContain("Link:", "null", id.toString());
-        assertThat(content.buildDigestMessage(List.of(offer))).doesNotContain("<null>", id.toString());
+        assertThat(content.buildDigestMessage(List.of(offer), OfferContentBuilder.DIGEST_HEADER)).doesNotContain("<null>", id.toString());
         assertThat(DiscordNotifier.instantPayload(instant, offer).toString())
                 .contains("applied|id:" + id, "reject|id:" + id).doesNotContain("url=", "style=5");
         var linked = offer.withSourceUrl("https://jobs.test/linked");

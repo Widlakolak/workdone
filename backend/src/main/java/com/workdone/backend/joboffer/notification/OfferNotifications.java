@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.notification;
 
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.OfferContentBuilder;
+import com.workdone.backend.configuration.SearchProfile.Key;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationCandidate;
@@ -10,9 +11,11 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
+import static com.workdone.backend.configuration.NotificationSettings.MAX_OFFERS;
 import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.*;
 
 @Service
@@ -36,7 +39,6 @@ public class OfferNotifications {
     }
 
     public void pending() {
-        if (!instantEnabled) return;
         for (var candidate : store.notificationCandidates(null)) {
             store.reserveNotification(UUID.fromString(candidate.offer().id()), candidate.revisionId(), PENDING);
         }
@@ -46,19 +48,36 @@ public class OfferNotifications {
         if (!digestEnabled) return;
         var selected = store.notificationCandidates(MatchingBand.DIGEST).stream()
                 .sorted(Comparator.comparing(c -> c.offer().priorityScore(), Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(20).toList();
+                .limit(MAX_OFFERS).toList();
+        var byProfile = new LinkedHashMap<Key, List<NotificationCandidate>>();
+        for (var item : selected) byProfile.computeIfAbsent(item.profile(), key -> new ArrayList<>()).add(item);
+        var parts = byProfile.values().stream().flatMap(items -> digestParts(items).stream()).toList();
+        if (!parts.isEmpty()) store.enqueueDigest(parts);
+    }
+
+    List<List<NotificationCandidate>> digestParts(List<NotificationCandidate> items) {
         var parts = new ArrayList<List<NotificationCandidate>>();
-        int length = 0;
-        for (var candidate : selected) {
-            int size = content.digestLine(digestEntry(candidate)).length();
+        if (items.isEmpty()) return parts;
+        String header = digestHeader(items.getFirst().profile());
+        int length = header.length();
+        for (var candidate : items) {
+            int size = content.digestLine(digestEntry(candidate), header).length();
             if (parts.isEmpty() || length + size > OfferContentBuilder.MESSAGE_LIMIT) {
                 parts.add(new ArrayList<>());
-                length = OfferContentBuilder.DIGEST_HEADER.length();
+                length = header.length();
             }
             parts.getLast().add(candidate);
             length += size;
         }
-        if (!parts.isEmpty()) store.enqueueDigest(parts);
+        return parts;
+    }
+
+    static String profileLabel(Key profile) {
+        return profile == null ? "" : "**Profil: " + profile.name() + "**\n";
+    }
+
+    static String digestHeader(Key profile) {
+        return profileLabel(profile) + OfferContentBuilder.DIGEST_HEADER;
     }
 
     static JobOfferRecord digestEntry(NotificationCandidate candidate) {

@@ -34,6 +34,7 @@ import com.workdone.backend.joboffer.matching.semantic.SemanticCache;
 import com.workdone.backend.joboffer.matching.semantic.SemanticWorkerClient;
 import com.workdone.backend.joboffer.matching.semantic.Embedding;
 import com.workdone.backend.joboffer.matching.semantic.EmbeddingIdentity;
+import com.workdone.backend.joboffer.notification.DiscordDestination;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
@@ -95,6 +96,9 @@ public final class PostgresMatchingProbe {
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "semantic-fixture", java.util.Map.of("workdone.semantic.enabled", "true", "workdone.discord.instant.enabled", "true")));
+            var webhook = new WorkDoneProperties.Webhook(true, null);
+            context.registerBean(DiscordDestination.class, () -> new DiscordDestination(new WorkDoneProperties(
+                    null, null, null, new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null)));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, StructuredMatching.class, AssessmentHistory.class,
                     SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);
@@ -221,8 +225,10 @@ public final class PostgresMatchingProbe {
         var stale = current("pinned");
         check(stale.state().equals("STALE") && stale.assessment().candidateVersion() == approved.version()
                 && stale.assessment().profiles().size() == 2 && queued().isEmpty(), "Stale profile authorized a send or mixed evidence");
-        check(!offers.reserveNotification(id("pinned"), stale.offerRevision(), OfferStore.NotificationRoute.DIGEST),
-                "Direct digest reservation bypassed the pinned version guard");
+        check(state(id("pinned"), "outbox_eligible").equals("true")
+                && state(id("pinned"), "notifications_allowed").equals("true"),
+                "Stale assessment fixture lost its notification permission before the reservation check");
+        checkDigestRejected("pinned", stale, "Direct digest reservation bypassed the pinned version guard");
 
         activate(ready.revision());
         candidates.restore(approved.version(), new CandidateStore.Restore(candidates.active().orElseThrow().activationVersion()));
@@ -241,11 +247,34 @@ public final class PostgresMatchingProbe {
                         && semantic.path("status").asText().matches("WORKER_UNAVAILABLE|COOLDOWN")
                         && semantic.path("cosine").isNull(),
                 "Unavailable worker prevented deterministic completion or lost semantic provenance");
-        check(!offers.reserveNotification(id("current"), current.offerRevision(), OfferStore.NotificationRoute.DIGEST),
-                "A successful instant attempt could be reserved again through digest");
+        checkDigestRejected("current", current, "An instant reservation could be reserved again through digest");
 
         atomic();
         System.out.println("Structured matching verified explicit activation, pinned context, profile isolation, atomic completion and routing.");
+    }
+
+    private void checkDigestRejected(String name, AssessmentHistory.Current assessment, String message) {
+        var offerId = id(name);
+        check(jdbc.queryForObject("""
+                SELECT b.route_digest FROM offer_lifecycle l
+                JOIN offer_assessment_batch b ON b.id=l.current_assessment_batch_id
+                WHERE l.offer_id=?
+                """, Boolean.class, offerId), "Digest fixture has no digest route");
+        long revision = assessment.offerRevision();
+        var offer = offers.findRevision(offerId, revision).orElseThrow();
+        var primary = SearchProfile.Key.valueOf(assessment.assessment().summary().path("primaryProfile").asText());
+        var candidate = new OfferStore.NotificationCandidate(revision, offer, null, primary);
+        var before = queued();
+        long digestsBefore = digestCount();
+
+        // Bypass candidate selection to exercise the guards at reservation time.
+        offers.enqueueDigest(List.of(List.of(candidate)));
+
+        check(queued().equals(before) && digestCount() == digestsBefore, message);
+    }
+
+    private long digestCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM notification_outbox WHERE route='DIGEST'", Long.class);
     }
 
     private void atomic() throws Exception {

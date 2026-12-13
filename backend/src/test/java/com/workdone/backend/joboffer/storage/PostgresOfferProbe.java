@@ -29,6 +29,7 @@ import com.workdone.backend.joboffer.ingestion.solidjobs.SolidJobsProvider;
 import com.workdone.backend.joboffer.manual.ManualOfferException;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
+import com.workdone.backend.joboffer.notification.DiscordDestination;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
@@ -112,6 +113,9 @@ public final class PostgresOfferProbe {
                     () -> new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC()));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "notification-fixture", java.util.Map.of("workdone.discord.instant.enabled", "true")));
+            var webhook = new WorkDoneProperties.Webhook(true, null);
+            context.registerBean(DiscordDestination.class, () -> new DiscordDestination(new WorkDoneProperties(
+                    null, null, null, new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null)));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, ManualOfferImports.class, ManualOfferJson.class,
                     TechStackExtractor.class, OfferEnricher.class, OfferFingerprintFactory.class, ProviderPollStore.class);

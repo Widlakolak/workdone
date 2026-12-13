@@ -9,7 +9,8 @@ import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
-import org.springframework.beans.factory.annotation.Value;
+import com.workdone.backend.configuration.SearchProfile;
+import com.workdone.backend.joboffer.notification.DiscordDestination;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -26,11 +27,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import static com.workdone.backend.configuration.NotificationSettings.MAX_OFFERS;
+import static com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute.*;
+
 @Repository
 @Profile("!test")
 public class JdbcOfferStore implements OfferStore {
     private static final long IDENTITY_LOCK = 0x574F524B444F4E45L;
-    private static final int NOTIFICATION_LIMIT = 20;
     private static final String ROUTING_ALLOWED = """
             AND (
                 l.current_assessment_batch_id IS NULL
@@ -63,13 +66,12 @@ public class JdbcOfferStore implements OfferStore {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
-    private final boolean instantEnabled;
+    private final DiscordDestination discord;
 
-    public JdbcOfferStore(JdbcTemplate jdbc, ObjectMapper json,
-            @Value("${workdone.discord.instant.enabled:false}") boolean instantEnabled) {
+    public JdbcOfferStore(JdbcTemplate jdbc, ObjectMapper json, DiscordDestination discord) {
         this.jdbc = jdbc;
         this.json = json;
-        this.instantEnabled = instantEnabled;
+        this.discord = discord;
     }
 
     @Override
@@ -360,7 +362,7 @@ public class JdbcOfferStore implements OfferStore {
     }
 
     private Completion queueInstant(Claim claim, ProcessingResult result, Completion completion) {
-        if (instantEnabled && completion == Completion.NOTIFICATION_ELIGIBLE && result.band() == MatchingBand.INSTANT) {
+        if (completion == Completion.NOTIFICATION_ELIGIBLE && result.band() == MatchingBand.INSTANT) {
             reserveNotification(claim.offerId(), claim.revisionId(), NotificationRoute.INSTANT);
         }
         return completion;
@@ -430,70 +432,174 @@ public class JdbcOfferStore implements OfferStore {
                 """, decision.name(), offerId) == 1;
     }
 
-    private static final String CANDIDATE = """
-            SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id,
-                (SELECT a.evidence->>'eligibility' FROM offer_assessment_batch b JOIN offer_assessment a ON a.batch_id=b.id
-                    AND a.search_profile_id=b.primary_profile_id
-                    WHERE b.id=l.current_assessment_batch_id) AS eligibility
-            FROM offer_lifecycle l JOIN offer_content_revision r ON r.id = l.current_revision_id
-            LEFT JOIN offer_provider_identity p ON p.offer_id = l.offer_id
+    private static final String NOTIFICATION_PROFILE = """
+            LEFT JOIN offer_assessment_batch batch ON batch.id=l.current_assessment_batch_id
+            LEFT JOIN search_profile sp ON sp.id=batch.primary_profile_id
+            LEFT JOIN configuration_search_profile ref ON ref.configuration_revision=batch.configuration_revision
+                AND ref.search_profile_id=sp.id
+            LEFT JOIN search_profile_revision pr ON pr.search_profile_id=sp.id AND pr.revision=ref.search_profile_revision
             """;
+    private static final String CANDIDATE = """
+            SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id, sp.profile_key,
+                (SELECT a.evidence->>'eligibility' FROM offer_assessment a
+                    WHERE a.batch_id=batch.id AND a.search_profile_id=sp.id) AS eligibility
+            FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
+            LEFT JOIN offer_provider_identity p ON p.offer_id=l.offer_id
+            """ + NOTIFICATION_PROFILE;
     private static final String ELIGIBLE = """
             WHERE l.notifications_allowed AND l.processing_state='PROCESSED' AND l.user_decision='NONE'
                 AND NOT l.ghost_job AND l.legacy_status IS NULL AND l.attempts=1
             """ + ROUTING_ALLOWED;
     private static final String UNRESERVED = ELIGIBLE + """
             AND l.outbox_eligible AND l.notification_state='NOT_SENT' AND l.notification_attempted_at IS NULL
+            AND NOT EXISTS (SELECT FROM notification_item i WHERE i.offer_id=l.offer_id)
             """;
+    private static final String INHERITS = "pr.settings->>'notifications' IS NULL";
+    private static final String OVERRIDE_MODE = """
+            pr.settings#>>'{notifications,enabled}'='true' AND pr.settings#>>'{notifications,mode}'=?
+            """;
+    private static final String PRIORITY_LIMIT = " ORDER BY l.priority_score DESC NULLS LAST, l.offer_id LIMIT ?";
 
     @Override
     public List<NotificationCandidate> notificationCandidates(MatchingBand band) {
-        String route = band == MatchingBand.DIGEST ? NotificationRoute.DIGEST.name() : NotificationRoute.PENDING.name();
-        return jdbc.query(CANDIDATE + UNRESERVED + """
-                AND (?::text IS NULL OR l.recommendation_band=? OR l.current_assessment_batch_id IS NOT NULL AND ?='DIGEST')
-                ORDER BY l.priority_score DESC NULLS LAST, l.offer_id LIMIT ?
-                """, this::candidate, route, route, band == null ? null : band.name(), band == null ? null : band.name(),
-                band == null ? null : band.name(), NOTIFICATION_LIMIT);
+        if (band == MatchingBand.DIGEST) {
+            return jdbc.query(CANDIDATE + UNRESERVED + " AND " + INHERITS + "\n" + """
+                    AND (batch.id IS NOT NULL OR l.recommendation_band='DIGEST')
+                    """ + PRIORITY_LIMIT, this::candidate, DIGEST.name(), DIGEST.name(), MAX_OFFERS);
+        }
+        return jdbc.query(CANDIDATE + """
+                LEFT JOIN notification_instant_quota q ON q.search_profile_id=sp.id
+                    AND q.local_date=(statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date
+                """ + UNRESERVED + " AND ((? AND " + INHERITS + ") OR (" + OVERRIDE_MODE + """
+                    AND coalesce(q.reserved,0)<(pr.settings#>>'{notifications,maxOffers}')::integer))
+                """ + PRIORITY_LIMIT, this::candidate, PENDING.name(), PENDING.name(), discord.globalEnabled(PENDING),
+                INSTANT.name(), MAX_OFFERS);
+    }
+
+    @Override
+    public List<NotificationCandidate> profileDigestCandidates(DigestCycle cycle, int limit) {
+        return jdbc.query(CANDIDATE + UNRESERVED + " AND " + OVERRIDE_MODE + """
+                AND sp.id=? AND batch.configuration_activation_version=? AND batch.evaluated_at<=?
+                AND NOT EXISTS (SELECT FROM notification_digest_cycle c WHERE c.search_profile_id=sp.id AND c.cycle_date=?)
+                """ + PRIORITY_LIMIT, this::candidate, DIGEST.name(), DIGEST.name(), DIGEST.name(), cycle.profileId(),
+                cycle.activationVersion(), cycle.dueAt().atOffset(ZoneOffset.UTC), cycle.date(), limit);
     }
 
     private NotificationCandidate candidate(ResultSet rs, int row) throws SQLException {
         var eligibility = rs.getString("eligibility");
+        var profile = rs.getString("profile_key");
         return new NotificationCandidate(rs.getLong("id"), readOffer(rs),
-                eligibility == null ? null : Eligibility.Outcome.valueOf(eligibility));
+                eligibility == null ? null : Eligibility.Outcome.valueOf(eligibility),
+                profile == null ? null : SearchProfile.Key.valueOf(profile));
     }
 
     @Override
     @Transactional
     public boolean reserveNotification(UUID offerId, long revisionId) {
-        return reserveNotification(offerId, revisionId, NotificationRoute.INSTANT);
+        return reserveNotification(offerId, revisionId, INSTANT);
     }
 
     @Override
     @Transactional
     public boolean reserveNotification(UUID offerId, long revisionId, NotificationRoute route) {
-        return append(null, offerId, revisionId, route, 0) != null;
+        if (route == DIGEST) throw new IllegalArgumentException("Use a digest reservation");
+        var plan = lockNotificationPlan(offerId, revisionId, route);
+        if (plan == null) return false;
+        if (plan.channelId() == null) {
+            if (!discord.globalEnabled(route)) return false;
+        } else if (route == LEGACY_FALLBACK || !INSTANT.name().equals(plan.mode()) || !reserveDailyQuota(plan)) {
+            return false;
+        }
+        append(null, offerId, route, 0, plan, null);
+        return true;
+    }
+
+    private boolean reserveDailyQuota(NotificationPlan plan) {
+        return jdbc.update("""
+                INSERT INTO notification_instant_quota(search_profile_id,local_date,reserved)
+                VALUES (?, (statement_timestamp() AT TIME ZONE 'Europe/Warsaw')::date, 1)
+                ON CONFLICT (search_profile_id,local_date)
+                DO UPDATE SET reserved=notification_instant_quota.reserved+1 WHERE notification_instant_quota.reserved<?
+                """, plan.profileId(), plan.limit()) == 1;
     }
 
     @Override
     @Transactional
     public void enqueueDigest(List<List<NotificationCandidate>> parts) {
-        if (parts.stream().mapToInt(List::size).sum() > NOTIFICATION_LIMIT) throw new IllegalArgumentException();
+        appendDigest(parts, null);
+    }
+
+    @Override
+    @Transactional
+    public void enqueueProfileDigest(DigestCycle cycle, List<List<NotificationCandidate>> parts) {
+        // Keep activation stable until the cycle marker and all of its items commit together.
+        var revision = jdbc.queryForList("""
+                SELECT revision FROM active_configuration WHERE singleton AND activation_version=? FOR SHARE
+                """, Integer.class, cycle.activationVersion());
+        if (revision.isEmpty()) return;
+        int marked = jdbc.update("""
+                INSERT INTO notification_digest_cycle(search_profile_id,cycle_date,due_at,
+                    configuration_revision,configuration_activation_version)
+                VALUES (?,?,?,?,?) ON CONFLICT (search_profile_id,cycle_date) DO NOTHING
+                """, cycle.profileId(), cycle.date(), cycle.dueAt().atOffset(ZoneOffset.UTC), revision.getFirst(),
+                cycle.activationVersion());
+        if (marked == 1) appendDigest(parts, cycle);
+    }
+
+    private void appendDigest(List<List<NotificationCandidate>> parts, DigestCycle cycle) {
+        int count = parts.stream().mapToInt(List::size).sum();
+        if (count > MAX_OFFERS) throw new IllegalArgumentException("Too many digest items");
         for (var part : parts) {
             Long id = null;
+            NotificationPlan first = null;
             int position = 0;
             for (var entry : part) {
-                id = append(id, UUID.fromString(entry.offer().id()), entry.revisionId(), NotificationRoute.DIGEST, position++);
+                var offerId = UUID.fromString(entry.offer().id());
+                var plan = lockNotificationPlan(offerId, entry.revisionId(), DIGEST);
+                if (plan == null || !Objects.equals(plan.profile(), entry.profile())) continue;
+                if (cycle == null ? plan.channelId() != null : !DIGEST.name().equals(plan.mode())
+                        || !cycle.profileId().equals(plan.profileId()) || cycle.activationVersion() != plan.activation()) continue;
+                if (cycle != null && count > plan.limit()) throw new IllegalArgumentException("Profile digest limit exceeded");
+                if (first == null) first = plan;
+                if (!first.equals(plan)) continue;
+                id = append(id, offerId, DIGEST, position++, plan, cycle);
             }
         }
     }
 
-    // Consume the same permission across all routes. A failed insert rolls the update back.
-    private Long append(Long id, UUID offer, long revision, NotificationRoute route, int position) {
-        int reserved = jdbc.update("UPDATE offer_lifecycle l SET outbox_eligible=false " + UNRESERVED
-                + " AND l.offer_id=? AND l.current_revision_id=?", route.name(), route.name(), offer, revision);
-        if (reserved == 0) return id;
+    private record NotificationPlan(Integer revision, Long activation, UUID profileId, Integer profileRevision,
+                                    SearchProfile.Key profile, String mode, String channelId, Integer limit) {}
+
+    private NotificationPlan lockNotificationPlan(UUID offer, long revision, NotificationRoute route) {
+        return jdbc.query("""
+                SELECT cfg.revision, cfg.activation_version, sp.id AS profile_id, ref.search_profile_revision, sp.profile_key,
+                    pr.settings#>>'{notifications,mode}' AS mode, pr.settings#>>'{notifications,channelId}' AS channel,
+                    (pr.settings#>>'{notifications,maxOffers}')::integer AS max_offers
+                FROM offer_lifecycle l JOIN active_configuration cfg ON cfg.singleton
+                """ + NOTIFICATION_PROFILE + UNRESERVED + """
+                AND l.offer_id=? AND l.current_revision_id=?
+                AND (batch.id IS NULL OR ref.search_profile_revision IS NOT NULL)
+                AND (pr.settings->>'notifications' IS NULL OR pr.settings#>>'{notifications,enabled}'='true')
+                FOR UPDATE OF l
+                """, (rs, row) -> new NotificationPlan(rs.getObject("revision", Integer.class),
+                rs.getObject("activation_version", Long.class), rs.getObject("profile_id", UUID.class),
+                rs.getObject("search_profile_revision", Integer.class),
+                rs.getString("profile_key") == null ? null : SearchProfile.Key.valueOf(rs.getString("profile_key")),
+                rs.getString("mode"), rs.getString("channel"), rs.getObject("max_offers", Integer.class)),
+                route.name(), route.name(), offer, revision).stream().findFirst().orElse(null);
+    }
+
+    // The lifecycle lock serializes reservation across all routes. A failed insert rolls back the quota and permission.
+    private Long append(Long id, UUID offer, NotificationRoute route, int position, NotificationPlan plan, DigestCycle cycle) {
+        jdbc.update("UPDATE offer_lifecycle SET outbox_eligible=false WHERE offer_id=?", offer);
         if (id == null) {
-            id = jdbc.queryForObject("INSERT INTO notification_outbox(route) VALUES (?) RETURNING id", Long.class, route.name());
+            var target = discord.snapshot(route, plan.channelId());
+            id = jdbc.queryForObject("""
+                    INSERT INTO notification_outbox(route,configuration_revision,configuration_activation_version,
+                        search_profile_id,search_profile_revision,delivery_target,discord_channel_id,destination_sha256,cycle_date)
+                    VALUES (?,?,?,?,?,?,?,?,?) RETURNING id
+                    """, Long.class, route.name(), plan.revision(), plan.activation(), plan.profileId(), plan.profileRevision(),
+                    target.kind().name(), target.channelId(), target.binding(), cycle == null ? null : cycle.date());
         }
         jdbc.update("""
                 INSERT INTO notification_item(offer_id,revision_id,assessment_id,candidate_activation,url_hash,notification_id,position)

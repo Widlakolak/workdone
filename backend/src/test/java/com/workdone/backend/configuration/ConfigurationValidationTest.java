@@ -76,6 +76,49 @@ class ConfigurationValidationTest {
             "{\"schemaVersion\":1,\"displayName\":\"Fixture\",\"enabled\":\"false\",\"priority\":\"LOW\",\"roles\":[\"JAVA_BACKEND\"]}"})
     void rejectsUnsupportedProfileSchemaAndPriority(String value) { reject(value, SearchProfile.Settings.class); }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            """
+            {"enabled":true,"channelId":123,"mode":"INSTANT","maxOffers":2}
+            """,
+            """
+            {"enabled":true,"channelId":"https://discord.test/webhook","mode":"INSTANT","maxOffers":2}
+            """,
+            """
+            {"enabled":true,"channelId":"123","mode":"INSTANT","maxOffers":21}
+            """,
+            """
+            {"enabled":true,"channelId":"123","mode":"DIGEST","maxOffers":2}
+            """,
+            """
+            {"enabled":true,"channelId":"123","mode":"DIGEST","maxOffers":2,"schedule":{"days":["MONDAY"],"time":"24:00"}}
+            """,
+            """
+            {"enabled":true,"channelId":"123","mode":"DIGEST","maxOffers":2,"schedule":{"days":["MONDAY","MONDAY"],"time":"09:00"}}
+            """,
+            """
+            {"enabled":false,"discordToken":"synthetic"}
+            """
+    })
+    void rejectsInvalidProfileNotificationSettings(String value) { reject(value, NotificationSettings.class); }
+
+    @Test
+    void acceptsOldProfilesAndRetainsNotificationOverridesInEffectiveSettings() {
+        var old = """
+                {"schemaVersion":1,"displayName":"Fixture","enabled":true,"priority":"LOW","roles":["JAVA_BACKEND"]}
+                """;
+        var snapshot = new SettingsSnapshot(1, defaults, Preferences.EMPTY, null);
+        assertThat(json.stored(old, SearchProfile.Settings.class).over(snapshot).notifications()).isNull();
+        var configured = old.strip().replace("}", """
+                ,"notifications":{"enabled":true,"channelId":"123","mode":"DIGEST","maxOffers":2,
+                "schedule":{"days":["MONDAY","FRIDAY"],"time":"09:00"}}}
+                """);
+        var profile = json.request(configured.getBytes(StandardCharsets.UTF_8), SearchProfile.Settings.class);
+        assertThat(profile.over(snapshot).notifications()).isEqualTo(profile.notifications());
+        assertThat(json.stored(json.write(profile), SearchProfile.Settings.class)).isEqualTo(profile);
+        assertThat(profile.notifications().schedule().localTime()).isEqualTo(java.time.LocalTime.of(9, 0));
+    }
+
     @Test
     void distinguishesInheritedEmptyExplicitAndUnknownPreferences() {
         var global = new Preferences(new Preferences.Location(List.of(Preferences.WorkMode.REMOTE), List.of("DE"), null,

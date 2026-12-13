@@ -37,7 +37,7 @@ class OfferNotificationsTest {
     private final OfferStore store = mock(OfferStore.class);
     private final OfferContentBuilder content = new OfferContentBuilder();
     private final CloseableHttpClient http = mock(CloseableHttpClient.class);
-    private final DiscordDelivery discord = new DiscordDelivery(properties("bot"), content, new ObjectMapper(), http);
+    private final DiscordDelivery discord = new DiscordDelivery(new DiscordDestination(properties("bot")), content, new ObjectMapper(), http);
 
     @Test
     void splitsTopTwentyInStableOrderAtWholeOfferBoundariesIncludingSurrogatePairs() {
@@ -59,7 +59,7 @@ class OfferNotificationsTest {
 
     @Test
     void labelsReviewAndEmergencyAndRequestsAConfirmedWebhookMessage() throws Exception {
-        var webhook = new DiscordDelivery(properties(null), content, new ObjectMapper(), http);
+        var webhook = new DiscordDelivery(new DiscordDestination(properties(null)), content, new ObjectMapper(), http);
         var message = webhook.render(DIGEST, UUID.randomUUID(), List.of(
                 new NotificationCandidate(31, candidate("review", 31).offer(), Eligibility.Outcome.REVIEW_REQUIRED),
                 new NotificationCandidate(32, candidate("emergency", 32).offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
@@ -80,7 +80,8 @@ class OfferNotificationsTest {
         notifications.legacyFallback(candidate("eligible", 23).offer(), 23);
         notifications.pending();
         notifications.digest();
-        verifyNoInteractions(store);
+        verify(store).notificationCandidates(null);
+        verifyNoMoreInteractions(store);
     }
 
     @ParameterizedTest

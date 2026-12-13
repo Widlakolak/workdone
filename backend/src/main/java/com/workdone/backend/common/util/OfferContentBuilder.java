@@ -59,15 +59,15 @@ public class OfferContentBuilder {
     public static final int MESSAGE_LIMIT = 2000;
     public static final String DIGEST_HEADER = "📋 **ZBIORCZY RAPORT DZIENNY** — bieżący tryb: ocena lokalna\n";
 
-    public String buildDigestMessage(List<JobOfferRecord> offers) {
-        var message = new StringBuilder(DIGEST_HEADER);
-        offers.forEach(offer -> message.append(digestLine(offer)));
+    public String buildDigestMessage(List<JobOfferRecord> offers, String header) {
+        var message = new StringBuilder(header);
+        offers.forEach(offer -> message.append(digestLine(offer, header)));
         return message.toString();
     }
 
-    public String digestLine(JobOfferRecord offer) {
+    public String digestLine(JobOfferRecord offer, String header) {
         var link = offer.sourceUrl() == null ? "" : "<" + offer.sourceUrl() + ">\n";
-        int available = MESSAGE_LIMIT - DIGEST_HEADER.length();
+        int available = MESSAGE_LIMIT - header.length();
         if (link.length() > available - 160) link = "";
         String text = " [Zapisane dopasowanie: %s | Priorytet: %s]\n- %s @ %s".formatted(
                 formatScore(offer.matchingScore()), formatScore(offer.priorityScore()), offer.title(), offer.companyName());

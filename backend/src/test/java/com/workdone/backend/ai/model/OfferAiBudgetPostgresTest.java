@@ -87,7 +87,7 @@ class OfferAiBudgetPostgresTest {
         return DB.queryForObject("""
                 SELECT jsonb_build_array((SELECT jsonb_agg(a) FROM ai_analysis_cache a),
                   (SELECT jsonb_agg(s) FROM semantic_embedding_cache s),
-                  (SELECT jsonb_agg(h ORDER BY installed_rank) FROM flyway_schema_history h WHERE version NOT IN ('19','20','21','22')))::text
+                  (SELECT jsonb_agg(h ORDER BY installed_rank) FROM flyway_schema_history h WHERE version NOT IN ('19','20','21','22','23')))::text
                 """, String.class);
     }
 
