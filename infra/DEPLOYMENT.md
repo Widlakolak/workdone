@@ -280,9 +280,10 @@ odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
 
 Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
 `postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17.
-W etapie 07 należy odtworzyć dane w oddzielnym klastrze 17, zweryfikować
-pgvector, zgodność QNAP i zużycie zasobów. Zachować PGDATA 15.4 do akceptacji.
-Po pomyślnej migracji produkcji można przełączyć domyślny zakres CI.
+Etap 07A przygotowuje [instrukcję dla właściciela i narzędzia](pg17/README.md).
+W etapie 07B właściciel odtwarza dane w osobnym klastrze 17, weryfikuje
+Flyway oraz mierzy zasoby na QNAP. Po odbiorze 07B można zaplanować
+przełączenie produkcji. Domyślna wersja CI może się zmienić po przełączeniu.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
 
