@@ -121,10 +121,11 @@ wysyłki historii. Odbiór wymaga rzeczywistych wyników, nie samego upływu cza
   Nie aktywować digestu tylko na potrzeby stabilizacji.
 - [ ] Obserwować zdrowie kontenerów, błędy, CPU, RAM, swap i restarty oraz
   responsywność pozostałych aplikacji. Uzgodnić przyrosty z migawką startową.
-- [ ] Wykonać i zweryfikować nową kopię PG17 oraz niezależną kopię backupu
-  poza QNAP. Zachować stare PGDATA, obrazy i raporty.
-- [ ] Rozliczyć problem `deploy.sh --check` na QNAP bez osłabiania praw
-  PGDATA; po udanej stabilizacji rozstrzygnąć zmianę domyślnego CI na PG17.
+- [ ] Wykonać i zweryfikować nową kopię PG17 na QNAP. Zachować stare PGDATA,
+  obrazy i raporty. Kopia poza QNAP nie jest wymaganiem odbioru; kopie lokalne
+  nie zabezpieczają przed utratą całego NAS.
+- Po stabilizacji wykonać tylko niezbędne prace 07C.4: poprawkę `deploy.sh --check`
+  bez osłabiania praw PGDATA oraz domyślne CI PG17. [Dalsza roadmapa](../ROADMAP.md).
 
 Obowiązuje [rollback po wznowieniu zapisów](README.md#rollback): od
 `live-activation-started.utc` nie wracać bezpośrednio do PG15. Preferować

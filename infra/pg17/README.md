@@ -413,8 +413,9 @@ CPU, RAM, swap i restarty pozostałych aplikacji. Digest jest wyłączony w
 aktualnej konfiguracji; nie aktywuj go wyłącznie na potrzeby odbioru.
 Przy regresji wstrzymaj zapisy i wysyłki, wybierz właściwy wariant
 poniżej. Zakończ po uzgodnieniu zmian i sprawdzeniu kolejnej kopii PG17.
-Zachowaj stary klaster i raporty; wykonaj niezależną kopię poza QNAP.
-07C.1B pozostaje otwarty.
+Zachowaj stary klaster i raporty oraz zweryfikowaną kopię PG17 na QNAP.
+Kopia poza QNAP nie jest warunkiem odbioru. 07C.1B pozostaje otwarty,
+ale nie blokuje rozwoju funkcji wyszukiwania pracy. [Dalsza roadmapa](../ROADMAP.md).
 
 ### Rollback
 

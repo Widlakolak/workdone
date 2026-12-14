@@ -430,9 +430,9 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] Multi-location
 - [x] Discord control panel
 - [x] Fallback najlepszej oferty po skanie (toggle)
-- [ ] Dashboard webowy
-- [ ] OCR dla CV obrazkowych
-- [ ] Uczenie preferencji na podstawie decyzji użytkownika
+- [ ] Dashboard webowy — tylko jeśli Discord ogranicza codzienną pracę (11C).
+- [ ] OCR dla CV obrazkowych — tylko gdy potrzebny dokument nie daje się odczytać.
+- [ ] Informacja zwrotna z decyzji użytkownika — 11B, bez automatycznych zmian preferencji.
 
 - [x] **04D** SOLID.Jobs oraz domyślna regresja PostgreSQL 15.4.
   [Kontrakt, budżety i stan polskich źródeł](infra/PROVIDERS.md#solidjobs)
@@ -472,7 +472,7 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   - **05D.4f.5 - [podsumowanie walidacji](infra/MATCHING-QUALITY.md#podsumowanie-walidacji-05d4f5).** Porównałem profile v1 i v2 na HOLDOUT (15 ofert) i Independent (42 z planowanych 50). W obu próbach zabrakło ofert `ELIGIBLE + RELEVANT`. W sekcjach R2 Top 5 dla HOLDOUT v2 znalazły się 3 oferty `INELIGIBLE` przy wymaganym zerze.
 - [x] **06A - Durable notification outbox.** Scalony w PR #37.
   [Kolejka, rozliczenia i odzyskiwanie wiadomości](infra/PERSISTENCE.md#v22---trwała-kolejka-rekomendacji).
-  Bez aktywacji dispatchera i wdrożenia na QNAP.
+  Dispatcher uruchomiony na QNAP w 07C.2.
 - [x] **06B.** Kanały i harmonogramy Discord dla poszczególnych profili. Scalony w PR #38.
 - [x] **06C** Interfejs ręcznego importu i decyzji właściciela w Discordzie.
 - [x] **06D** [Raportowanie powiadomień i dostawców](#raport-status).
@@ -493,11 +493,33 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   [Raport PG17/V24 i odbioru Discord](infra/pg17/07C2-results.md).
   Stary PGDATA i kopie zachowane. Po wznowieniu zapisów obowiązuje
   [odzyskiwanie na PG17](infra/pg17/README.md#rollback), nie prosty downgrade.
-- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Obserwacja przez co najmniej
-  24 h, automatyczne skany, nowe dostawy, zasoby, uzgodnienie zapisów i kopia PG17.
-  Niezależna kopia poza QNAP, poprawka `deploy.sh --check` i decyzja o domyślnym CI.
+- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Co najmniej 24 h,
+  automatyczne skany, nowe dostawy, zasoby, uzgodnienie zapisów i kopia PG17 na QNAP.
   [Lista kontroli](infra/pg17/07C2-results.md#07c3--stabilizacja-otwarte).
-- [ ] **07C.1B - Audyt historycznych embeddingów i odbiór HNSW.** Odłożony
-  do czasu przed aktywacją. [Kryteria](infra/pg17/README.md#kryteria-przed-pomiarem)
-  pozostają w mocy. Wyszukiwanie niezaliczone.
-- [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.
+- [ ] **07C.4 - Minimum infrastruktury.** Naprawa `deploy.sh --check` bez
+  zmiany praw PGDATA, domyślne CI PG17 po stabilizacji i lokalny backup,
+  jeśli obecna procedura nie wystarcza. Bez dodatkowych usług ani kopii poza QNAP.
+
+### Następne etapy — znalezienie pracy
+
+[Pełny plan, kolejność i kryteria odbioru](infra/ROADMAP.md).
+Priorytetem są aktualne oferty warte aplikacji, nie liczba pobrań ani modeli AI.
+
+- [ ] **08 - Zasięg i stan bazowy.** 08A: zatwierdzony profil, preferencje,
+  zapytania PL/EN i obszary zawodowe. 08B: raporty rzeczywistych skanów,
+  pominiętych ofert i przyczyn odrzucenia; tygodniowy pomiar użyteczności.
+- [ ] **09 - Źródła ofert.** 09A: odbiór istniejących integracji, w tym
+  SOLID.Jobs i wybranych tablic pracodawców. 09B: natywne alerty e-mail
+  z polskich portali i serwisów freelance (Useme, PeoplePerHour), po sprawdzeniu
+  dostępności. n8n opcjonalnie jako adapter. 09C: kolejne źródła według luk.
+- [ ] **10 - Trafność.** 10A: LEGACY vs STRUCTURED_V1 na niezależnej próbie
+  rzeczywistych ofert. 10B: korekta konkretnych błędów kwalifikacji, scoringu
+  i rankingu. 10C: ograniczona aktywacja STRUCTURED_V1 po zaliczeniu jakości.
+- [ ] **11 - Od rekomendacji do aplikacji.** 11A: krótka lista w Discordzie,
+  11B: decyzje, powody i postęp aplikacji, 11C: wsparcie przygotowania aplikacji.
+  Mierzyć trafne oferty, aplikacje, odpowiedzi i rozmowy.
+- [ ] **12 - Opcjonalna semantyka.** 12A: E5 lub inne modele tylko po wykazaniu
+  luki jakościowej. 12B / **07C.1B**: HNSW tylko dla uzasadnionego wyszukiwania
+  wektorowego, gdy dokładne zapytania nie wystarczą. Historyczny odbiór HNSW
+  pozostaje NO-GO; [kryteria](infra/pg17/README.md#kryteria-przed-pomiarem)
+  pozostają w mocy. Nie blokuje to etapów 08–11.
