@@ -474,8 +474,20 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] **07B - Migracja próbna na QNAP.** Integralność danych, Flyway V18 → V24
   i zasoby zaakceptowane na TS-451 14.12.2026.
   [Wyniki 07B](infra/pg17/README.md#wyniki-07b-z-14122026).
-- [ ] **07C - Przełączenie produkcji.** Przed przełączeniem zatwierdzić
-  [jakość i czas zapytań aplikacji przy `hnsw.ef_search=200`](infra/pg17/README.md#odbiór-hnsw-przed-przełączeniem).
-  Zachować PGDATA 15.4 i kopie. Zmienić domyślną wersję CI po pomyślnym
-  przełączeniu.
+- [x] **07C.1A - Odbiór infrastruktury i backendu na QNAP.** Po
+  [NO-GO z 14.12.2026](infra/pg17/07C1-results.md) zatwierdzono podział zakresu.
+  [Próba PG17/V24 i backendu na rzeczywistych danych](infra/pg17/07C1A.md#raport-07c1a-na-qnap)
+  zaliczona. Audyt potwierdził LEGACY i zakończony cykl ingestion.
+  Odtworzenie PG15.4/V18 z archiwum na QNAP zaliczone. Scoring LEGACY z cache
+  zaliczony lokalnie i w CI PG17/V24. Podczas prób nie zauważyłem problemów
+  z pozostałymi aplikacjami. Odbiór techniczny zatwierdzony 14.12.2026.
+  [Rozliczenie scoringu z cache i granice odbioru](infra/pg17/07C1A.md#warunki-zamknięcia).
+- [ ] **07C.2 - Przełączenie produkcji.** Dopiero po 07C.1A i osobnej zgodzie
+  na [zmianę bazy i backendu](infra/pg17/README.md#przełączenie-produkcji-07c2).
+  Zachować PGDATA 15.4, kopie i możliwość powrotu.
+- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Uzgodnić zapisy, zweryfikować
+  cykl pracy i zasoby. Po udanym przełączeniu zmienić domyślną wersję CI.
+- [ ] **07C.1B - Audyt historycznych embeddingów i odbiór HNSW.** Odłożony
+  do czasu przed aktywacją. [Kryteria](infra/pg17/README.md#kryteria-przed-pomiarem)
+  pozostają w mocy. Wyszukiwanie niezaliczone.
 - [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.

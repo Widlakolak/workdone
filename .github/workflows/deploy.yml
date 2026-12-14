@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       postgres:
-        description: Bazy do pełnej regresji
+        description: Bazy do regresji lub sam test LEGACY z cache
         type: choice
         default: '15.4'
-        options: ['15.4', '17', both]
+        options: ['15.4', '17', both, '17-legacy-cache']
   schedule:
     - cron: '23 4 * * 1'
 
@@ -69,6 +69,7 @@ jobs:
           sh -n infra/load-tested-image.sh
           sh -n infra/publish-image.sh
           sh infra/release-test.sh
+          sh infra/test/pg17-accept.sh
           python3 infra/ci-regression-mode-test.py
       - name: Test the optional worker with synthetic inputs
         run: |
@@ -131,13 +132,13 @@ jobs:
           printf '%s  %s\n' "$EXPECTED_PROBE_CHECKSUM" "$artifact/workdone-postgres-fixtures.jar" | sha256sum --check --strict
       - name: Run PostgreSQL regression
         env:
-          REGRESSION_MODE: ${{ needs.build.outputs.mode }}
+          REGRESSION_MODE: ${{ github.event.inputs.postgres == '17-legacy-cache' && 'legacy-cache' || needs.build.outputs.mode }}
           POSTGRES_IMAGE: ${{ matrix.postgres == '17' && 'pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966' || 'ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7' }}
           PGVECTOR_VERSION: ${{ matrix.postgres == '17' && '0.8.2' || '0.5.1' }}
           WORKDONE_POSTGRES_FIXTURES_JAR: ${{ runner.temp }}/workdone-build/workdone-postgres-fixtures.jar
         run: sh infra/smoke-test.sh --mode "$REGRESSION_MODE" workdone-ci:smoke "$POSTGRES_IMAGE" "$PGVECTOR_VERSION"
       - name: Verify the logical PostgreSQL 15.4 to 17 rehearsal
-        if: matrix.postgres == '17'
+        if: matrix.postgres == '17' && github.event.inputs.postgres != '17-legacy-cache'
         run: sh infra/test/pg17-rehearsal.sh workdone-ci:smoke pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
 
   test:

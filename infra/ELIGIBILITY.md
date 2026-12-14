@@ -188,7 +188,7 @@ Nowe pola `homeCountry` i `excludedModes` dziedziczą się przy braku
 wartości. Pozostałe historyczne pola lokalizacji zachowują dotychczasowe
 dziedziczenie bloku. Dawne rewizje pozostają w formacie JSONB v1.
 
-Odbiór po ukończeniu MVP obejmuje kopię i migrację z produkcyjnego V11,
+Odbiór po ukończeniu MVP obejmuje kopię i migrację z V18 do V24,
 ponowny skan ośmiu dokumentów parserem v2 oraz jawny przegląd i aktywację
 profilu. Obejmuje także [próby dostawców](PROVIDERS.md#odroczony-odbiór-produkcyjny),
 w tym Jooble, rzeczywiste oferty z niejednoznaczną geografią i płacą,

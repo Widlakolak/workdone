@@ -25,17 +25,18 @@ fail() {
 mode=full
 if [ "${1:-}" = --mode ]; then
     mode=${2:-}
-    [ "$mode" = standard ] || [ "$mode" = full ] || fail 'mode must be standard or full'
+    case "$mode" in standard|full|legacy-cache) ;; *) fail 'unknown regression mode' ;; esac
     shift 2
 fi
 [ "$#" -le 3 ] || fail 'too many arguments'
 case "${1:-}" in --*) fail 'unknown option' ;; esac
-image=${1:?Usage: smoke-test.sh [--mode standard|full] LOCAL_BACKEND_IMAGE [POSTGRES_FIXTURE_IMAGE [PGVECTOR_VERSION]]}
+image=${1:?Usage: smoke-test.sh [--mode standard|full|legacy-cache] LOCAL_BACKEND_IMAGE [POSTGRES_FIXTURE_IMAGE [PGVECTOR_VERSION]]}
 infra=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 project=workdone-smoke-$$
 database_image=${2:-ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7}
 vector_version=${3:-0.5.1}
+[ "$mode" != legacy-cache ] || [ "$vector_version" = 0.8.2 ] || fail 'LEGACY cache requires the PostgreSQL 17 fixture'
 owner_token=synthetic-owner-for-stage-02c-smoke
 password=synthetic-db-password-for-02c
 profile_text=synthetic-private-profile-02c
@@ -181,7 +182,7 @@ PY
 local_docker image inspect "$database_image" >/dev/null 2>&1 ||
     local_docker pull "$database_image" >/dev/null || fail 'pinned pgvector image is unavailable'
 clean_stack=signed_compose
-if [ "$mode" = full ]; then clean_stack=compose; fi
+if [ "$mode" != standard ]; then clean_stack=compose; fi
 "$clean_stack" up -d --wait --wait-timeout 180 --pull never --no-build > "$scratch/up.log" 2>&1 \
     || fail 'clean production stack did not become healthy'
 
@@ -226,6 +227,29 @@ expect_migrations() {
         "SELECT count(*) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
     expect_sql 0 "$database" -c 'SELECT count(*) FROM flyway_schema_history WHERE NOT success'
 }
+
+run_java_probe_on() (
+    stack=$1
+    probe_class=$2
+    shift 2
+    fixture_jar=${WORKDONE_POSTGRES_FIXTURES_JAR:-$infra/../backend/build/libs/workdone-postgres-fixtures.jar}
+    [ -r "$fixture_jar" ] || fail 'build postgresFixtures with Gradle before running smoke tests'
+    if [ ! -f "$scratch/fixture.jar" ]; then
+        cp "$fixture_jar" "$scratch/fixture.jar"
+        chmod 644 "$scratch/fixture.jar"
+    fi
+    "$stack" run --rm --no-deps -T --entrypoint java -v "$scratch/fixture.jar:/fixture.jar:ro" backend-workdone \
+        -XX:ActiveProcessorCount=1 -Xmx192m -Dloader.path=/fixture.jar \
+        -Dloader.main="$probe_class" \
+        -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"
+)
+
+if [ "$mode" = legacy-cache ]; then
+    expect_migrations 24 workdone_clean
+    expect_sql "$vector_version" workdone_clean -c "SELECT extversion FROM pg_extension WHERE extname='vector'"
+    run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-cache
+    exit 0
+fi
 
 send_interaction() {
     interaction_id=$1
@@ -418,17 +442,8 @@ expect_sql t "$regression_database" -c "SELECT r.provenance='MANUAL' AND r.publi
   FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id WHERE l.offer_id='$manual_offer'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_provider_identity WHERE offer_id='$manual_offer'"
 
-fixture_jar=${WORKDONE_POSTGRES_FIXTURES_JAR:-$infra/../backend/build/libs/workdone-postgres-fixtures.jar}
-[ -r "$fixture_jar" ] || fail 'build postgresFixtures with Gradle before running smoke tests'
-cp "$fixture_jar" "$scratch/fixture.jar"
-chmod 644 "$scratch/fixture.jar"
 run_java_probe() {
-    probe_class=$1
-    shift
-    regression_compose run --rm --no-deps -T --entrypoint java -v "$scratch/fixture.jar:/fixture.jar:ro" backend-workdone \
-        -XX:ActiveProcessorCount=1 -Xmx192m -Dloader.path=/fixture.jar \
-        -Dloader.main="$probe_class" \
-        -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"
+    run_java_probe_on regression_compose "$@"
 }
 run_java_probe com.workdone.backend.configuration.PostgresConfigurationProbe
 run_java_probe com.workdone.backend.joboffer.ingestion.employer.PostgresEmployerProbe
@@ -846,6 +861,9 @@ verify_fixture_logging() {
 
 verify_fixture_logging
 if [ "$mode" = full ]; then
+    if [ "$vector_version" = 0.8.2 ]; then
+        run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-cache
+    fi
     # Starsze obrazy wymagają aktywnej rewizji zapisanej przed dodaniem pola matchingMode.
     activation_version=$(sql "$regression_database" -c 'SELECT activation_version FROM active_configuration')
     request 200 --header="$owner" --header='Content-Type: application/json' \
