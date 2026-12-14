@@ -7,8 +7,9 @@ na QNAP przeszła. [Rozliczenie 07C.1A](07C1A.md#warunki-zamknięcia)
 obejmuje audyt konfiguracji, obserwację cyklu ingestion, udane odtworzenie
 PG15.4/V18 z archiwum i scoring LEGACY z gotowych wektorów.
 Po wykluczeniu aktywnych zależności biznesowych od wyszukiwania jego jakość
-będzie oceniana osobno w 07C.1B. Produkcja pozostaje na PG15.4/V18.
-[Bieżące wdrożenie](../DEPLOYMENT.md)
+będzie oceniana osobno w 07C.1B. Produkcja od 15.12.2026 działa na
+PG17.10/V24 z `be75e31`. [Raport 07C.2 — GO](07C2-results.md).
+07C.3 pozostaje otwarty. [Bieżące wdrożenie](../DEPLOYMENT.md)
 
 ## Zgodność
 
@@ -337,8 +338,10 @@ uruchomienia po analizie wyników. Do nowej sesji stosuje się kroki
 
 ## Przełączenie produkcji (07C.2)
 
-Plan na osobno zatwierdzone okno. Przechodzimy z pary PG15.4/V18 +
-`2a0ea0c` na PG17.10/V24 + `be75e31`. Użyj [przypiętych obrazów](07C1A.md).
+Przełączenie wykonano 14–15.12.2026 z PG15.4/V18 + `2a0ea0c`
+na PG17.10/V24 + `be75e31`. [Raport wykonania](07C2-results.md).
+Poniżej zachowana procedura referencyjna na osobno zatwierdzone okno.
+Użyto [przypiętych obrazów](07C1A.md).
 53 commity obejmują m.in. scoring, AI, powiadomienia i Discord.
 
 1. Wymagaj zakończenia 07C.1A, pełnej regresji PG17 i osobnej zgody.
@@ -387,6 +390,9 @@ Plan na osobno zatwierdzone okno. Przechodzimy z pary PG15.4/V18 +
    Przećwicz osobny override, zachowaj izolację od proxy i blokadę wyjścia.
    Jeśli nie można ich potwierdzić, zatrzymaj procedurę. Wykonaj
    `infra/deploy.sh --check` i sprawdź [warunki wdrożenia](../DEPLOYMENT.md#przełączenie-i-weryfikacja).
+   Na QNAP 15.12.2026 `--check` nie przeszedł z powodu praw PGDATA.
+   Nie zmieniano uprawnień; wykonano zastępcze kontrole przez Docker,
+   w tym PG_VERSION, obraz, mount i izolację (patrz raport 07C.2).
    Nie uruchamiaj zwykłego deploy bez tych ograniczeń. Powtórz kontrole
    07C.1A przed otwarciem ruchu. Zweryfikuj też konfigurację z bazy,
    aktywny profil, tryb ocen i routing. Zachowaj stan po migracji.
@@ -399,12 +405,16 @@ Plan na osobno zatwierdzone okno. Przechodzimy z pary PG15.4/V18 +
 
 ### Stabilizacja i odbiór produkcji (07C.3)
 
+**W toku od 15.12.2026.** [Lista kontroli i stan początkowy](07C2-results.md).
 Porównaj z punktem zamrożenia przyrosty ofert, rewizji, stanów, scoringu,
-cache, sald AI, lease, outbox i interakcji. Obserwuj pełny cykl pobierania
-i digestu, health, opóźnienia, błędy, CPU, RAM, swap i restarty pozostałych
-aplikacji. Przy regresji wstrzymaj zapisy i wysyłki, wybierz właściwy wariant
+cache, sald AI, lease, outbox i interakcji. Obserwuj co najmniej 24 h,
+pełne cykle pobierania, rzeczywiste nowe dostawy, health, opóźnienia, błędy,
+CPU, RAM, swap i restarty pozostałych aplikacji. Digest jest wyłączony w
+aktualnej konfiguracji; nie aktywuj go wyłącznie na potrzeby odbioru.
+Przy regresji wstrzymaj zapisy i wysyłki, wybierz właściwy wariant
 poniżej. Zakończ po uzgodnieniu zmian i sprawdzeniu kolejnej kopii PG17.
-Zachowaj stary klaster i raporty. 07C.1B pozostaje otwarty.
+Zachowaj stary klaster i raporty; wykonaj niezależną kopię poza QNAP.
+07C.1B pozostaje otwarty.
 
 ### Rollback
 

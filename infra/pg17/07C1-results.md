@@ -421,8 +421,9 @@ osobnej decyzji.
 1. Po zakończonych 07A i 07B obowiązuje
    [rozliczenie odbioru 07C.1A](07C1A.md#warunki-zamknięcia). Audyt obu
    przypiętych wersji i cyklu produkcji uzupełnia powyższą analizę.
-2. [07C.2](README.md#przełączenie-produkcji-07c2) wymaga osobnej decyzji
-   po 07C.1A. Następnie 07C.3 obejmie stabilizację i odbiór produkcji.
+2. [07C.2](07C2-results.md) zakończono po osobnej zgodzie 15.12.2026.
+   Odbiór startowy PG17/V24 i Discord zaliczony. 07C.3 (stabilizacja)
+   pozostaje otwarty; nie zmienia to wyniku odbioru jakości HNSW.
 3. **07C.1B przed aktywacją.** Na kopii powiązać `vector_store` z
    `job_offers` i rewizjami, zbadać potencjalne sieroty oraz 3922 nadmiarowe
    kopie. Ustalić pochodzenie embeddingów, oddzielić przestrzenie modeli,
