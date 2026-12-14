@@ -467,7 +467,7 @@ inventory() {
     vector_sql -f - < "$here/vector-inventory.sql" > "$report/inventory.tsv"
 }
 
-resume() {
+check_stopped() {
     [ -f "$run/flyway.verified" ] && [ -s "$run/migrated.tsv" ] || fail 'Complete the Flyway rehearsal first'
     check_target
     [ "$(d inspect --format '{{.State.Status}}' "$target_id")" = exited ] || fail 'Expected a stopped rehearsal'
@@ -484,11 +484,15 @@ $paths
 EOF_MOUNTS
     done
     check_checksum
-    vector_report inventory
     # Sprawdzenie wewnątrz przestrzeni UID Dockera także na QTS bez dostępu hosta do PGDATA.
     [ "$(d run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
         --user postgres --volumes-from "$target_id:ro" \
         --entrypoint cat "$image" "$mount_point/PG_VERSION")" = 17 ] || fail 'Expected existing PGDATA 17'
+}
+
+resume() {
+    check_stopped
+    vector_report inventory
     resumed_id=$target_id
     d start "$target_id" >&2
     wait_for_database "$target_id"
@@ -675,6 +679,11 @@ sample=
 offset=0
 budget=8min
 case "$command:$#" in
+    accept-check:1|accept-run:1)
+        load_run "$1"
+        . "$here/accept.sh"
+        acceptance
+        ;;
     prepare:5) prepare "$@" ;;
     backup:1|verify:1|restore:1|migrate:1|size:1|stop:1|resume:1|cancel:1)
         load_run "$1"
@@ -694,5 +703,5 @@ case "$command:$#" in
         load_run "$1"
         vectors_reference "$@"
         ;;
-    *) fail 'Usage: rehearse.sh prepare SOURCE_CONTAINER DB_NAME DB_ROLE EXISTING_PARENT LOCAL_BACKEND_IMAGE | {backup|verify|restore|migrate|size|stop|resume|cancel} SESSION_DIR | {vectors|vectors-reference|survey|probe|probe-reference|probe-rebuild} SESSION_DIR [options: see infra/pg17/README.md]' ;;
+    *) fail 'Usage: rehearse.sh prepare SOURCE_CONTAINER DB_NAME DB_ROLE EXISTING_PARENT LOCAL_BACKEND_IMAGE | {backup|verify|restore|migrate|size|stop|resume|cancel|accept-check|accept-run} SESSION_DIR | {vectors|vectors-reference|survey|probe|probe-reference|probe-rebuild} SESSION_DIR [options: see infra/pg17/README.md]' ;;
 esac

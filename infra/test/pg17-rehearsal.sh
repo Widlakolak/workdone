@@ -6,6 +6,7 @@ backend=${1:?Usage: pg17-rehearsal.sh LOCAL_BACKEND_IMAGE PG17_FIXTURE_IMAGE}
 pg17=${2:?Provide the PostgreSQL 17 fixture image from the regression workflow}
 pg15=ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
 sh "$infra/test/vector-sample.sh"
+sh "$infra/test/pg17-accept.sh"
 scratch=$(mktemp -d)
 qts_parent="$scratch/QTS, fixture"
 source=workdone-pg15-fixture-$$
@@ -136,7 +137,15 @@ d exec "$target" psql -X -v ON_ERROR_STOP=1 -U fixture -d workdone_rehearsal -c 
 reject 'Restored data changed before Flyway' migrate "$run"
 d exec "$target" psql -X -v ON_ERROR_STOP=1 -U fixture -d workdone_rehearsal -c \
     "UPDATE embedding_cache SET vector=array_fill(1::real, ARRAY[1024])::vector WHERE text_hash='fixture-07a'" >/dev/null
+accept_sql() {
+    d exec -i "$target" psql -X -v ON_ERROR_STOP=1 -Atq -F "$(printf '\t')" -v app=fixture \
+        -U fixture -d workdone_rehearsal < "$infra/pg17/accept.sql"
+}
+accept_sql > "$scratch/v23"
+grep -Eq '^flyway[[:space:]]f$' "$scratch/v23"
 rehearse migrate "$run"
+accept_sql > "$scratch/v24"
+grep -Eq '^flyway[[:space:]]t$' "$scratch/v24"
 grep -Fq 'Flyway before: 23' "$run/flyway.log"
 grep -Fq 'Flyway validated through: 24' "$run/flyway.log"
 test -f "$run/flyway.verified"
@@ -144,6 +153,7 @@ grep -Fq 'HNSW cosine query and extensions verified' "$run/migrated.validation"
 grep -Eq '^elapsed_seconds=[0-9]+$' "$run/flyway.timing"
 printf '%s\n' "$(d inspect --format '{{.Id}}' "$source")" > "$run/target.id"
 reference_id=$source reject 'production container cannot be the target' vectors "$run"
+reject 'production container cannot be the target' accept-check "$run"
 reject 'production container cannot be the target' resume "$run"
 reject 'production container cannot be the target' probe-rebuild "$run" 200 16 64
 reject 'production container cannot be the target' vectors-reference "$run" 40
@@ -204,6 +214,25 @@ reject 'Unsupported HNSW build' probe-rebuild "$run" 200 24 1
 build=$(rehearse probe-rebuild "$run" 200 16 128)
 grep -F 'ef_construction' "$build/inventory.tsv" | grep -F '128'
 compare "$pg17_report" "$build"
+# Run the complete offline acceptance on this job's disposable fixture.
+# Use the image verified by load-tested-image.sh only in a private CI copy.
+if [ -n "${GITHUB_SHA:-}" ]; then
+    test "$backend" = workdone-ci:smoke
+    echo "$GITHUB_SHA" | grep -Eq '^[0-9a-f]{40}$'
+    id=$(d image inspect -f '{{.Id}}' "$backend")
+    echo "$id" | grep -Eq '^sha256:[0-9a-f]{64}$'
+    mkdir "$scratch/tools"
+    for file in rehearse.sh accept.sql no-scheduling.xml extensions.sql snapshot.sql; do
+        cp "$infra/pg17/$file" "$scratch/tools/"
+    done
+    sed -e "s|^app_image=.*|app_image=$backend|" -e "s/^app_id=.*/app_id=$id/" \
+        -e "s/^revision=.*/revision=$GITHUB_SHA/" "$infra/pg17/accept.sh" > "$scratch/tools/accept.sh"
+    sha256sum "$run/workdone.dump" "$run/migrated.tsv" > "$scratch/preserved"
+    sh "$scratch/tools/rehearse.sh" accept-run "$run"
+    grep -Fxq 'PASS catalog-and-shutdown' "$qts_parent"/workdone-accept-*/results
+    test "$(d inspect -f '{{.State.Status}}' "$target")" = exited
+    sha256sum -c "$scratch/preserved"
+fi
 sha256sum -c "$scratch/old.sha256"
 test -z "$(d ps -aq --filter "label=com.workdone.vector.reference=$(basename "$run" | tr '[:upper:]' '[:lower:]')")"
 [ "$(sql -c 'SELECT count(*) FROM vector_store')" = 2 ]
