@@ -41,6 +41,48 @@ safe_path() {
 }
 
 free_kib() { df -Pk "$1" | awk 'END { print $4 }'; }
+
+tool_container() {
+    # Override the image's declared PGDATA volume for one-shot utilities.
+    d run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --tmpfs "$mount_point:ro,noexec,nosuid,nodev,size=1m" "$@"
+}
+
+generate_password() {
+    if command -v od >/dev/null 2>&1; then
+        random_bytes=$(od -An -N32 -tx1 /dev/urandom) || fail 'Could not read random bytes with od'
+    else
+        random_bytes=$(tool_container --entrypoint od "$image" -An -N32 -tx1 /dev/urandom) \
+            || fail 'Could not read random bytes with od in the local PG17 image'
+    fi
+    password=$(printf '%s' "$random_bytes" | tr -d ' \n')
+    printf '%s\n' "$password" | grep -Eq '^[0-9a-f]{64}$' || fail 'Could not generate the rehearsal password'
+    printf '%s' "$password" > "$run/password"
+}
+
+create_snapshot_pipe() {
+    mkdir "$run/snapshot"
+    if command -v mkfifo >/dev/null 2>&1; then
+        mkfifo -m 600 "$run/snapshot/pipe"
+    else
+        # Docker parses --mount as CSV. Quote the entire src field.
+        mount_source=$(printf '%s' "$run/snapshot" | sed 's/"/""/g')
+        snapshot_mount="type=bind,\"src=$mount_source\",dst=/snapshot"
+        security_options=$(d info --format '{{range .SecurityOptions}}{{println .}}{{end}}')
+        case "$security_options" in
+            *name=rootless*|*name=userns*)
+                # Read the mapped owner from inside the container's user namespace.
+                tool_user=$(tool_container --mount "$snapshot_mount,readonly" \
+                    --entrypoint stat "$image" -c '%u:%g' /snapshot)
+                ;;
+            *) tool_user=$(id -u):$(id -g) ;;
+        esac
+        tool_container --user "$tool_user" --mount "$snapshot_mount" \
+            --entrypoint mkfifo "$image" -m 600 /snapshot/pipe
+    fi
+    [ -p "$run/snapshot/pipe" ] || fail 'Could not create the snapshot FIFO on the host'
+}
+
 space_check() {
     size=$(cat "$run/source.bytes")
     free=$(free_kib "$run")
@@ -142,8 +184,7 @@ EOF_LOCALE
     project=$(basename "$run" | tr '[:upper:]' '[:lower:]')
     printf '%s\n' "$source_id" "$database" "$role" "$source_data" "$location" "$project" "$backend" > "$run/run.conf"
     printf '%s\n' "--locale-provider=libc --encoding=$encoding --lc-collate=$collate --lc-ctype=$ctype" > "$run/initdb.args"
-    od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$run/password"
-    [ "$(wc -c < "$run/password")" -eq 64 ] || fail 'Could not generate the rehearsal password'
+    generate_password
     source_sql -c 'SELECT pg_database_size(current_database())' > "$run/source.bytes"
     space_check
     {
@@ -251,10 +292,10 @@ backup() {
     space_check
     : > "$run/backup.started"
     measure_start backup "$source_id"
-    mkfifo "$run/snapshot.pipe"
-    source_sql < "$run/snapshot.pipe" > "$run/snapshot.id" 2> "$run/snapshot.log" &
+    create_snapshot_pipe
+    source_sql < "$run/snapshot/pipe" > "$run/snapshot.id" 2> "$run/snapshot.log" &
     holder_pid=$!
-    exec 3> "$run/snapshot.pipe"
+    exec 3> "$run/snapshot/pipe"
     printf 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot();\n' >&3
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
         [ ! -s "$run/snapshot.id" ] || break
@@ -269,7 +310,8 @@ backup() {
     exec 3>&-
     wait "$holder_pid"
     unset holder_pid
-    rm "$run/snapshot.pipe"
+    rm "$run/snapshot/pipe"
+    rmdir "$run/snapshot"
     test -s "$run/workdone.dump"
     (cd "$run" && sha256sum workdone.dump > workdone.dump.sha256)
     measure_end
@@ -384,13 +426,14 @@ command=${1:-}
 [ "$#" -gt 0 ] && shift
 case "$command:$#" in
     prepare:5) prepare "$@" ;;
-    backup:1|verify:1|restore:1|migrate:1|stop:1)
+    backup:1|verify:1|restore:1|migrate:1|size:1|stop:1)
         load_run "$1"
         case "$command" in
             verify) verify_archive ;;
+            size) check_target; d exec --user postgres "$target_id" du -sk "$mount_point" ;;
             stop) check_target; d stop -t 60 "$target_id" ;;
             *) "$command" ;;
         esac
         ;;
-    *) fail 'Usage: rehearse.sh prepare SOURCE_CONTAINER DB_NAME DB_ROLE EXISTING_PARENT LOCAL_BACKEND_IMAGE | {backup|verify|restore|migrate|stop} SESSION_DIR' ;;
+    *) fail 'Usage: rehearse.sh prepare SOURCE_CONTAINER DB_NAME DB_ROLE EXISTING_PARENT LOCAL_BACKEND_IMAGE | {backup|verify|restore|migrate|size|stop} SESSION_DIR' ;;
 esac

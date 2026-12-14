@@ -1,7 +1,8 @@
 # PostgreSQL 15 → 17 na QNAP TS-451
 
-07A przygotowuje próbę logiczną. 07B obejmuje odtworzenie i odbiór na QNAP.
-Przełączenie produkcji wymaga osobnego okna i decyzji właściciela.
+07A przygotował próbę logiczną. 07B zaliczono na QNAP 14.12.2026
+w zakresie integralności danych i zasobów. 07C wymaga odbioru zapytań
+HNSW, osobnego okna i decyzji właściciela.
 [Bieżące wdrożenie](../DEPLOYMENT.md)
 
 ## Zgodność
@@ -42,15 +43,46 @@ Flyway V23 → V24.
 
 ### 1. Wejście na NAS i identyfikacja źródła
 
-Otwórz sesję SSH na koncie administracyjnym NAS-a. Użyj zatwierdzonego
-checkoutu z 07A. Polecenia wymagają POSIX `sh`, Docker Compose v2 oraz
-dostępu do Container Station przez lokalne `unix:///var/run/docker.sock`.
-Ustaw `set -e` w sesji lub przerwij po każdym błędzie.
+Otwórz sesję SSH na koncie administracyjnym NAS-a. Polecenia wymagają
+POSIX `sh`, Docker Compose v2 oraz dostępu do Container Station przez
+lokalne `unix:///var/run/docker.sock`. Ustaw `set -e` w sesji lub przerwij
+po każdym błędzie. Ustal pełny SHA zatwierdzonego commitu na zaufanej
+maszynie. Jeśli NAS ma `git`, sprawdź, czy checkout odpowiada temu SHA.
 
 ```sh
 ssh TWOJE_KONTO@ADRES_QNAP
 cd /bezwzgledna/sciezka/do/checkoutu-workdone
 git rev-parse HEAD
+```
+
+Na QTS bez `git` pobierz zestaw plików z tego samego commitu do nowego,
+prywatnego katalogu na zaufanym udziale. Podstaw zatwierdzony SHA
+i ścieżkę istniejącego katalogu roboczego poza PGDATA. Uruchom polecenia
+w sesji SSH na NAS-ie.
+
+```sh
+set -e
+umask 077
+COMMIT='pelny-40-znakowy-sha-zatwierdzonego-commitu'
+case "$COMMIT" in ''|*[!0123456789abcdef]*) exit 1 ;; esac
+test "${#COMMIT}" -eq 40
+TOOLS_PARENT='/bezwzgledna/sciezka/do/prywatnego/katalogu'
+TOOLS=$(mktemp -d "$TOOLS_PARENT/workdone-tools-XXXXXXXX")
+mkdir -p "$TOOLS/infra/pg17"
+for file in rehearse.sh compose.yml extensions.sql snapshot.sql validate.sql; do
+  curl --fail --silent --show-error --proto '=https' \
+    "https://raw.githubusercontent.com/Widlakolak/workdone/$COMMIT/infra/pg17/$file" \
+    --output "$TOOLS/infra/pg17/$file"
+  test -s "$TOOLS/infra/pg17/$file"
+done
+sh -n "$TOOLS/infra/pg17/rehearse.sh"
+cd "$TOOLS"
+```
+
+W razie błędu pobierania zacznij w nowym katalogu. Zapisz SHA razem
+z raportem próby. Przed wyborem źródła wyświetl listę kontenerów.
+
+```sh
 docker ps --format '{{.Names}} {{.Image}}'
 ```
 
@@ -73,17 +105,25 @@ docker exec "$OLD_DB" psql -X -U "$DB_ROLE" -d "$DB_NAME" -v ON_ERROR_STOP=1 \
 
 Przygotuj prywatny katalog nadrzędny na udziale z odpowiednią ilością miejsca,
 poza zweryfikowanym PGDATA. Użyj bezwzględnej ścieżki. Pobierz przypięty
-obraz PG17 i przygotuj lokalny obraz backendu z zatwierdzonym kodem 07A
+obraz PG17 i przygotuj lokalny obraz backendu z zatwierdzonym kodem
 według [instrukcji budowania obrazu](../PERSISTENCE.md#testy).
 Możesz go zbudować na osobnej maszynie Linux/amd64, przenieść przez
 `docker save` i załadować przez `docker load`. Zachowaj bieżące obrazy
 źródłowe. Narzędzie używa lokalnych obrazów i zapisuje identyfikator obrazu
 backendu w sesji.
 
+Jeżeli QTS nie udostępnia `od` lub `mkfifo`, skrypt uruchamia brakujące
+narzędzie z lokalnego, przypiętego obrazu PG17. Kontenery pomocnicze
+działają bez sieci, z systemem plików tylko do odczytu i bez dodatkowych
+uprawnień. `od` pobiera bajty z `/dev/urandom` bez montowania katalogów
+hosta. `mkfifo` dostaje do zapisu wyłącznie nowy podkatalog sesji
+i tworzy w nim potok z uprawnieniami `0600`. Na QNAP nie trzeba instalować
+pakietów ani dodawać wrapperów do `PATH`.
+
 ```sh
 umask 077
 PARENT='/rzeczywisty/prywatny/katalog-na-probe'
-BACKEND_IMAGE='dokladny-lokalny-obraz-backendu-z-07a'
+BACKEND_IMAGE='dokladny-lokalny-obraz-backendu-z-zatwierdzonego-commitu'
 PG17='pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966'
 docker pull "$PG17"
 docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$BACKEND_IMAGE"
@@ -150,8 +190,13 @@ cat "$RUN/migrated.validation"
 wc -l "$RUN/restore.diff" "$RUN/flyway.diff"
 cat "$RUN"/backup.timing "$RUN"/restore.timing "$RUN"/flyway.timing
 df -Pk "$RUN"
-du -sk "$RUN/pgdata" "$RUN/workdone.dump"
+sh infra/pg17/rehearse.sh size "$RUN"
+du -sk "$RUN/workdone.dump"
 ```
+
+Zmierz PGDATA przed zatrzymaniem klastra. Polecenie `size` sprawdza
+tożsamość kontenera i mountu, po czym wykonuje `du -sk` przez `docker exec`
+w PG17 jako użytkownik `postgres`. Zachowaj uprawnienia katalogu.
 
 Flyway używa migracji i zależności z obrazu backendu. Jego proces działa
 bez uruchamiania aplikacji i ma dostęp tylko do pętli zwrotnej PG17.
@@ -193,9 +238,62 @@ ręcznym zatrzymaniem. Jeżeli pozostała blokada `.lock`, upewnij się,
 że proces skryptu i powiązany klient `psql` już nie działają, zanim ją
 usuniesz. Zachowuj poprzednie PGDATA, obrazy, archiwa i raporty.
 
-## Przełączenie produkcji po pozytywnym 07B
+## Wyniki 07B z 14.12.2026
 
-1. Uzgodnij okno, zakres testów i limit przerwy. Zapisz wersje, digesty oraz
+Próbę wykonano na QNAP TS-451 z Celeronem J1800 (2 rdzenie), 7,66 GiB RAM,
+Dockerem 27.1.2-qnap8 i Compose 2.29.1-qnap2. PostgreSQL zaktualizowano
+z 15.4 do 17.10, pgvector z 0.5.1 do 0.8.2, a Flyway z V18 do V24.
+Wszystkie migracje zakończyły się poprawnie. Na QTS pliki pobrano przez
+`curl` z konkretnego commitu, a brakujące `od` i `mkfifo` uruchomiono
+przez lokalne wrappery używające przypiętego obrazu PG17.
+
+| Pomiar | Wynik |
+|---|---:|
+| Archiwum backupu / czas backupu | 13 MiB / 16 s |
+| Restore | 24 s |
+| Flyway | 22 s |
+| PGDATA klastra próbnego | 156 MiB |
+| Najwyższe zaobserwowane użycie RAM PG15 podczas backupu | 85,32 MiB |
+| Najwyższe zaobserwowane użycie RAM PG17 podczas restore | 94,12 MiB |
+| Najwyższe zaobserwowane użycie RAM Flyway | 90,95 MiB |
+| Najniższa dostępna pamięć hosta | 4 045 296 KiB |
+
+W próbkach użycie swapu wyniosło zero. `restore.diff` miał 0 linii.
+Zachowano 1091 ofert, 1408 rewizji, 4112 rekordów `vector_store`,
+1975 rekordów `embedding_cache` i 67 rekordów `ai_analysis_cache`.
+Pierwotne kolumny `offer_lifecycle` były identyczne po pominięciu nowej
+kolumny `outbox_eligible`. Wszystkie 1091 ofert miało `outbox_eligible=false`.
+Outbox i nowe próby AI miały po 0 rekordów. Klaster próbny zatrzymano,
+a kopię i PGDATA zachowano. Produkcja działa na PG15.4 z Flyway V18.
+
+### Odbiór HNSW przed przełączeniem
+
+Dokładne wyniki top 10 były identyczne w obu bazach. Porównanie HNSW
+objęło pięć różnych wektorów po 10 wyników. Przy liczeniu zgodności
+z dokładnym top 10 uwzględniono równoważne dystanse.
+
+| Baza | `hnsw.ef_search=40` | `hnsw.ef_search=200` |
+|---|---:|---:|
+| PG15 | 30/50 | 47/50 |
+| PG17 | 20/50 | 50/50 |
+
+Pięć wektorów to mała próbka. Wyniki opisują jej zgodność z dokładnym
+top 10. Czas oraz jakość zapytań aplikacji pod rzeczywistymi filtrami
+i limitami nadal wymagają pomiaru.
+
+Przed przełączeniem w 07C uzgodnij kryteria jakości i czasu, a następnie
+uruchom reprezentatywne zapytania aplikacji na tych samych wejściach
+i danych. Dla PG17 ustaw `hnsw.ef_search=200` lokalnie w transakcji
+pomiarowej (`SET LOCAL hnsw.ef_search = 200`). Porównaj ranking z dokładnym
+wyszukiwaniem oraz jakość i czas z bazą odniesienia PG15. Zapisz plany
+zapytań i wyniki pomiarów. Właściciel zatwierdza oba kryteria przed
+wznowieniem ruchu na PG17. Globalne `hnsw.ef_search`, modele embeddingowe
+i logika dopasowania pozostają bez zmian w 07B.
+
+## Przełączenie produkcji (07C)
+
+1. Zakończ [odbiór HNSW](#odbiór-hnsw-przed-przełączeniem) i uzgodnij okno,
+   zakres testów i limit przerwy. Zapisz wersje, digesty oraz
    ścieżki ze źródła, zatwierdź dokładny obraz backendu i przygotuj prywatną
    kopię konfiguracji Compose. Zapewnij możliwość odcięcia wszystkich
    piszących klientów, proxy i wejść Discorda. Przećwicz odtworzenie
