@@ -5,6 +5,13 @@ WorkDone to backendowy agent rekrutacyjny działający cyklicznie. Zbiera oferty
 
 ## Produkcja
 
+Od 15.12.2026 WorkDone działa na QNAP TS-451 z PostgreSQL 17.10,
+pgvector 0.8.2, Flyway V24 i backendem `be75e31`. Tryb LEGACY i dotychczasowe
+źródła zachowano, dispatcher Discord jest włączony. [Raport przełączenia 07C.2](infra/pg17/07C2-results.md)
+potwierdza integralność danych, start i odpowiedź Status w Discordzie.
+Stabilizacja 07C.3 (automatyczne skany, rzeczywiste nowe dostawy i zasoby)
+trwa; odbiór jakości HNSW pozostaje odłożony. Domyślne CI nadal używa PG15.
+
 [Instrukcja wdrożenia WorkDone na QNAP](infra/DEPLOYMENT.md) obejmuje
 przygotowanie konfiguracji, zgodność PGDATA, kopię zapasową, przełączenie i
 wycofanie. Stack WorkDone nie publikuje portów na hoście. Udostępnienie
@@ -482,11 +489,14 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   zaliczony lokalnie i w CI PG17/V24. Podczas prób nie zauważyłem problemów
   z pozostałymi aplikacjami. Odbiór techniczny zatwierdzony 14.12.2026.
   [Rozliczenie scoringu z cache i granice odbioru](infra/pg17/07C1A.md#warunki-zamknięcia).
-- [ ] **07C.2 - Przełączenie produkcji.** Dopiero po 07C.1A i osobnej zgodzie
-  na [zmianę bazy i backendu](infra/pg17/README.md#przełączenie-produkcji-07c2).
-  Zachować PGDATA 15.4, kopie i możliwość powrotu.
-- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Uzgodnić zapisy, zweryfikować
-  cykl pracy i zasoby. Po udanym przełączeniu zmienić domyślną wersję CI.
+- [x] **07C.2 - Przełączenie produkcji.** Zakończone 15.12.2026 na QNAP.
+  [Raport PG17/V24 i odbioru Discord](infra/pg17/07C2-results.md).
+  Stary PGDATA i kopie zachowane. Po wznowieniu zapisów obowiązuje
+  [odzyskiwanie na PG17](infra/pg17/README.md#rollback), nie prosty downgrade.
+- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Obserwacja przez co najmniej
+  24 h, automatyczne skany, nowe dostawy, zasoby, uzgodnienie zapisów i kopia PG17.
+  Niezależna kopia poza QNAP, poprawka `deploy.sh --check` i decyzja o domyślnym CI.
+  [Lista kontroli](infra/pg17/07C2-results.md#07c3--stabilizacja-otwarte).
 - [ ] **07C.1B - Audyt historycznych embeddingów i odbiór HNSW.** Odłożony
   do czasu przed aktywacją. [Kryteria](infra/pg17/README.md#kryteria-przed-pomiarem)
   pozostają w mocy. Wyszukiwanie niezaliczone.
