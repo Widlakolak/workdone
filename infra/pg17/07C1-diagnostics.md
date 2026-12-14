@@ -3,8 +3,9 @@
 **Status NO-GO.** Na zachowanym grafie potwierdzono oba błędy PG17/200.
 [Wyniki krótkich prób i audyt](07C1-results.md#diagnostyka-po-korekcie-pomiaru)
 obejmują też częściowe rozszerzenie próbki. PG17 jest zatrzymany.
-Poniższa procedura służy do odtworzenia pomiarów. Przed kolejnymi próbami
-warto rozstrzygnąć [proponowany podział odbiorów](07C1-results.md#proponowana-kolejność).
+Po [zatwierdzeniu podziału](07C1-results.md#zatwierdzona-kolejność)
+ta procedura należy do odłożonego 07C.1B. W [07C.1A](07C1A.md)
+nie wznawiamy survey pozostałych 1760 wejść, pomiarów ani przebudowy.
 Obowiązują [dotychczasowe kryteria](README.md#kryteria-przed-pomiarem).
 
 ## Przygotowanie i przerwanie próby

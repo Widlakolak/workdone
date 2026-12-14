@@ -1,9 +1,10 @@
 # PostgreSQL 15 → 17 na QNAP TS-451
 
 07A przygotował próbę logiczną. 07B zaliczono na QNAP 14.12.2026
-w zakresie integralności danych i zasobów. [07C.1 ma status NO-GO](07C1-results.md).
-Przełączenie produkcji wymaga ponownego odbioru na QNAP,
-osobnego okna i decyzji właściciela.
+w zakresie integralności danych i zasobów. [Pierwszy odbiór 07C.1](07C1-results.md)
+zakończył się NO-GO. Zatwierdzono podział zakresu. Trwa [07C.1A](07C1A.md).
+Po wykluczeniu aktywnych zależności biznesowych od wyszukiwania jego jakość
+będzie oceniana osobno w 07C.1B. Produkcja pozostaje na PG15.4/V18.
 [Bieżące wdrożenie](../DEPLOYMENT.md)
 
 ## Zgodność
@@ -269,7 +270,7 @@ kolumny `outbox_eligible`. Wszystkie 1091 ofert miało `outbox_eligible=false`.
 Outbox i nowe próby AI miały po 0 rekordów. Klaster próbny zatrzymano,
 a kopię i PGDATA zachowano. Produkcja działa na PG15.4 z Flyway V18.
 
-### Odbiór HNSW przed przełączeniem
+### Historyczna próbka HNSW z 07B
 
 Dokładne wyniki top 10 były identyczne w obu bazach. Porównanie HNSW
 objęło pięć różnych wektorów po 10 wyników. Przy liczeniu zgodności
@@ -284,7 +285,9 @@ Pięć wektorów to mała próbka. Wyniki opisują jej zgodność z dokładnym
 top 10. Czas oraz jakość zapytań aplikacji pod rzeczywistymi filtrami
 i limitami nadal wymagają pomiaru.
 
-## Odbiór zapytań wektorowych (07C.1)
+## Odbiór zapytań wektorowych (07C.1B)
+
+Odłożony do czasu przed aktywacją wyszukiwania. Bez zmian progów.
 
 **NO-GO po odbiorze na TS-451 z 14.12.2026.** Potwierdzono brak
 trafień i przekroczenia czasu. Pokrycie dodatnich przypadków z cache
@@ -329,10 +332,14 @@ i dobór dodatkowych przypadków z cache. Pełny odbiór wymaga osobnego
 uruchomienia po analizie wyników. Do nowej sesji stosuje się kroki
 1-4 z [próby 07B](#próba-przez-ssh-07b) z aktualnym zestawem skryptów.
 
-## Przełączenie produkcji (07C)
+## Przełączenie produkcji (07C.2)
 
-1. Zakończ [odbiór 07C.1 na QNAP](#odbiór-zapytań-wektorowych-07c1)
-   i uzgodnij okno, zakres testów i limit przerwy. Zmierz czas odtworzenia
+Plan na osobno zatwierdzone okno. Przechodzimy z pary PG15.4/V18 +
+`2a0ea0c` na PG17.10/V24 + `be75e31`. Użyj [przypiętych obrazów](07C1A.md).
+53 commity obejmują m.in. scoring, AI, powiadomienia i Discord.
+
+1. Wymagaj zakończenia 07C.1A, pełnej regresji PG17 i osobnej zgody.
+   Uzgodnij okno, zakres testów i limit przerwy. Zmierz czas odtworzenia
    i sprawdź, czy w oknie mieści się rollback. Zapisz wersje, digesty
    oraz ścieżki ze źródła, zatwierdź obraz backendu i przygotuj prywatną
    kopię konfiguracji Compose. Zapewnij możliwość odcięcia wszystkich
@@ -340,32 +347,29 @@ uruchomienia po analizie wyników. Do nowej sesji stosuje się kroki
    punktu sprzed przełączenia i obsługę zmian po przełączeniu.
 2. Wstrzymaj wejścia, harmonogramy, integracje i przyjmowanie decyzji.
    Zaczekaj na zakończenie wysyłek i zapis ich wyników. Odnotuj
-   aktywne lease, AI `RESERVED/SENDING/UNKNOWN` i outbox
-   `CLAIMED/SENDING/UNKNOWN/DEAD_LETTER`. Przypisz odpowiedzialność
+   lease i trwające operacje AI oraz wysyłki także poza bazą.
+   Na V18 brak tabel V19-V24. Po migracji sprawdzaj dodatkowo AI
+   `RESERVED/SENDING/UNKNOWN` i outbox `CLAIMED/SENDING/UNKNOWN/DEAD_LETTER`.
+   Wyznacz osobę odpowiedzialną
    za rozliczenie operacji o nieznanym skutku. Zatrzymaj wszystkie procesy
    zapisujące, potwierdź brak ich sesji i wykonaj finalny backup oraz raport
    z nowej sesji. Zachowaj źródło PG15 odcięte od zapisów przez całe okno.
-   Oznacz finalne archiwum, checksumę i raport jako punkt porównania.
-   Zapisz UTC oraz LSN zamrożonego źródła dla późniejszej diagnostyki.
-3. Powtórz restore i Flyway na świeżym PGDATA 17. Zatwierdź oba porównania
-   i zachowaj raporty jako punkt odniesienia do późniejszego uzgodnienia.
-   Powtórz odbiór wektorowy na finalnej kopii pod nazwą `workdone_rehearsal`
-   przed dopuszczeniem zapisów i zmianą nazwy bazy. Po zakończeniu
-   pomiarów PG15 uruchom na czas konfiguracji ten sam odizolowany
-   kontener PG17 po potwierdzeniu jego ID, mountu i braku sieci.
+   Zachowaj nienaruszony PGDATA 15.4 i osobną kopię finalnego dumpa.
+   Zweryfikuj SHA-256 po backupie i po przeniesieniu oraz TOC przez
+   `pg_restore --list`. Zachowaj migawkę, UTC i LSN zamrożonego źródła.
+3. Na świeżym PGDATA 17 powtórz restore i Flyway V19-V24 jak w 07B.
+   Wymagaj pustego `restore.diff`, zgodnych sum Flyway, porównania
+   liczebności, haszy, sekwencji i stanów, także cache i wektorów.
+   Rozlicz zmiany V22 w `offer_lifecycle` po pierwotnych kolumnach i sprawdź
+   `outbox_eligible=false` dla historii. Sprawdź struktury obu indeksów
+   jak w 07C.1A. Zachowaj raporty. Każda niewyjaśniona różnica blokuje start.
    Potwierdź produkcyjne role, ACL i konfigurację bazy. Baza próby nazywa
    się `workdone_rehearsal` i ma losowe hasło. Jeśli używasz jej PGDATA,
    zmień nazwę bazy z połączenia do `postgres` oraz ustaw hasło przez
    `\password`, przy odciętym ruchu aplikacji. Możesz także przeprowadzić
    równoważny finalny restore pod właściwą nazwą i rolą. Samo ustawienie
    `POSTGRES_DB` i `POSTGRES_PASSWORD` w Compose nie zmieni klastra.
-   Na docelowej bazie PG17 skonfiguruj `hnsw.ef_search=200`
-   i `hnsw.iterative_scan=off` w zakresie roli aplikacji i bazy
-   poleceniami `ALTER ROLE rola IN DATABASE baza SET hnsw.ef_search = 200`
-   oraz `ALTER ROLE rola IN DATABASE baza SET hnsw.iterative_scan = off`.
-   Zweryfikuj oba ustawienia z nowego połączenia logującego się jako
-   aplikacja. Odtwórz pulę połączeń. Zapisz wartości i plan testowego
-   zapytania w protokole.
+   Nie zmieniaj ustawień HNSW w ramach migracji.
 4. Zatrzymaj kontener próbny przed podpięciem PGDATA do innego kontenera.
    Po zakończeniu odczytów źródła zatrzymaj też zweryfikowany kontener
    PG15. `deploy.sh --check` odrzuci działającą bazę ze starym mountem
@@ -373,18 +377,36 @@ uruchomienia po analizie wyników. Do nowej sesji stosuje się kroki
    W prywatnej konfiguracji produkcyjnej wskaż **nowy** PGDATA, dokładny
    obraz PG17 i zatwierdzony backend. Sprawdź blokadę ruchu i zewnętrznych
    usług przed uruchomieniem backendu.
-   Ustaw harmonogramy na `-`, wyłącz dostawców, trasy i dispatcher
-   Discorda, wyzeruj budżet AI oraz odłącz opcjonalnego workera. Uruchom
-   `infra/deploy.sh --check` i postępuj według
-   [wdrożenia](../DEPLOYMENT.md#przełączenie-i-weryfikacja).
-   Sprawdź konfigurację efektywną, w tym ustawienia odczytane z bazy. Przy
-   wyłączonym ruchu sprawdź health, walidację Flyway, role i ścieżki,
-   kluczowe odczyty oraz zasoby. Jeśli wykonasz zapis lub wysyłkę testową,
-   zapisz go w rejestrze przełączenia. Włącz wejścia oraz wysyłki stopniowo,
-   po uzgodnieniu nierozstrzygniętych operacji. Zapisz godzinę UTC pierwszego
-   dopuszczonego zapisu i pierwszego zewnętrznego skutku.
+   Przed startem potwierdź w efektywnej konfiguracji blokadę zadań jak
+   w 07C.1A (w tym dodatkowe źródło Spring z `NoOpTaskScheduler`),
+   wyłącz dostawców, trasy, dispatcher, AI, semantykę i workera. Same
+   crony `-` nie wystarczą. Zwykły Compose nie dodaje tego źródła.
+   Przećwicz osobny override, zachowaj izolację od proxy i blokadę wyjścia.
+   Jeśli nie można ich potwierdzić, zatrzymaj procedurę. Wykonaj
+   `infra/deploy.sh --check` i sprawdź [warunki wdrożenia](../DEPLOYMENT.md#przełączenie-i-weryfikacja).
+   Nie uruchamiaj zwykłego deploy bez tych ograniczeń. Powtórz kontrole
+   07C.1A przed otwarciem ruchu. Zweryfikuj też konfigurację z bazy,
+   aktywny profil, tryb ocen i routing. Zachowaj stan po migracji.
+5. Zapisz UTC pierwszego zapisu i pierwszego efektu zewnętrznego, w tym
+   automatycznych. Po testach dopuść najpierw kontrolowane odczyty,
+   potem zapisy. Włączając scheduler uwzględnij natychmiastowy digest
+   profili i retencję cache. Wznawiaj kolejno dostawców, zatwierdzone
+   integracje i dopiero po uzgodnieniu kolejki wysyłki. Nie włączaj nowych
+   usług ani płatnego AI w ramach tej zmiany.
+
+### Stabilizacja i odbiór produkcji (07C.3)
+
+Porównaj z punktem zamrożenia przyrosty ofert, rewizji, stanów, scoringu,
+cache, sald AI, lease, outbox i interakcji. Obserwuj pełny cykl pobierania
+i digestu, health, opóźnienia, błędy, CPU, RAM, swap i restarty pozostałych
+aplikacji. Przy regresji wstrzymaj zapisy i wysyłki, wybierz właściwy wariant
+poniżej. Zakończ po uzgodnieniu zmian i sprawdzeniu kolejnej kopii PG17.
+Zachowaj stary klaster i raporty. 07C.1B pozostaje otwarty.
 
 ### Rollback
+
+Nie uruchamiaj `2a0ea0c` na V24 i nie zmieniaj historii Flyway.
+W razie wątpliwości co do nowych zapisów stosuj drugi wariant.
 
 **Przed wznowieniem zapisów i zewnętrznych efektów** odetnij nowy backend,
 zatrzymaj jego usługi i przywróć konfigurację z dokładnymi obrazami oraz

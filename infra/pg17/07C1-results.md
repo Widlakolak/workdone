@@ -1,4 +1,4 @@
-# 07C.1 na QNAP TS-451, 14.12.2026 - odbiór, diagnostyka i decyzja do uzgodnienia
+# 07C.1 na QNAP TS-451, 14.12.2026 - odbiór, diagnostyka i podział zakresu
 
 **NO-GO.** W obu przebiegach PG17 zabrakło trafienia pod filtrem, choć
 wyszukiwanie dokładne zwróciło wiersz. Przekroczono też limity czasu.
@@ -7,11 +7,9 @@ Obowiązują [pierwotne kryteria odbioru](README.md#kryteria-przed-pomiarem).
 Produkcja działa bez zmian na PostgreSQL 15.4 z Flyway V18. Próbny PG17
 jest zatrzymany.
 
-**Rekomendacja do akceptacji.** Rozdzielić odbiór infrastruktury od odbioru
-wyszukiwania. Kod nie używa badanego indeksu do decyzji biznesowych, ale
-Spring AI inicjalizuje go przy starcie. Najpierw potwierdzić tę granicę dla
-docelowego obrazu. [Propozycja kolejności i kontroli](#proponowana-kolejność)
-nie zmienia warunków GO/NO-GO. Wstrzymać dalsze strojenie HNSW.
+**Zatwierdzono podział na 07C.1A i 07C.1B.** Wyniki pomiarów i NO-GO
+z 14.12.2026 pozostają w historii. [Odbiór techniczny](07C1A.md)
+jest otwarty. Brak zgody na przełączenie i na aktywację wyszukiwania.
 
 ## Pierwszy odbiór
 
@@ -356,39 +354,20 @@ pustej odpowiedzi. Wybór zależy od udziału pustych odpowiedzi w rzeczywistym
 ruchu i kosztu obu ścieżek na TS-451. Włączenie deduplikacji wymaga
 osobnej decyzji.
 
-## Proponowana kolejność
+## Zatwierdzona kolejność
 
-**Do osobnej akceptacji właściciela.** Dziś obowiązuje NO-GO dla 07C.
-Bez zatwierdzenia podziału obowiązuje cała [procedura 07C](README.md#przełączenie-produkcji-07c),
-łącznie z pełnym odbiorem 07C.1 i kontrolą na finalnej kopii. Poniższe kroki
-nie udzielają zgody na przełączenie ani na zmianę ustawień.
-
-1. **Potwierdzić zakres.** Ustalić SHA i digest uruchomionego oraz docelowego
-   backendu, efektywne profile i ustawienia z bazy. Sprawdzić również
-   zadania zewnętrzne i dostępne statystyki SQL z reprezentatywnego cyklu.
-   Jeśli którykolwiek klient polega na tym wyszukiwaniu, utrzymać blokadę
-   i ocenić jego rzeczywiste zapytania. W przeciwnym razie przedłożyć
-   podział A/B do decyzji i po zatwierdzeniu uzgodnić zmianę procedury.
-2. **A - odbiór infrastruktury na odizolowanej kopii.** Wykorzystać wyniki
-   07B oraz regresji. Przed startem potwierdzić role, ACL, rozszerzenia,
-   wymiary, definicje i `indisvalid`/`indisready` obu indeksów oraz wyłączone
-   usuwanie tabeli przez Spring AI. Sprawdzić start zatwierdzonego obrazu
-   jako rola aplikacji bez ruchu, harmonogramów, wysyłek i płatnych API.
-   Wymagać poprawnego Flyway V24, health, odczytów ofert, rewizji, konfiguracji
-   i cache, braku nieplanowanego DDL, zapytań podobieństwa i błędów oraz
-   zachowania limitów zasobów. Sprawdzić ścieżkę używanego trybu ocen
-   na istniejących danych bez ponownego generowania embeddingów.
-3. **07C - osobna decyzja o oknie i przełączeniu.** Zapewnić przećwiczony
-   rollback w limicie przerwy. Zamrozić zapisy, rozliczyć lease, AI i outbox,
-   zachować PGDATA 15 i finalny backup z sumą kontrolną. Na świeżym PGDATA 17
-   potwierdzić restore, Flyway V18 → V24, porównania liczebności i haszy
-   (także wektorów i cache) oraz kontrole startu przed otwarciem ruchu.
-   Wznawiać stopniowo z monitoringiem i uzgodnieniem zapisów po przełączeniu.
-   Niezgodność danych, błędy startu lub brak drogi powrotnej blokują zmianę.
-4. **B - przed aktywacją wyszukiwania.** Ustalić powiązania z ofertami,
-   rewizje, powtórzenia, pochodzenie i zgodność modeli. Uzgodnić korpus
-   i zastosowanie, następnie zebrać reprezentatywne przypadki dodatnie
-   i ujemne. Dopiero wtedy wrócić do pomiarów. Zachować [wszystkie kryteria
+1. Po zakończonych 07A i 07B trwa [07C.1A](07C1A.md). Audyt obu
+   przypiętych wersji uzupełnia powyższą analizę. Aktywne użycie
+   wyszukiwania przez dowolnego klienta wstrzymuje odbiór. Bez potwierdzenia
+   zakresu zależności wynik jest nierozstrzygnięty.
+2. [07C.2](README.md#przełączenie-produkcji-07c2) wymaga osobnej decyzji
+   po 07C.1A. Następnie 07C.3 obejmie stabilizację i odbiór produkcji.
+3. **07C.1B przed aktywacją.** Na kopii powiązać `vector_store` z
+   `job_offers` i rewizjami, zbadać potencjalne sieroty oraz 3922 nadmiarowe
+   kopie. Ustalić pochodzenie embeddingów, oddzielić przestrzenie modeli,
+   wybrać zastosowanie i korpus. Porównać dokładne `EXISTS`, HNSW i HNSW
+   z dokładnym fallbackiem na reprezentatywnych przypadkach dodatnich
+   i ujemnych. Pozostałe 1760 wejść czeka. Zachować [wszystkie kryteria
    07C.1](README.md#kryteria-przed-pomiarem), w tym Recall@1 pod filtrem
    100%, zgodność liczby wyników, pokrycie cache, plany, oba pełne przebiegi,
    limity czasu i zasobów. **Odbiór pozostaje niezaliczony.** Aktywacja

@@ -263,32 +263,34 @@ Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
    obrazu. Przed powrotem do kopii sprzed V22 uzgadniam decyzje i dostawy
    zapisane po jej wykonaniu, aby nie wysłać ich drugi raz.
 
-## Odbiór dostawców i migracji do V22
+## Odbiór dostawców i migracji do V24
 
-Odbiór produkcyjny pozostaje częścią przełączenia kompletnego MVP.
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
-wersję profilu oraz stan kolejki. Bieżące przełączenie schematu prowadzi
-z produkcyjnego V11 do V22. V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
+wersję profilu oraz stan kolejki. Źródło działa na V18. Celem jest V24.
+V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
 i przypina je do rewizji ofert. V18 dodaje cache semantyczny, a V19 tabele
 budżetu AI. V20 dodaje cache oceny ogłoszeń, a V21 audyt zwolnienia blokad.
-V22 dodaje outbox rekomendacji Discord. Dostawcy pozostają wyłączeni. Odbiór obejmuje parser CV w wersji
+V22 dodaje outbox rekomendacji Discord, V23 routing profili, a V24 rejestr
+interakcji. Podczas testów migracji dostawcy pozostają wyłączeni.
+Odrębny odbiór MVP obejmuje parser CV w wersji
 2, import ręczny, kwalifikację, kolejkę, powiadomienia i zużycie zasobów.
 Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,
 odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
 
 Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
 `postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17.
-Etap 07A przygotowuje [instrukcję dla właściciela i narzędzia](pg17/README.md).
-[07B zaliczono 14.12.2026](pg17/README.md#wyniki-07b-z-14122026)
-w zakresie integralności danych, migracji Flyway i zasobów na QNAP.
-Produkcja działa na PostgreSQL 15.4 z Flyway V18. Pierwszy odbiór
-[07C.1 zakończył się wynikiem NO-GO](pg17/07C1-results.md). Przełączenie
-w 07C wymaga ponownego
-[odbioru 07C.1 na QNAP przy `hnsw.ef_search=200`](pg17/README.md#odbiór-zapytań-wektorowych-07c1).
-Po akceptacji wyniku obowiązuje osobna
-[procedura przełączenia i uzgodnienia zapisów przy rollbacku](pg17/README.md#przełączenie-produkcji-07c).
+07A zakończono, a [07B zaliczono na QNAP](pg17/README.md#wyniki-07b-z-14122026).
+Po [NO-GO pierwszego odbioru z 14.12.2026](pg17/07C1-results.md)
+zatwierdzono podział. [07C.1A](pg17/07C1A.md) obejmuje PG17 i start
+`be75e31` na kopii. Niezaliczone pomiary HNSW można oddzielić od migracji
+tylko po wykluczeniu aktywnych zależności biznesowych.
+[07C.2 i rollback](pg17/README.md#przełączenie-produkcji-07c2) dotyczą
+jednoczesnej aktualizacji z `2a0ea0c` i PG15.4/V18. Potrzebne są zakończony
+odbiór 07C.1A i osobna zgoda. Po stabilizacji 07C.3 pozostaje odłożony
+07C.1B z [pełnymi wymaganiami HNSW](pg17/README.md#kryteria-przed-pomiarem)
+przed ewentualną aktywacją.
 Domyślna wersja CI może się zmienić po przełączeniu.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 

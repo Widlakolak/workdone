@@ -474,16 +474,16 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] **07B - Migracja próbna na QNAP.** Integralność danych, Flyway V18 → V24
   i zasoby zaakceptowane na TS-451 14.12.2026.
   [Wyniki 07B](infra/pg17/README.md#wyniki-07b-z-14122026).
-- [ ] **07C.1 - Odbiór zapytań wektorowych.** [NO-GO na QNAP z 14.12.2026](infra/pg17/07C1-results.md).
-  [Diagnostyka i audyt zależności](infra/pg17/07C1-results.md#diagnostyka-po-korekcie-pomiaru)
-  zakończone w zakresie krótkich prób. Nadal wymagany
-  [ponowny odbiór przy `hnsw.ef_search=200`](infra/pg17/README.md#odbiór-zapytań-wektorowych-07c1).
-- [ ] **07C - Przełączenie produkcji.** Po odbiorze 07C.1 uzgodnić okno,
-  [przełączenie i rollback](infra/pg17/README.md#przełączenie-produkcji-07c).
-  Zachować PGDATA 15.4 i kopie. Zmienić domyślną wersję CI po pomyślnym
-  przełączeniu.
-  [Propozycja do osobnej akceptacji](infra/pg17/07C1-results.md#proponowana-kolejność)
-  zakłada potwierdzenie zależności wdrożonego i docelowego obrazu, odbiór
-  infrastruktury (A) i osobny odbiór danych oraz HNSW (B) przed aktywacją
-  wyszukiwania. Do decyzji właściciela warunki 07C pozostają bez zmian.
+- [ ] **07C.1A - Odbiór infrastruktury i backendu na QNAP.** Po
+  [NO-GO z 14.12.2026](infra/pg17/07C1-results.md) zatwierdzono podział zakresu.
+  [Próba PG17/V24](infra/pg17/07C1A.md) wymaga też wykluczenia zależności
+  biznesowych od badanego wyszukiwania, w tym u klientów zewnętrznych.
+- [ ] **07C.2 - Przełączenie produkcji.** Dopiero po 07C.1A i osobnej zgodzie
+  na [zmianę bazy i backendu](infra/pg17/README.md#przełączenie-produkcji-07c2).
+  Zachować PGDATA 15.4, kopie i możliwość powrotu.
+- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Uzgodnić zapisy, zweryfikować
+  cykl pracy i zasoby. Po udanym przełączeniu zmienić domyślną wersję CI.
+- [ ] **07C.1B - Audyt historycznych embeddingów i odbiór HNSW.** Odłożony
+  do czasu przed aktywacją. [Kryteria](infra/pg17/README.md#kryteria-przed-pomiarem)
+  pozostają w mocy. Wyszukiwanie niezaliczone.
 - [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.
