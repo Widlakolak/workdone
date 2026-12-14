@@ -65,15 +65,19 @@ create_snapshot_pipe() {
     if command -v mkfifo >/dev/null 2>&1; then
         mkfifo -m 600 "$run/snapshot/pipe"
     else
-        security_options=$(d info --format '{{range .SecurityOptions}}{{println .}}{{end}}')
-        # Container UID 0 maps to the daemon user in rootless Docker.
-        case "$security_options" in
-            *name=rootless*) tool_user=0:0 ;;
-            *) tool_user=$(id -u):$(id -g) ;;
-        esac
         # Docker parses --mount as CSV. Quote the entire src field.
         mount_source=$(printf '%s' "$run/snapshot" | sed 's/"/""/g')
-        tool_container --user "$tool_user" --mount "type=bind,\"src=$mount_source\",dst=/snapshot" \
+        snapshot_mount="type=bind,\"src=$mount_source\",dst=/snapshot"
+        security_options=$(d info --format '{{range .SecurityOptions}}{{println .}}{{end}}')
+        case "$security_options" in
+            *name=rootless*|*name=userns*)
+                # Read the mapped owner from inside the container's user namespace.
+                tool_user=$(tool_container --mount "$snapshot_mount,readonly" \
+                    --entrypoint stat "$image" -c '%u:%g' /snapshot)
+                ;;
+            *) tool_user=$(id -u):$(id -g) ;;
+        esac
+        tool_container --user "$tool_user" --mount "$snapshot_mount" \
             --entrypoint mkfifo "$image" -m 600 /snapshot/pipe
     fi
     [ -p "$run/snapshot/pipe" ] || fail 'Could not create the snapshot FIFO on the host'
