@@ -53,7 +53,8 @@ i osobnego raportu. Wynik powtórki znajduje się w
   kodem 0, z 34 PASS w `results`, osobnym PASS preflight i 0 FAIL.
   Raport zachowuje statusy automatu, ręczne porównanie roli i ACL oraz
   mierzalne wyniki wpływu na host. Produkcyjne kontenery zachowały uptime,
-  a operator nie przekazał osobnej oceny responsywności pozostałych aplikacji.
+  a podczas prób nie zauważyłem spowolnienia ani problemów z pozostałymi
+  aplikacjami na QNAP (obserwacja operatora).
   [Raport automatyczny i dowody ręczne](07C1A.md#raport-07c1a-na-qnap)
 - Audyt efektywnej konfiguracji wykazał `LEGACY` i zatwierdzony profil.
   W oknie 85 min 49 s zakończył się jeden zaplanowany cykl ingestion.
@@ -65,7 +66,7 @@ i osobnego raportu. Wynik powtórki znajduje się w
   zakończyły się kodem 0. Zmierzono 26 s restore i 119 s do health,
   bez innych czynności operacyjnych. Uptime produkcji pozostał bez zmian.
   [Raport odtworzenia](07C1A.md#odtworzenie-rzeczywistego-archiwum-na-qnap)
-- Uzupełnienie PG17/V24 zaliczyło lokalnie scoring LEGACY i zapis na
+- Uzupełnienie PG17/V24 zaliczyło lokalnie i w [CI](https://github.com/Widlakolak/workdone/actions/runs/49380673496) scoring LEGACY i zapis na
   właściwej rewizji z przygotowanych wektorów. Rzeczywista inferencja pozostaje
   `NOT TESTED`. [Scoring LEGACY](07C1A.md#scoring-legacy-z-cache)
 - Po wznowieniu zapisów i efektów zewnętrznych obowiązuje odzyskanie na
