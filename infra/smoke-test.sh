@@ -247,7 +247,7 @@ run_java_probe_on() (
 if [ "$mode" = legacy-cache ]; then
     expect_migrations 24 workdone_clean
     expect_sql "$vector_version" workdone_clean -c "SELECT extversion FROM pg_extension WHERE extname='vector'"
-    run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-cache
+    run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-inference
     exit 0
 fi
 

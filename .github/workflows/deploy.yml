@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       postgres:
-        description: Bazy do regresji lub sam test LEGACY z cache
+        description: Bazy do regresji lub celowana lokalna inferencja LEGACY na PG17
         type: choice
         default: '15.4'
         options: ['15.4', '17', both, '17-legacy-cache']

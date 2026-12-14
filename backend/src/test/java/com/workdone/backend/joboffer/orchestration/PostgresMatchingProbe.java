@@ -25,7 +25,6 @@ import com.workdone.backend.joboffer.analysis.FreshnessSignalService;
 import com.workdone.backend.joboffer.analysis.JuniorSignalService;
 import com.workdone.backend.joboffer.analysis.LocationGuard;
 import com.workdone.backend.joboffer.analysis.LocationSignalService;
-import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.analysis.MustHaveGroupConfig;
 import com.workdone.backend.joboffer.analysis.OfferAnalysisFacade;
 import com.workdone.backend.joboffer.analysis.OfferClassificationService;
@@ -71,6 +70,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Optional;
@@ -104,7 +104,8 @@ public final class PostgresMatchingProbe {
         var env = System.getenv();
         var source = new DriverManagerDataSource("jdbc:postgresql://" + env.get("DB_HOST") + ":"
                 + env.get("DB_PORT") + "/" + env.get("DB_NAME"), env.get("DB_USERNAME"), env.get("DB_PASSWORD"));
-        boolean legacyCache = args.length == 1 && args[0].equals("legacy-cache");
+        boolean localInference = args.length == 1 && args[0].equals("legacy-inference");
+        boolean legacy = localInference || (args.length == 1 && args[0].equals("legacy-cache"));
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(DataSource.class, () -> source);
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(source));
@@ -113,9 +114,9 @@ public final class PostgresMatchingProbe {
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper().registerModule(new JavaTimeModule())
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                    "matching-fixture", java.util.Map.of("workdone.semantic.enabled", Boolean.toString(!legacyCache),
-                            "workdone.discord.instant.enabled", Boolean.toString(!legacyCache))));
-            var webhook = new WorkDoneProperties.Webhook(!legacyCache, null);
+                    "matching-fixture", java.util.Map.of("workdone.semantic.enabled", Boolean.toString(!legacy),
+                            "workdone.discord.instant.enabled", Boolean.toString(!legacy))));
+            var webhook = new WorkDoneProperties.Webhook(!legacy, null);
             context.registerBean(DiscordDestination.class, () -> new DiscordDestination(new WorkDoneProperties(
                     null, null, null, new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null)));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
@@ -123,8 +124,8 @@ public final class PostgresMatchingProbe {
                     SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);
             context.refresh();
             var probe = new PostgresMatchingProbe(context);
-            if (legacyCache) {
-                probe.legacyCache();
+            if (legacy) {
+                probe.legacyCache(localInference);
                 return;
             }
             if (args.length > 0) probe.restarted();
@@ -133,12 +134,13 @@ public final class PostgresMatchingProbe {
         }
     }
 
-    private void legacyCache() {
+    private void legacyCache(boolean localInference) {
         check(jdbc.queryForObject("""
                 SELECT current_setting('server_version_num')::int / 10000 = 17
                    AND (SELECT max(version::int) FROM flyway_schema_history WHERE success) = 24
                    AND NOT EXISTS (SELECT FROM offer_lifecycle)
                    AND NOT EXISTS (SELECT FROM active_candidate_profile)
+                   AND NOT EXISTS (SELECT FROM embedding_cache)
                 """, Boolean.class), "LEGACY cache probe requires a clean PG17/V24 fixture");
 
         var defaults = configs.active().revision().configuration();
@@ -162,35 +164,24 @@ public final class PostgresMatchingProbe {
                 return vector;
             }
         };
-        float[] candidateVector = new float[1024];
-        candidateVector[0] = 1;
-        float[] offerVector = new float[1024];
-        offerVector[0] = 3;
-        offerVector[1] = 4;
         String candidateKey = "fixture-candidate:" + approved.version();
         String offerKey = "local-v1:" + DigestUtils.md5DigestAsHex(offerInput.getBytes(StandardCharsets.UTF_8));
-        cache.put(candidateKey, candidateVector);
-        cache.put(offerKey, offerVector);
 
-        var noInference = new LocalHashEmbeddingModel() {
+        var inferenceInputs = new ArrayList<String>();
+        var model = new LocalHashEmbeddingModel() {
             @Override public float[] embed(String text) {
-                throw new AssertionError("LEGACY unexpectedly called the embedding model");
+                check(localInference, "LEGACY unexpectedly called the embedding model");
+                inferenceInputs.add(text);
+                return super.embed(text);
             }
 
             @Override public EmbeddingResponse call(EmbeddingRequest request) {
                 throw new AssertionError("LEGACY unexpectedly called the embedding model");
             }
         };
-        // Supply the prepared representation at the boundary of the production in-memory candidate cache.
-        var candidate = new CandidateProfileService(candidates, null, noInference, null) {
-            @Override public synchronized Optional<Representation> approvedRepresentation() {
-                var pointer = candidates.active().orElseThrow();
-                var version = candidates.version(pointer.version());
-                return Optional.of(new Representation(pointer.version(), version.representationVersion(),
-                        cache.get("fixture-candidate:" + pointer.version()).orElseThrow()));
-            }
-        };
-        var embeddings = new OfferEmbeddingService(noInference, content, cache);
+        var candidate = localInference ? new CandidateProfileService(candidates, null, model, null)
+                : preparedCandidate(cache, model, candidateKey, offerKey);
+        var embeddings = new OfferEmbeddingService(model, content, cache);
         var config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), configs);
         var groups = new MustHaveGroupConfig();
         var rules = new OfferMatchingService(groups, config);
@@ -209,7 +200,8 @@ public final class PostgresMatchingProbe {
                 throw new AssertionError("LEGACY unexpectedly wrote to the vector store");
             }
         };
-        var processor = new OfferProcessor(vectorMath, new OfferClassificationService(config), priority,
+        var classification = new OfferClassificationService(config);
+        var processor = new OfferProcessor(vectorMath, classification, priority,
                 new OfferAnalysisFacade(Optional.empty()), rules, config);
         var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null, null), new StandardEnvironment());
         var cycle = new OfferIngestionOrchestrator(List.of(), enricher, offers, processor, candidate,
@@ -218,7 +210,6 @@ public final class PostgresMatchingProbe {
         cycle.initializeStructuredMatching(matching);
         cycle.runIngestion();
 
-        check(hits.equals(List.of(candidateKey, offerKey)), "LEGACY did not use both prepared cache entries");
         var report = cycle.lastReport();
         check(report.completed() && report.matchingMode() == SettingsSnapshot.MatchingMode.LEGACY
                 && report.configurationRevision() == active.revision().revision()
@@ -226,24 +217,88 @@ public final class PostgresMatchingProbe {
                 && report.processed() == 1 && report.resumed() == 1 && report.returnedOffers() == 0
                 && report.localOnly() == 1 && report.aiAttempts() == 0 && report.aiCached() == 0
                 && report.providers().values().stream().allMatch(provider -> provider.total().counts().get(REQUESTS) == 0),
-                "LEGACY did not score exactly one cached offer offline");
-        // Cosine is 3/5. Remote adds 20 and matching all must-have requirements adds 10.
+                "LEGACY did not score exactly one offer offline");
+        double expectedMatching = 60;
+        if (localInference) {
+            var version = candidates.version(approved.version());
+            var inputs = List.of(CandidateReview.matchingText(version.entries()), offerInput);
+            check(hits.isEmpty() && inferenceInputs.equals(inputs),
+                    "LEGACY did not infer the approved profile and offer from an empty cache");
+            var representation = candidate.approvedRepresentation().orElseThrow();
+            check(representation.version() == approved.version()
+                    && representation.algorithmVersion() == version.representationVersion(),
+                    "Wrong approved profile representation");
+            var cachedOffer = cache.get(offerKey).orElseThrow();
+            hits.clear();
+            check(Arrays.equals(cachedOffer, embeddings.embed(offerInput)) && hits.equals(List.of(offerKey))
+                    && candidate.approvedRepresentation().orElseThrow() == representation
+                    && inferenceInputs.equals(inputs), "LEGACY did not reuse both embeddings");
+            expectedMatching = normalizedMatching(representation.vector(), cachedOffer);
+        } else {
+            check(hits.equals(List.of(candidateKey, offerKey)), "LEGACY did not use both prepared cache entries");
+        }
+        // Remote adds 20 (halved below 50), and matching all must-have requirements adds 10.
+        double expectedPriority = Math.min(100, expectedMatching + (expectedMatching < 50 ? 10 : 20) + 10);
         check(jdbc.queryForObject("""
                 SELECT l.processing_state='PROCESSED' AND l.attempts=1
-                    AND abs(l.matching_score-60) < 1e-8 AND abs(l.priority_score-90) < 1e-8
+                    AND abs(l.matching_score-?) < 1e-5 AND abs(l.priority_score-?) < 1e-5
                     AND l.recommendation_band=? AND l.notification_state='NOT_SENT'
                 FROM offer_lifecycle l JOIN offer_content_revision r
                   ON r.offer_id=l.offer_id AND r.id=l.current_revision_id
                 WHERE l.offer_id=? AND r.id=?
-                """, Boolean.class, MatchingBand.INSTANT.name(), observation.offerId(), observation.revisionId()),
-                "Wrong score, offer or revision");
+                """, Boolean.class, expectedMatching, expectedPriority, classification.classify(expectedPriority).name(),
+                observation.offerId(), observation.revisionId()),
+                "Wrong score, offer or revision (expected " + expectedMatching + "/" + expectedPriority + ")");
         check(jdbc.queryForObject("""
                 SELECT NOT EXISTS (SELECT FROM notification_outbox)
                    AND NOT EXISTS (SELECT FROM vector_store)
-                   AND (SELECT count(*) FROM embedding_cache WHERE vector_dims(vector)=1024) = 2
-                """, Boolean.class), "LEGACY probe produced unexpected side effects");
+                   AND (SELECT count(*) FROM embedding_cache) = ?
+                """, Boolean.class, localInference ? 1 : 2), "LEGACY probe produced unexpected side effects");
+        if (localInference) {
+            System.out.printf(java.util.Locale.ROOT, "PASS LEGACY local inference on PG17/V24. "
+                    + "Two unit 1024D vectors reused, matching=%.6f, priority=%.6f, "
+                    + "correct offer and revision, zero external calls and notifications.%n", expectedMatching, expectedPriority);
+            return;
+        }
         System.out.println("PASS LEGACY cache on PG17/V24. Two 1024D cache hits, matching=60, priority=90,"
                 + " correct offer and revision, zero inference and notifications.");
+    }
+
+    private CandidateProfileService preparedCandidate(JdbcEmbeddingCacheStore cache, LocalHashEmbeddingModel model,
+                                                       String candidateKey, String offerKey) {
+        float[] candidateVector = new float[1024];
+        candidateVector[0] = 1;
+        float[] offerVector = new float[1024];
+        offerVector[0] = 3;
+        offerVector[1] = 4;
+        cache.put(candidateKey, candidateVector);
+        cache.put(offerKey, offerVector);
+        // Supply the prepared representation at the boundary of the production in-memory candidate cache.
+        return new CandidateProfileService(candidates, null, model, null) {
+            @Override public synchronized Optional<Representation> approvedRepresentation() {
+                var pointer = candidates.active().orElseThrow();
+                var version = candidates.version(pointer.version());
+                return Optional.of(new Representation(pointer.version(), version.representationVersion(),
+                        cache.get(candidateKey).orElseThrow()));
+            }
+        };
+    }
+
+    private static double normalizedMatching(float[] candidate, float[] offer) {
+        check(candidate.length == 1024 && offer.length == 1024, "Expected two 1024D vectors");
+        double dot = 0;
+        double candidateNormSquared = 0;
+        double offerNormSquared = 0;
+        for (int i = 0; i < candidate.length; i++) {
+            check(Float.isFinite(candidate[i]) && Float.isFinite(offer[i]), "Non-finite embedding value");
+            dot += (double) candidate[i] * offer[i];
+            candidateNormSquared += (double) candidate[i] * candidate[i];
+            offerNormSquared += (double) offer[i] * offer[i];
+        }
+        check(Math.abs(candidateNormSquared - 1) < 1e-6 && Math.abs(offerNormSquared - 1) < 1e-6,
+                "Expected two unit embeddings");
+        check(dot > 0 && dot < 1, "Expected a nontrivial match between the synthetic profile and offer");
+        return 100 * dot / Math.sqrt(candidateNormSquared * offerNormSquared);
     }
 
     private static EmbeddingIdentity identity(char tokenizer) {
