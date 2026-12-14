@@ -281,9 +281,11 @@ odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
 Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
 `postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17.
 Etap 07A przygotowuje [instrukcję dla właściciela i narzędzia](pg17/README.md).
-W etapie 07B właściciel odtwarza dane w osobnym klastrze 17, weryfikuje
-Flyway oraz mierzy zasoby na QNAP. Po odbiorze 07B można zaplanować
-przełączenie produkcji. Domyślna wersja CI może się zmienić po przełączeniu.
+[07B zaliczono 14.12.2026](pg17/README.md#wyniki-07b-z-14122026)
+w zakresie integralności danych, migracji Flyway i zasobów na QNAP.
+Produkcja działa na PostgreSQL 15.4 z Flyway V18. Przełączenie w 07C wymaga
+[odbioru jakości i czasu zapytań aplikacji przy `hnsw.ef_search=200`](pg17/README.md#odbiór-hnsw-przed-przełączeniem).
+Domyślna wersja CI może się zmienić po przełączeniu.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
 

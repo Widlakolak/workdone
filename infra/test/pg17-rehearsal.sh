@@ -6,6 +6,7 @@ backend=${1:?Usage: pg17-rehearsal.sh LOCAL_BACKEND_IMAGE PG17_FIXTURE_IMAGE}
 pg17=${2:?Provide the PostgreSQL 17 fixture image from the regression workflow}
 pg15=ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
 scratch=$(mktemp -d)
+qts_parent="$scratch/QTS, fixture"
 source=workdone-pg15-fixture-$$
 app=$source-backend
 password=synthetic-db-password-for-07a
@@ -19,7 +20,7 @@ cleanup() {
     if [ "$result" -ne 0 ]; then
         printf 'PostgreSQL 17 rehearsal fixture failed. Diagnostics: %s\n' "$scratch" >&2
         d logs --tail 20 "$app" >&2 2>/dev/null || true
-        for log in "$scratch"/workdone-pg17-*/*.log; do
+        for log in "$qts_parent"/workdone-pg17-*/*.log; do
             case "$log" in */preflight.log) continue;; esac
             [ ! -s "$log" ] || tail -20 "$log" >&2
         done
@@ -29,7 +30,7 @@ cleanup() {
     if [ "$result" -eq 0 ]; then
         # Both PostgreSQL mounts are disposable CI fixtures under this mktemp directory.
         d run --rm --pull never --network none --entrypoint sh -v "$scratch:/fixture" "$pg17" \
-            -ec 'rm -rf /fixture/pg15 /fixture/workdone-pg17-*' >/dev/null
+            -ec 'rm -rf /fixture/pg15 "/fixture/QTS, fixture"' >/dev/null
         rm -rf "$scratch"
     fi
 }
@@ -88,8 +89,17 @@ reject 'Unreviewed extension pgcrypto version 1.3 in schema public' prepare "$so
 
 ln -s "$scratch/pg15" "$scratch/production-alias"
 reject 'inside PGDATA' prepare "$source" workdone fixture "$scratch/production-alias" "$backend"
-run=$(rehearse prepare "$source" workdone fixture "$scratch" "$backend")
-rehearse backup "$run"
+
+# Simulate QTS without git, od or mkfifo. Leave the host PATH intact outside prepare/backup.
+qts_path=$scratch/qts-bin
+mkdir "$qts_path" "$qts_parent"
+for utility in awk basename cat cut date df dirname docker grep id mkdir mktemp readlink rm rmdir sed seq sha256sum sh sleep stat tr uname wc; do
+    ln -s "$(command -v "$utility")" "$qts_path/$utility"
+done
+run=$(PATH="$qts_path" rehearse prepare "$source" workdone fixture "$qts_parent" "$backend")
+[ "$(stat -c '%a:%s' "$run/password")" = 600:64 ]
+PATH="$qts_path" rehearse backup "$run"
+test ! -e "$run/snapshot"
 
 # A different checksum prevents startup. An existing PGDATA or alias is rejected too.
 mv "$run/workdone.dump.sha256" "$run/checksum.original"
@@ -106,9 +116,14 @@ target=$(cat "$run/target.id")
 grep -Fxq "$(printf 'extension\thstore\t1.8')" "$run/restored.validation"
 grep -Fq "$(printf 'state\tnotification_outbox.state\tUNKNOWN\t1')" "$run/restored.tsv"
 grep -Fq "$(printf 'state\toffer_ai_attempt.state\tUNKNOWN\t1')" "$run/restored.tsv"
+pgdata_permissions=$(stat -c '%u:%g:%a' "$run/pgdata")
+pgdata_size=$(rehearse size "$run")
+printf '%s\n' "$pgdata_size" | grep -Eq '^[1-9][0-9]*[[:space:]]+/var/lib/postgresql/data$'
+[ "$(stat -c '%u:%g:%a' "$run/pgdata")" = "$pgdata_permissions" ]
 reject 'Target already exists' restore "$run"
 
 d inspect --format '{{.Id}}' "$source" > "$run/target.id"
+reject 'production container cannot be the target' size "$run"
 reject 'production container cannot be the target' stop "$run"
 printf '%s\n' "$target" > "$run/target.id"
 
