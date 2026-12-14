@@ -69,6 +69,7 @@ jobs:
           sh -n infra/load-tested-image.sh
           sh -n infra/publish-image.sh
           sh infra/release-test.sh
+          sh infra/test/pg17-accept.sh
           python3 infra/ci-regression-mode-test.py
       - name: Test the optional worker with synthetic inputs
         run: |

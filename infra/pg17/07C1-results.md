@@ -11,6 +11,40 @@ jest zatrzymany.
 z 14.12.2026 pozostają w historii. [Odbiór techniczny](07C1A.md)
 jest otwarty. Brak zgody na przełączenie i na aktywację wyszukiwania.
 
+## Pierwsza próba 07C.1A na QNAP
+
+**Przerwana, 07C.1A pozostaje otwarty.** Narzędzia z commitu
+`7b1c85ea269df6d3cf0c5e123be3ffaa95a7c525`. Preflight przeszedł.
+Przed startem backendu automat zapisał `PASS` dla `server`,
+`extensions`, `flyway`, `dimensions`, `indexes`, `role`, `v19_v24`,
+`offers`, `cache` i `before-integrity`. Następnie zapisał
+`FAIL resources-or-stop` i `FAIL backend`. Backend został zatrzymany
+przed health UP. Testy po starcie i kontrole integralności po zatrzymaniu
+pozostają NOT TESTED.
+
+Ostatnia próbka o 18:25:19 UTC 14.12.2026 miała `MemAvailable=4046692 KiB`,
+`SwapTotal=24009972 KiB` i `SwapFree=24009708 KiB`. Warunek równości
+`SwapTotal` i `SwapFree` przerwał próbę przy 264 KiB zajętego swapu.
+Po zatrzymaniu odczytano `MemAvailable=4213996 KiB`,
+`SwapCached=24 KiB` i tę samą zajętość swapu. Przez dodatkowe 10 s
+`pswpin=0` i `pswpout=14` pozostały stałe. Pliku `STOP` nie było.
+Źródło zajęcia swapu pozostaje nieustalone. Brak dowodów na przeciążenie
+pamięci lub błąd backendu.
+
+Backend zakończył się kodem 143, PostgreSQL i copier kodem 0. Nie
+stwierdzono OOM, restartów ani pozostawionej blokady. Kontenery
+produkcyjne działały poprawnie. Ręczne porównanie produkcji i kopii PG17
+potwierdziło zgodne role, właścicieli, ACL i efektywne uprawnienia.
+W sprawdzonym zakresie nie było niestandardowych ról ani grantów.
+Baza nie publikowała portów, a wewnętrzna sieć obejmowała tylko backend
+i PostgreSQL WorkDone. Poza backendem obserwowano ręczne polecenia
+diagnostyczne przez SSH. W ok. dwóch minutach obserwacji liczniki
+`idx_offers_embedding=0` i `spring_ai_vector_index=12` nie wzrosły.
+Pełny cykl aplikacji pozostaje do sprawdzenia.
+
+Powtórka wymaga [narzędzi z poprawionym monitoringiem](07C1A.md#próba-na-qnap)
+i osobnego raportu.
+
 ## Pierwszy odbiór
 
 Pomiar wykonano dla commitu `ff9af549c051acea234ad6048285405e206c04f3`.

@@ -14,12 +14,71 @@ check_image() {
     [ "$(sha256sum "$here/no-scheduling.xml" | cut -d ' ' -f1)" = "$xml_hash" ] || fail 'Unexpected scheduler XML'
 }
 
-memory_check() {
-    awk -v floor="$1" '/^MemAvailable:/ {ram=$2} /^SwapFree:/ {free=$2; f=1}
-        /^SwapTotal:/ {total=$2; t=1} END {print ram, total, free; exit !(ram>=floor && t && f && total==free)}'
+resource_page_size() {
+    # Some QTS installations lack getconf. The shell's stack uses base pages.
+    page_bytes=$(getconf PAGESIZE 2>/dev/null) ||
+        page_bytes=$(awk '/^[[:xdigit:]]+-[[:xdigit:]]+ / {stack=($NF=="[stack]")}
+            stack && $1=="KernelPageSize:" && $2 ~ /^[1-9][0-9]*$/ && $3=="kB" && NF==3 {
+                print $2*1024
+            }' "/proc/$$/smaps") || return 1
+    case "$page_bytes" in
+        1024|2048|4096|8192|16384|32768|65536) page_kib=$((page_bytes / 1024)) ;;
+        *) return 1 ;;
+    esac
 }
 
-ram_ok() { memory_check "$1" < /proc/meminfo; }
+parse_resource_sample() {
+    # Keep counters exact in awk and reject missing, duplicate or malformed fields.
+    awk '
+        function uint(s) {return s ~ /^(0|[1-9][0-9]*)$/ && length(s)<=15}
+        FILENAME==ARGV[1] && $1 ~ /^(MemAvailable:|SwapTotal:|SwapFree:)$/ {
+            if (++seen[$1]!=1 || NF!=3 || !uint($2) || $3!="kB") bad=1
+            mem[$1]=$2+0
+        }
+        FILENAME==ARGV[2] && $1 ~ /^(pswpin|pswpout)$/ {
+            if (++seen[$1]!=1 || NF!=2 || !uint($2)) bad=1
+            pages[$1]=$2+0
+        }
+        FILENAME==ARGV[3] {
+            if (++clocks!=1 || NF!=2 || split($1, t, "[.]")!=2 ||
+                !uint(t[1]) || length(t[1])>13 || t[2] !~ /^[0-9][0-9]$/) bad=1
+        }
+        END {
+            ram=mem["MemAvailable:"]; total=mem["SwapTotal:"]; free=mem["SwapFree:"]
+            if (bad || !seen["MemAvailable:"] || !seen["SwapTotal:"] || !seen["SwapFree:"] ||
+                !seen["pswpin"] || !seen["pswpout"] || clocks!=1 || free>total) exit 1
+            printf "%.0f %.0f %.0f %.0f %.0f %.0f %.0f\n", ram, total, free, total-free,
+                pages["pswpin"], pages["pswpout"], t[1]*100+t[2]
+        }' "$@"
+}
+
+read_resource_sample() {
+    values=$(parse_resource_sample /proc/meminfo /proc/vmstat /proc/uptime) || return 1
+    read -r mem_available swap_total swap_free swap_used swap_in swap_out uptime_cs <<EOF_RESOURCES
+$values
+EOF_RESOURCES
+}
+
+resource_baseline() {
+    resource_failure=invalid-resource-sample
+    resource_page_size && read_resource_sample || return 1
+    if [ "$mem_available" -lt 2359296 ]; then resource_failure=insufficient-memory; return 1; fi
+    if [ "$swap_used" -gt 4096 ]; then resource_failure=excessive-initial-swap; return 1; fi
+    initial_swap=$swap_used
+    initial_total=$swap_total
+    initial_uptime=$uptime_cs
+    previous_uptime=$uptime_cs
+    previous_in=$swap_in
+    previous_out=$swap_out
+    previous_activity=0
+}
+
+write_resource_sample() {
+    sample_utc=$(date -u +%FT%TZ) && awk '/^cpu / {print; n++} END {exit (n!=1)}' /proc/stat &&
+        printf '%s uptime_cs=%s MemAvailable=%s SwapTotal=%s SwapFree=%s SwapUsed=%s initial_swap=%s pswpin=%s pswpout=%s page_kib=%s\n' \
+            "$sample_utc" "$uptime_cs" "$mem_available" "$swap_total" "$swap_free" "$swap_used" \
+            "$initial_swap" "$swap_in" "$swap_out" "$page_kib"
+}
 
 preflight_accept() {
     check_stopped
@@ -39,7 +98,10 @@ preflight_accept() {
         LC_ALL=C pg_controldata | grep -Eq "^Database cluster state: +shut down$"
     ' || fail 'Cold copy requires a cleanly stopped, self-contained PGDATA'
     space_check
-    ram_ok 2359296 || fail 'Require 1280 MiB reserve plus both limits and no swap in use'
+    if ! resource_baseline; then
+        printf 'FAIL %s\n' "$resource_failure" >&2
+        exit 1
+    fi
 }
 
 # Only IDs returned by our own docker create. Never stop the original session.
@@ -79,18 +141,41 @@ live() {
 }
 pass() { printf 'PASS %s\n' "$1" >> "$trial/results"; }
 sample() {
-    date -u +%FT%TZ
-    awk '/^cpu /' /proc/stat
-    ram_ok 1310720 || return 1
-    [ "$(($(date +%s)-begin))" -lt 900 ] || return 1
-    [ ! -f "$trial/STOP" ] || return 1
+    if [ -f "$trial/STOP" ]; then resource_failure=manual-stop; return 1; fi
+    resource_failure=invalid-resource-sample
+    read_resource_sample && write_resource_sample >> "$trial/host" || return 1
+    result=$(printf '%s\n' "$values" | awk -v initial_swap="$initial_swap" -v total="$initial_total" \
+        -v start="$initial_uptime" -v last="$previous_uptime" -v pin="$previous_in" \
+        -v pout="$previous_out" -v active="$previous_activity" -v page="$page_kib" '
+        {
+            elapsed=$7-last; in_pages=$5-pin; out_pages=$6-pout
+            traffic=in_pages+out_pages
+            if ($2!=total || elapsed<=0 || in_pages<0 || out_pages<0) print "invalid-resource-sample"
+            else if ($7-start>=90000) print "timeout"
+            else if (elapsed>600) print "invalid-resource-sample"
+            else if ($1<1310720) print "insufficient-memory"
+            else if ($4-initial_swap>4096) print "excessive-swap-growth"
+            else if (traffic*page*100>=1024*elapsed || (traffic>0 && active)) print "active-swapping"
+            else print (traffic>0 ? 1 : 0)
+        }') || return 1
+    case "$result" in
+        0|1) previous_activity=$result ;;
+        *) resource_failure=${result:-invalid-resource-sample}; return 1 ;;
+    esac
+    previous_uptime=$uptime_cs
+    previous_in=$swap_in
+    previous_out=$swap_out
 }
 monitor() {
-    while sample; do
-        sleep 2
+    while sleep 2; do
+        final_sample=0
+        if [ -f "$trial/monitor.done" ]; then final_sample=1; fi
+        sample || break
+        if [ "$final_sample" -eq 1 ]; then return 0; fi
     done
-    echo 'FAIL resources-or-stop' >> "$trial/results"
+    printf 'FAIL %s\n' "$resource_failure" >> "$trial/results" || :
     kill -TERM "$$"
+    return 1
 }
 stats() {
     live "$pg"
@@ -294,8 +379,11 @@ acceptance() {
     mkdir "$trial/client"
     export DOCKER_CONFIG="$trial/client"
     (cd "$here" && sha256sum accept.sh rehearse.sh accept.sql no-scheduling.xml extensions.sql snapshot.sql) > "$trial/tools.sha256"
-    begin=$(date +%s)
-    monitor > "$trial/host" &
+    write_resource_sample > "$trial/host" || {
+        printf 'FAIL invalid-resource-sample\n' >> "$trial/results"
+        exit 1
+    }
+    monitor &
     watcher=$!
     copy_cluster
     phase=pg
@@ -326,7 +414,13 @@ acceptance() {
         echo "$id $state" >> "$trial/states"
         case "$state" in 0/false/0) ;; 143/false/0) [ "$id" = "$app" ] || fail 'PG shutdown failed' ;; *) fail 'Abnormal shutdown' ;; esac
     done
-    sample >> "$trial/host"
+    # Keep the watcher's counter history through the final sample.
+    touch "$trial/monitor.done"
+    wait "$watcher" || {
+        printf 'FAIL invalid-resource-sample\n' >> "$trial/results"
+        exit 1
+    }
+    unset watcher
     check_checksum
     pass catalog-and-shutdown
     printf '%s\n' 'INCONCLUSIVE external-clients' 'INCONCLUSIVE source-acl' 'INCONCLUSIVE host-impact' \
