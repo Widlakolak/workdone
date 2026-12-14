@@ -861,6 +861,9 @@ verify_fixture_logging() {
 
 verify_fixture_logging
 if [ "$mode" = full ]; then
+    if [ "$vector_version" = 0.8.2 ]; then
+        run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-cache
+    fi
     # Starsze obrazy wymagają aktywnej rewizji zapisanej przed dodaniem pola matchingMode.
     activation_version=$(sql "$regression_database" -c 'SELECT activation_version FROM active_configuration')
     request 200 --header="$owner" --header='Content-Type: application/json' \
@@ -870,8 +873,5 @@ if [ "$mode" = full ]; then
     verify_previous_images
     verify_fixture_logging
     verify_backup_restoration
-    if [ "$vector_version" = 0.8.2 ]; then
-        run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-cache
-    fi
 fi
 printf 'WorkDone %s PostgreSQL regression passed.\n' "$mode"
