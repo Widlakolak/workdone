@@ -1,8 +1,8 @@
 # PostgreSQL 15 → 17 na QNAP TS-451
 
 07A przygotował próbę logiczną. 07B zaliczono na QNAP 14.12.2026
-w zakresie integralności danych i zasobów. 07C.1 przygotowuje odbiór
-zapytań wektorowych. Przełączenie produkcji wymaga wyniku z QNAP,
+w zakresie integralności danych i zasobów. [07C.1 ma status NO-GO](07C1-results.md).
+Przełączenie produkcji wymaga ponownego odbioru na QNAP,
 osobnego okna i decyzji właściciela.
 [Bieżące wdrożenie](../DEPLOYMENT.md)
 
@@ -70,12 +70,14 @@ test "${#COMMIT}" -eq 40
 TOOLS_PARENT='/bezwzgledna/sciezka/do/prywatnego/katalogu'
 TOOLS=$(mktemp -d "$TOOLS_PARENT/workdone-tools-XXXXXXXX")
 mkdir -p "$TOOLS/infra/pg17"
-for file in rehearse.sh compose.yml extensions.sql snapshot.sql validate.sql vector-acceptance.sql; do
+for file in rehearse.sh compose.yml extensions.sql snapshot.sql validate.sql \
+    vector-acceptance.sql vector-inventory.sql vector-sample.awk vector-compare.awk; do
   curl --fail --silent --show-error --proto '=https' \
     "https://raw.githubusercontent.com/Widlakolak/workdone/$COMMIT/infra/pg17/$file" \
     --output "$TOOLS/infra/pg17/$file"
   test -s "$TOOLS/infra/pg17/$file"
 done
+printf '%s\n' "$COMMIT" > "$TOOLS/commit"
 sh -n "$TOOLS/infra/pg17/rehearse.sh"
 cd "$TOOLS"
 ```
@@ -284,9 +286,9 @@ i limitami nadal wymagają pomiaru.
 
 ## Odbiór zapytań wektorowych (07C.1)
 
-**Status: procedura do wykonania na QNAP.** Wynik 07B dla `job_offers`
-i top 10 pozostaje pomiarem pomocniczym. Poniższe kryteria zatwierdza
-właściciel przed uruchomieniem pomiarów na danych z NAS-a.
+**NO-GO po odbiorze na TS-451 z 14.12.2026.** Potwierdzono brak
+trafień i przekroczenia czasu. Pokrycie dodatnich przypadków z cache
+pozostaje nierozstrzygnięte. [Wyniki, audyt, hipotezy i warianty deduplikacji](07C1-results.md)
 
 ### Zapytania w kodzie WorkDone
 
@@ -296,15 +298,13 @@ właściciel przed uruchomieniem pomiarów na danych z NAS-a.
 | `OfferVectorStore.findSimilarOfferIds(String, …)` → Spring AI 2.0.0-M4 | `vector_store`, filtr `embedding <=> q < 1 - threshold`. Kod nie przekazuje wyrażenia filtrującego metadane. | Odległość cosinusowa rosnąco, `topK` i próg przekazuje wywołujący. |
 | Bieżące przyjmowanie ofert i scoring | Identyfikacja oferty po ID źródłowym lub URL. Odczyty cache po kluczach. `OfferProcessor` liczy cosinus w Javie, podobnie opcjonalny `SemanticService` z cache 384D. | Brak zapytania HNSW w tych ścieżkach. |
 
-Na `main` z PR #42 deduplikacja wektorowa oraz wariant tekstowy nie mają
-wywołujących w kodzie produkcyjnym. Na tym wydaniu nie ma więc zapytania
-HNSW obsługującego bieżący ruch. Do odbioru odtwarzamy istniejące SQL
-deduplikacji z parametrami określonymi w serwisie i zapisujemy to
-ograniczenie. Wariant tekstowy nie ma ustalonych parametrów aplikacji.
-`idx_offers_embedding` z próby 07B należy do `job_offers`. W tym pomiarze
-sprawdzamy osobny HNSW `vector_cosine_ops` na `vector_store.embedding` (1024D).
-Powiąż obraz wybrany do przyszłego wdrożenia z przeanalizowanym commitem.
-Jeżeli ma inne ścieżki wyszukiwania, uwzględnij ich SQL przed odbiorem.
+Po PR #42 żadna z obu metod wyszukiwania nie ma wywołania w bieżącym
+potoku produkcyjnym. Odtwarzane jest SQL deduplikacji z parametrami
+zdefiniowanymi w serwisie. Wariant tekstowy nie ma ustalonych parametrów.
+Test techniczny `validate.sql` dotyczy `idx_offers_embedding` na `job_offers`.
+Przedmiotem odbioru jest HNSW na `vector_store.embedding` (1024D).
+Przed przełączeniem trzeba sprawdzić, czy wybrany obraz backendu zachowuje
+te same ścieżki wyszukiwania.
 
 ### Kryteria przed pomiarem
 
@@ -316,102 +316,18 @@ Jeżeli ma inne ścieżki wyszukiwania, uwzględnij ich SQL przed odbiorem.
 | Czas pod filtrem | W każdym z dwóch przebiegów PG17 i dla każdej grupy wejść p95 planowania plus wykonania ≤ 100 ms dla zwykłego planera oraz HNSW, maksimum ≤ 250 ms. Dla zwykłego planera dodatkowo p95 PG17 ≤ max(2 × p95 PG15, p95 PG15 + 15 ms). Jako p95 PG15 przyjmij wyższy wynik z dwóch prób dla danej grupy. |
 | Zasoby i izolacja | Zero OOM, restartów, błędów i przekroczeń timeoutu. W próbkach host ma co najmniej 1280 MiB dostępnej pamięci, użycie swapu nie rośnie. Kontenery mieszczą się w 384 MiB i limicie 0,75 CPU. Brak incydentów produkcyjnych podczas próby. |
 
-Top 1 jest decyzją binarną, dlatego wymagamy pełnego pokrycia wyników
-oraz Recall@1 równego 1. Limity czasu to budżet pojedynczego SQL na TS-451,
-z niewielkim marginesem względnym dla krótkich zapytań. Czasy z bazy nie
-obejmują JDBC, puli połączeń ani modelu. Jeśli zbiór wejść nie daje
-wymaganego pokrycia, wynik jest nierozstrzygający. Zarchiwizowane wektory
-mają wspólny wymiar, a kopia może zawierać dane z różnych wersji modelu.
-Wnioski dotyczą zgodności między bazami na zachowanych danych, bez oceny
-jakości modelu. Właściciel ustala dalszy sposób odbioru przy niedostatecznej
-próbie lub niespójnej konfiguracji.
+Kompletność pod filtrem odpowiada decyzji o duplikacie. Recall@1
+dodatkowo ocenia ranking. Limity czasu dotyczą pojedynczego SQL na TS-451.
+Poza pomiarem pozostają JDBC, pula połączeń i model. Do zmiany zakresu
+odbioru wymagana jest osobna decyzja właściciela.
 
 ### Wykonanie na TS-451
 
-1. Użyj [procedury 07B](#próba-przez-ssh-07b) z zatwierdzonego commitu
-   07C.1. Na QTS pobierz również `vector-acceptance.sql` według instrukcji
-   bez Git. Mechanizmy zastępujące `od` i `mkfifo` pozostają w `rehearse.sh`.
-   Zacznij nową sesję. Przejdź `prepare`, `backup`, `verify`, `restore`,
-   `migrate` i zatwierdź różnice po Flyway. Na źródle wykonuj wyłącznie
-   odczyty przewidziane w 07B. Zweryfikuj miejsce na udziale i w magazynie
-   Dockera. Wybierz godzinę przy typowym obciążeniu bez równoległych
-   zadań administracyjnych i obserwuj produkcję.
-2. Ustal wartość odniesienia `hnsw.ef_search` dla produkcyjnej roli i bazy PG15
-   z konfiguracji wdrożenia lub w nowym połączeniu tej roli. Przed `SHOW`
-   odczytaj operator, np. `SELECT '[1,0]'::vector <=> '[0,1]'::vector;`.
-   Wartość domyślna w pgvector 0.5.1 to 40. Ustal, czy sesje aplikacji
-   nadpisują ustawienie. Zapisz stwierdzoną wartość w protokole.
-3. Uruchom dwa pomiary PG17. Zatrzymaj PG17 przed odtworzeniem kopii PG15.
-   Uruchom dwa pomiary odniesienia. Podstaw ustaloną wartość `PG15_EF`.
-   Skrypt zapisuje unikatowy katalog dla każdego podejścia.
-
-   ```sh
-   PG15_EF=40
-   PG17_FIRST=$(sh infra/pg17/rehearse.sh vectors "$RUN")
-   PG17_SECOND=$(sh infra/pg17/rehearse.sh vectors "$RUN")
-   sh infra/pg17/rehearse.sh stop "$RUN"
-   PG15_FIRST=$(sh infra/pg17/rehearse.sh vectors-reference "$RUN" "$PG15_EF")
-   PG15_SECOND=$(sh infra/pg17/rehearse.sh vectors-reference "$RUN" "$PG15_EF")
-   ```
-
-   `vectors` sprawdza kontener, lokalny obraz, brak sieci i portów oraz
-   mount z 07B. `vectors-reference` odtwarza ten sam dump w nowym kontenerze
-   z obrazu źródła, bez sieci, na nowym anonimowym wolumenie. Przed pomiarem
-   porównuje `restored.tsv` z `source.tsv`. Po zakończeniu usuwa własny
-   kontener z wolumenem. Po twardym przerwaniu sprawdź nazwę projektu,
-   etykietę `com.workdone.pg15.reference` i mount przed ręcznym usunięciem
-   pozostałości. W obu przypadkach `ANALYZE` aktualizuje statystyki tylko
-   na kopii. Same zapytania korzystają z jednej transakcji tylko do odczytu.
-   Jej ustawienia wygasają z połączeniem.
-
-   Do klastra PG17 dołącza wyłącznie Flyway z 07B. Pomiary wykonuje klient
-   `psql` w kontenerze bazy. Nie uruchamiaj backendu, workera, proxy,
-   harmonogramów, powiadomień ani usług AI. Nie podawaj produkcyjnego
-   `.env`, sekretów integracji ani katalogu CV. W razie wzrostu swapu,
-   spadku pamięci lub wpływu na produkcję przerwij próbę i sprawdź raport.
-4. Odczytaj ustawienia, rozkład filtra, wyniki, plany i podsumowania.
-   `measurement.ok` potwierdza zakończenie SQL. Wynik odbioru zapisz
-   osobno. Katalogi raportów zawierają dane pochodzące z produkcji.
-   Przechowuj je z ograniczonym dostępem i publikuj wyłącznie agregaty.
-
-   ```sh
-   for report in "$PG17_FIRST" "$PG17_SECOND" "$PG15_FIRST" "$PG15_SECOND"; do
-     test -f "$report/measurement.ok"
-     grep -E 'NOTICE:  (settings|corpus|summary) ' "$report/queries.log"
-     cat "$report/postgres.timing"
-   done
-   ```
-
-   `input` zawiera identyfikator wektora, liczbę kandydatów pod filtrem
-   oraz dystans najbliższego. `result` pokazuje liczbę wyników i zgodność
-   dla danego wejścia. Porównaj `input` między wersjami, z dopuszczalną
-   tolerancją dystansu. `plan` to pierwszy z trzech
-   `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON)`
-   po jednym wykonaniu rozgrzewającym na wejście i tryb. Sprawdź
-   `Index Name`, `Rows Removed by Filter`, bloki odczytane i trafienia
-   w bufor. Dla rozkładu czasu użyj `summary` oraz próbek zasobów
-   w `postgres.samples`. W raporcie pokaż wiersze z zerową liczbą
-   kandydatów, trafienia tuż przy progu i rozkład liczby wyników przed
-   filtrem i po nim. Sprawdź liczbę pustych wektorów i brakujących
-   identyfikatorów w `corpus`. Wyjaśnij anomalie przed akceptacją.
-
-Próba wybiera wektory deterministycznie po skrócie z zapisanej reprezentacji.
-Wektory z tabeli indeksowanej ćwiczą łatwe trafienia, także duplikaty
-wektorów. Wektory z cache ćwiczą zapytania bez identycznego wektora
-w indeksie. Zero i NULL nie wchodzą do próbki wejść. Filtr na tabeli
-wyników pozostaje identyczny jak w kodzie, także dla historycznych wierszy.
-Recall@1 liczymy na wejściach z dokładnym trafieniem. Dla remisu akceptujemy
-inny identyfikator oferty, jeżeli jego odległość mieści się w `1e-9` od
-dokładnego minimum i spełnia filtr. Puste wyniki podlegają kontroli
-kompletności, a w podsumowaniu bez trafień Recall@1 ma wartość `null`.
-Wariant bez filtra, z tym samym operatorem i limitem, służy wyłącznie
-do oceny wpływu progu. Jest raportowany osobno.
-
-Tryb `exact` wyłącza skany indeksowe. `planner` zachowuje ustawienia
-planera klienta. `hnsw` wyłącza preferencję dla skanu sekwencyjnego
-i sprawdza obecność HNSW w każdym planie. Jeżeli zwykły planer wybiera
-inne skanowanie, odczytaj jego wyniki i czasy. W protokole odnotuj, kiedy
-zachowanie HNSW potwierdza tylko przebieg wymuszony.
+[Diagnostyka krok po kroku](07C1-diagnostics.md) obejmuje wznowienie
+sesji 07B, odtworzenie próbki, porównanie konfiguracji na obu wersjach
+i dobór dodatkowych przypadków z cache. Pełny odbiór wymaga osobnego
+uruchomienia po analizie wyników. Do nowej sesji stosuje się kroki
+1-4 z [próby 07B](#próba-przez-ssh-07b) z aktualnym zestawem skryptów.
 
 ## Przełączenie produkcji (07C)
 

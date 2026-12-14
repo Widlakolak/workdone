@@ -5,6 +5,7 @@ infra=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
 backend=${1:?Usage: pg17-rehearsal.sh LOCAL_BACKEND_IMAGE PG17_FIXTURE_IMAGE}
 pg17=${2:?Provide the PostgreSQL 17 fixture image from the regression workflow}
 pg15=ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+sh "$infra/test/vector-sample.sh"
 scratch=$(mktemp -d)
 qts_parent="$scratch/QTS, fixture"
 source=workdone-pg15-fixture-$$
@@ -142,10 +143,17 @@ test -f "$run/flyway.verified"
 grep -Fq 'HNSW cosine query and extensions verified' "$run/migrated.validation"
 grep -Eq '^elapsed_seconds=[0-9]+$' "$run/flyway.timing"
 printf '%s\n' "$(d inspect --format '{{.Id}}' "$source")" > "$run/target.id"
-reject 'production container cannot be the target' vectors "$run"
+reference_id=$source reject 'production container cannot be the target' vectors "$run"
+reject 'production container cannot be the target' resume "$run"
+reject 'production container cannot be the target' probe-rebuild "$run" 200 16 64
 reject 'production container cannot be the target' vectors-reference "$run" 40
 printf '%s\n' "$target" > "$run/target.id"
 
+reject 'Expected a stopped rehearsal' resume "$run"
+reject 'Unsupported diagnostic ef_search' probe "$run" 1001 off
+reject 'Expected off, strict_order' probe "$run" 200 invalid
+reject 'Unsupported scan memory' probe "$run" 200 strict_order - 1000 32
+sh "$infra/test/vector-metrics.sh" "$target"
 pg17_report=$(rehearse vectors "$run")
 test -f "$pg17_report/measurement.ok"
 grep -F '"ef_search": 200' "$pg17_report/queries.log" | grep -F '"read_only": "on"' | grep -F '"iterative_scan": "off"'
@@ -158,7 +166,26 @@ summary "$pg17_report" exact filtered | grep -F '"hnsw_plans": 0'
 summary "$pg17_report" hnsw filtered | grep -F '"incomplete": 0' | grep -F '"positives": 1' |
     grep -F '"inputs": 3' | grep -F '"recall_at_1": 1' | grep -F '"hnsw_plans": 9'
 summary "$pg17_report" hnsw unfiltered | grep -F '"positives": 3'
-grep -F 'NOTICE:  input ' "$pg17_report/queries.log" | grep -F '"eligible": 0'
+grep -F '"outcome": "empty"' "$pg17_report/queries.log" > /dev/null
+grep -F '"extra_rows": 1' "$pg17_report/inventory.tsv"
+sha256sum "$run/archive.toc" "$pg17_report/queries.log" > "$scratch/old.sha256"
+rehearse stop "$run" >/dev/null
+reject 'Resume verified PG17' probe "$run" 200 off
+resume_report=$(rehearse resume "$run")
+cmp "$run/migrated.tsv" "$resume_report/resumed.tsv"
+survey=$(rehearse survey "$run" 0)
+awk -f "$infra/pg17/vector-sample.awk" "$survey/survey.tsv" > "$scratch/ids"
+strict=$(rehearse probe "$run" 100 strict_order "$scratch/ids" 5000 2)
+grep -F '"iterative_scan": "strict_order"' "$strict/queries.log" | grep -F '"max_scan_tuples": "5000"' | grep -F '"scan_mem_multiplier": "2"'
+compare() { awk -f "$infra/pg17/vector-compare.awk" "$1/baseline.tsv" "$2/baseline.tsv"; }
+compare "$pg17_report" "$strict"
+relaxed=$(rehearse probe "$run" 100 relaxed_order)
+grep -q '"iterative_scan": "relaxed_order"' "$relaxed/queries.log"
+compare "$strict" "$relaxed"
+rehearse cancel "$run"
+printf '%032d\n' 0 > "$scratch/unknown"
+reject 'Vector measurement failed' probe "$run" 200 off "$scratch/unknown"
+reject 'Expected 1..48' probe "$run" 200 off "$run/run.conf"
 
 [ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
 rehearse stop "$run" >/dev/null
@@ -166,7 +193,19 @@ pg15_report=$(rehearse vectors-reference "$run" 40)
 test -f "$pg15_report/measurement.ok"
 grep -F '"ef_search": 40' "$pg15_report/queries.log"
 summary "$pg15_report" hnsw filtered | grep -F '"incomplete": 0' | grep -F '"positives": 1'
-test -z "$(d ps -aq --filter "label=com.workdone.pg15.reference=$(basename "$run" | tr '[:upper:]' '[:lower:]')")"
+compare "$pg17_report" "$pg15_report"
+pair=$(rehearse probe-reference "$run" 40 200)
+first=$(printf '%s\n' "$pair" | sed -n 1p)
+second=$(printf '%s\n' "$pair" | sed -n 2p)
+test "$first" != "$second"
+test "$(grep '^id=' "$first/config")" = "$(grep '^id=' "$second/config")"
+compare "$first" "$second"
+reject 'Unsupported HNSW build' probe-rebuild "$run" 200 24 1
+build=$(rehearse probe-rebuild "$run" 200 16 128)
+grep -F 'ef_construction' "$build/inventory.tsv" | grep -F '128'
+compare "$pg17_report" "$build"
+sha256sum -c "$scratch/old.sha256"
+test -z "$(d ps -aq --filter "label=com.workdone.vector.reference=$(basename "$run" | tr '[:upper:]' '[:lower:]')")"
 [ "$(sql -c 'SELECT count(*) FROM vector_store')" = 2 ]
 test -s "$run/workdone.dump"
 test -d "$run/pgdata"
