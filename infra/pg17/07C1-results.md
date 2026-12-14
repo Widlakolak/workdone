@@ -43,7 +43,8 @@ diagnostyczne przez SSH. W ok. dwóch minutach obserwacji liczniki
 Pełny cykl aplikacji pozostaje do sprawdzenia.
 
 Powtórka wymaga [narzędzi z poprawionym monitoringiem](07C1A.md#próba-na-qnap)
-i osobnego raportu.
+i osobnego raportu. Wynik powtórki znajduje się w
+[raporcie 07C.1A](07C1A.md#raport-07c1a-na-qnap).
 
 ## Pierwszy odbiór
 

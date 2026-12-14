@@ -2,7 +2,9 @@
 
 07A przygotował próbę logiczną. 07B zaliczono na QNAP 14.12.2026
 w zakresie integralności danych i zasobów. [Pierwszy odbiór 07C.1](07C1-results.md)
-zakończył się NO-GO. Zatwierdzono podział zakresu. Trwa [07C.1A](07C1A.md).
+zakończył się NO-GO. Po podziale zakresu próba PG17/V24 i backendu
+na QNAP przeszła. [Warunki zamknięcia 07C.1A](07C1A.md#warunki-zamknięcia)
+obejmują konfigurację produkcji oraz odtworzenie PG15.4/V18 z archiwum.
 Po wykluczeniu aktywnych zależności biznesowych od wyszukiwania jego jakość
 będzie oceniana osobno w 07C.1B. Produkcja pozostaje na PG15.4/V18.
 [Bieżące wdrożenie](../DEPLOYMENT.md)
@@ -412,15 +414,18 @@ W razie wątpliwości co do nowych zapisów stosuj drugi wariant.
 zatrzymaj jego usługi i przywróć konfigurację z dokładnymi obrazami oraz
 ścieżką starego PGDATA. Uruchom poprzednie usługi i potwierdź wersję,
 stan aplikacji i kolejki przed otwarciem wejść. Zachowaj klaster PG17
-i wszystkie kopie.
+i wszystkie kopie. [Izolowana próba 07C.1A](07C1A.md#izolowana-próba-powrotu)
+potwierdza odtworzenie z dumpa do świeżego PG15.4. Przełączenie na
+zachowany PGDATA zależy również od poprawnego montowania i konfiguracji
+produkcyjnej. Czas przywrócenia archiwum mierzy osobną ścieżkę odzyskania.
 
 **Po wznowieniu zapisów lub wysyłek** zamknij wejścia, zatrzymaj
 piszących i wysyłających klientów, zabezpiecz osobną kopię aktualnego PG17,
 raporty oraz logi operacji od czasu przełączenia. Wyznacz punkt
 zamrożenia PG17 przez UTC, LSN i checksumę kopii. Stary PGDATA nie zawiera
 tych zmian. Bezpośrednie odtworzenie dumpa z 17 do 15 nie stanowi ścieżki
-wycofania. Najpierw rozważ naprawę na PG17 albo odtworzenie do kolejnego
-klastra PG17. Jeżeli powrót na PG15 jest konieczny, przed przywróceniem
+wycofania. Preferuj naprawę na PG17 albo odtworzenie do kolejnego klastra
+PG17 i odtworzenie zaakceptowanych zapisów do punktu zamrożenia. Jeżeli powrót na PG15 jest konieczny, przed przywróceniem
 ruchu przeprowadź uzgodnienie i sprawdź je na kopii PG15 zgodnej z jego
 wersją schematu.
 
@@ -441,3 +446,38 @@ duplikatami i akceptacji wyniku przez właściciela. Celem jest zachowanie
 wszystkich zaakceptowanych zapisów i rozliczenie wszystkich zewnętrznych
 skutków. Jeśli nie da się tego wykazać na kopii, utrzymaj wstrzymanie zapisów
 i napraw PG17 przed otwarciem ruchu.
+
+#### Ćwiczenie uzgodnienia V18/V24
+
+Na dwóch odizolowanych bazach z syntetycznymi danymi zachowaj wspólny
+punkt V18, a jedną kopię zaktualizuj do V24. Użyj
+[`current-offer-fixture.sql`](../test/current-offer-fixture.sql) jako punktu
+wyjścia. Wyłącz harmonogramy i wszelkie połączenia zewnętrzne. W V24
+utwórz nową ofertę z aliasem i pierwszą rewizją, dopisz rewizję istniejącej
+oferty i zmień jej decyzję na `REJECTED`. Dodaj dwie syntetyczne pozycje
+outbox z właściwymi powiązaniami do ofert i rewizji, jedną `SENT` z
+identyfikatorem wiadomości i jedną `UNKNOWN`. Wykonaj wyłącznie operacje
+w lokalnej bazie, bez uruchamiania wysyłki.
+
+| Różnica po zamrożeniu V24 | Rozliczenie na próbnej kopii V18 |
+|---|---|
+| Nowa oferta, alias i pierwsza rewizja | Zachowaj UUID oferty, zweryfikuj alias i tożsamość dostawcy. Zapisz rodzica, alias, rewizję i lifecycle w jednej transakcji. |
+| Nowa rewizja istniejącej oferty | Dopisz historię, zachowaj `(offer_id, content_hash)` wraz z kluczem rewizji źródłowej w ewidencji. Zweryfikuj bieżącą rewizję i sekwencje. W razie kolizji ID sporządź mapę źródło → cel. |
+| Decyzja `REJECTED` | Zmień `offer_lifecycle.user_decision` przy zgodnym stanie wyjściowym i wyłącz `notifications_allowed`. Potwierdź zachowanie decyzji po starcie. |
+| `SENT` z potwierdzonym skutkiem | Zachowaj osobno ID wiadomości i członkostwo w wysyłce. Po uzgodnieniu możesz odzwierciedlić `DELIVERED` z właściwym `delivered_at` w V18. Zablokuj ponowne kwalifikowanie oferty do wysyłki. |
+| `UNKNOWN` | Zachowaj identyfikatory i stan w odrębnej ewidencji. Zablokuj wysyłkę do rozstrzygnięcia u dostawcy. Utrzymaj status nierozliczonego skutku. |
+| Outbox, recovery, routing i rejestr Discord V22–V24 | Zachowaj dane na kopii PG17 wraz z decyzją o ich obsłudze. V18 ma tylko część informacji o skutku na poziomie oferty. |
+
+Porównaj oba punkty po UUID, liczbie i haszach rewizji oraz decyzjach i
+sprawdź brak osieroconych aliasów lub rewizji. Powtórz próbne przeniesienie
+tych samych zdarzeń i wymagaj zera dodatkowych ofert, rewizji, zmian decyzji
+i wysyłek. Przy nierozliczonym `UNKNOWN`, konflikcie tożsamości albo braku
+decyzji o danych bez odpowiednika wynik symulacji ma wstrzymywać otwarcie
+ruchu. Ćwiczenie rozlicza konkretne przykłady. Po rzeczywistym wznowieniu
+zapisów bez dowodu pełnego uzgodnienia obowiązuje ścieżka odzyskania na PG17.
+
+W lokalnym ćwiczeniu na syntetycznych schematach V18 i V24 zgodne były
+projekcje nowej oferty, dopisanej rewizji, decyzji `REJECTED` i
+potwierdzonego doręczenia. Powtórzenie zmian dało identyczną migawkę V18,
+w tym stan sekwencji. `UNKNOWN` pozostało nierozliczone w V24 i wymaga
+utrzymania blokady. Nie wykonano wysyłek.
