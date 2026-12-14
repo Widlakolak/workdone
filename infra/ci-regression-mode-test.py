@@ -89,6 +89,7 @@ class RegressionModeTest(unittest.TestCase):
             ("workflow_dispatch", {}, ["15.4"]),
             ("workflow_dispatch", {"postgres": "15.4"}, ["15.4"]),
             ("workflow_dispatch", {"postgres": "17"}, ["17"]),
+            ("workflow_dispatch", {"postgres": "17-legacy-cache"}, ["17"]),
             ("workflow_dispatch", {"postgres": "both"}, ["15.4", "17"]),
         ]
         for event, inputs, expected in cases:

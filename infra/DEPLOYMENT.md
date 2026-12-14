@@ -280,14 +280,17 @@ Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,
 odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
 
 Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
-`postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17.
+`postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17 lub
+wybór `17-legacy-cache` dla samego scoringu LEGACY z gotowych wektorów.
 07A zakończono, a [07B zaliczono na QNAP](pg17/README.md#wyniki-07b-z-14122026).
 Po [NO-GO pierwszego odbioru z 14.12.2026](pg17/07C1-results.md)
 zatwierdzono podział. [07C.1A](pg17/07C1A.md#raport-07c1a-na-qnap)
 potwierdził odbiór PG17/V24 i `be75e31` na rzeczywistych danych QNAP.
-Otwarte są efektywna konfiguracja produkcji, obserwacja ingestion
-i odtworzenie pary PG15.4/V18 z archiwum. Niezaliczone pomiary HNSW
-można oddzielić od migracji po wykluczeniu aktywnych zależności biznesowych.
+Odbiór rozlicza efektywną konfigurację LEGACY, obserwację jednego cyklu
+ingestion i udane odtworzenie PG15.4/V18 z archiwum na QNAP.
+Scoring z gotowych wektorów ma odrębną regresję PG17/V24, a rzeczywista
+inferencja pozostaje `NOT TESTED`. Zależności biznesowych od wyszukiwania
+nie wykryto w sprawdzonym zakresie.
 [07C.2 i rollback](pg17/README.md#przełączenie-produkcji-07c2) dotyczą
 jednoczesnej aktualizacji z `2a0ea0c` i PG15.4/V18. Potrzebne są zakończony
 odbiór 07C.1A i osobna zgoda. Po stabilizacji 07C.3 pozostaje odłożony

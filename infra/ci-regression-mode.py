@@ -71,6 +71,8 @@ def postgres_versions(event_name, event):
     selected = event.get("inputs", {}).get("postgres", "15.4")
     if selected == "both":
         return ["15.4", "17"]
+    if selected == "17-legacy-cache":
+        return ["17"]
     if selected in {"15.4", "17"}:
         return [selected]
     raise ValueError("Invalid PostgreSQL selection")

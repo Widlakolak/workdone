@@ -9,11 +9,12 @@ jest zatrzymany.
 
 **Zatwierdzono podział na 07C.1A i 07C.1B.** Wyniki pomiarów i NO-GO
 z 14.12.2026 pozostają w historii. [Odbiór techniczny](07C1A.md)
-jest otwarty. Brak zgody na przełączenie i na aktywację wyszukiwania.
+ma własne rozliczenie. Przełączenie i aktywacja wyszukiwania wymagają
+osobnych decyzji.
 
 ## Pierwsza próba 07C.1A na QNAP
 
-**Przerwana, 07C.1A pozostaje otwarty.** Narzędzia z commitu
+**Przerwana.** Narzędzia z commitu
 `7b1c85ea269df6d3cf0c5e123be3ffaa95a7c525`. Preflight przeszedł.
 Przed startem backendu automat zapisał `PASS` dla `server`,
 `extensions`, `flyway`, `dimensions`, `indexes`, `role`, `v19_v24`,
@@ -45,6 +46,31 @@ Pełny cykl aplikacji pozostaje do sprawdzenia.
 Powtórka wymaga [narzędzi z poprawionym monitoringiem](07C1A.md#próba-na-qnap)
 i osobnego raportu. Wynik powtórki znajduje się w
 [raporcie 07C.1A](07C1A.md#raport-07c1a-na-qnap).
+
+## Uzupełnienie odbioru 07C.1A
+
+- Automatyczny odbiór PG17/V24 i `be75e31` na QNAP zakończył się
+  kodem 0, z 34 PASS w `results`, osobnym PASS preflight i 0 FAIL.
+  Raport zachowuje statusy automatu, ręczne porównanie roli i ACL oraz
+  mierzalne wyniki wpływu na host. Produkcyjne kontenery zachowały uptime,
+  a operator nie przekazał osobnej oceny responsywności pozostałych aplikacji.
+  [Raport automatyczny i dowody ręczne](07C1A.md#raport-07c1a-na-qnap)
+- Audyt efektywnej konfiguracji wykazał `LEGACY` i zatwierdzony profil.
+  W oknie 85 min 49 s zakończył się jeden zaplanowany cykl ingestion.
+  Oba liczniki HNSW były stałe (0 i 12), bez restartu bazy i resetu
+  statystyk. Audyt klientów jest zaliczony w sprawdzonym zakresie.
+  Okna Jobicy i Remotive ograniczają wniosek o pokryciu dostawców.
+  [Konfiguracja](07C1A.md#wynik-audytu-produkcji) · [Obserwacja](07C1A.md#obserwacja-aktywnego-ingestion)
+- Odtworzenie `workdone.dump` na QNAP i start `2a0ea0c` z PG15.4/V18
+  zakończyły się kodem 0. Zmierzono 26 s restore i 119 s do health,
+  bez innych czynności operacyjnych. Uptime produkcji pozostał bez zmian.
+  [Raport odtworzenia](07C1A.md#odtworzenie-rzeczywistego-archiwum-na-qnap)
+- Uzupełnienie PG17/V24 zaliczyło lokalnie scoring LEGACY i zapis na
+  właściwej rewizji z przygotowanych wektorów. Rzeczywista inferencja pozostaje
+  `NOT TESTED`. [Scoring LEGACY](07C1A.md#scoring-legacy-z-cache)
+- Po wznowieniu zapisów i efektów zewnętrznych obowiązuje odzyskanie na
+  PG17 albo zweryfikowane uzgodnienie przed powrotem na PG15.
+  [Rollback](README.md#rollback)
 
 ## Pierwszy odbiór
 
@@ -391,10 +417,9 @@ osobnej decyzji.
 
 ## Zatwierdzona kolejność
 
-1. Po zakończonych 07A i 07B trwa [07C.1A](07C1A.md). Audyt obu
-   przypiętych wersji uzupełnia powyższą analizę. Aktywne użycie
-   wyszukiwania przez dowolnego klienta wstrzymuje odbiór. Bez potwierdzenia
-   zakresu zależności wynik jest nierozstrzygnięty.
+1. Po zakończonych 07A i 07B obowiązuje
+   [rozliczenie odbioru 07C.1A](07C1A.md#warunki-zamknięcia). Audyt obu
+   przypiętych wersji i cyklu produkcji uzupełnia powyższą analizę.
 2. [07C.2](README.md#przełączenie-produkcji-07c2) wymaga osobnej decyzji
    po 07C.1A. Następnie 07C.3 obejmie stabilizację i odbiór produkcji.
 3. **07C.1B przed aktywacją.** Na kopii powiązać `vector_store` z

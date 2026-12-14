@@ -3,8 +3,9 @@
 07A przygotował próbę logiczną. 07B zaliczono na QNAP 14.12.2026
 w zakresie integralności danych i zasobów. [Pierwszy odbiór 07C.1](07C1-results.md)
 zakończył się NO-GO. Po podziale zakresu próba PG17/V24 i backendu
-na QNAP przeszła. [Warunki zamknięcia 07C.1A](07C1A.md#warunki-zamknięcia)
-obejmują konfigurację produkcji oraz odtworzenie PG15.4/V18 z archiwum.
+na QNAP przeszła. [Rozliczenie 07C.1A](07C1A.md#warunki-zamknięcia)
+obejmuje audyt konfiguracji, obserwację cyklu ingestion, udane odtworzenie
+PG15.4/V18 z archiwum i scoring LEGACY z gotowych wektorów.
 Po wykluczeniu aktywnych zależności biznesowych od wyszukiwania jego jakość
 będzie oceniana osobno w 07C.1B. Produkcja pozostaje na PG15.4/V18.
 [Bieżące wdrożenie](../DEPLOYMENT.md)
@@ -414,8 +415,8 @@ W razie wątpliwości co do nowych zapisów stosuj drugi wariant.
 zatrzymaj jego usługi i przywróć konfigurację z dokładnymi obrazami oraz
 ścieżką starego PGDATA. Uruchom poprzednie usługi i potwierdź wersję,
 stan aplikacji i kolejki przed otwarciem wejść. Zachowaj klaster PG17
-i wszystkie kopie. [Izolowana próba 07C.1A](07C1A.md#izolowana-próba-powrotu)
-potwierdza odtworzenie z dumpa do świeżego PG15.4. Przełączenie na
+i wszystkie kopie. [Izolowana próba 07C.1A](07C1A.md#odtworzenie-rzeczywistego-archiwum-na-qnap)
+potwierdza odtworzenie z dumpa do świeżego PG15.4 na QNAP. Przełączenie na
 zachowany PGDATA zależy również od poprawnego montowania i konfiguracji
 produkcyjnej. Czas przywrócenia archiwum mierzy osobną ścieżkę odzyskania.
 

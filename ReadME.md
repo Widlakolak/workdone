@@ -477,8 +477,9 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [ ] **07C.1A - Odbiór infrastruktury i backendu na QNAP.** Po
   [NO-GO z 14.12.2026](infra/pg17/07C1-results.md) zatwierdzono podział zakresu.
   [Próba PG17/V24 i backendu na rzeczywistych danych](infra/pg17/07C1A.md#raport-07c1a-na-qnap)
-  zaliczona. Otwarte są weryfikacja efektywnej konfiguracji i cyklu
-  ingestion oraz odtworzenie pary PG15.4/V18 z archiwum.
+  zaliczona. Audyt potwierdził LEGACY i zakończony cykl ingestion.
+  Odtworzenie PG15.4/V18 z archiwum na QNAP zaliczone.
+  [Rozliczenie scoringu z cache i granice odbioru](infra/pg17/07C1A.md#warunki-zamknięcia).
 - [ ] **07C.2 - Przełączenie produkcji.** Dopiero po 07C.1A i osobnej zgodzie
   na [zmianę bazy i backendu](infra/pg17/README.md#przełączenie-produkcji-07c2).
   Zachować PGDATA 15.4, kopie i możliwość powrotu.

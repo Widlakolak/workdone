@@ -21,9 +21,18 @@ import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.configuration.SettingsSnapshot;
 import com.workdone.backend.joboffer.analysis.AiExecutionPolicy;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
+import com.workdone.backend.joboffer.analysis.FreshnessSignalService;
+import com.workdone.backend.joboffer.analysis.JuniorSignalService;
+import com.workdone.backend.joboffer.analysis.LocationGuard;
+import com.workdone.backend.joboffer.analysis.LocationSignalService;
+import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.analysis.MustHaveGroupConfig;
+import com.workdone.backend.joboffer.analysis.OfferAnalysisFacade;
+import com.workdone.backend.joboffer.analysis.OfferClassificationService;
 import com.workdone.backend.joboffer.analysis.OfferEmbeddingService;
 import com.workdone.backend.joboffer.analysis.OfferFingerprintFactory;
+import com.workdone.backend.joboffer.analysis.OfferMatchingService;
+import com.workdone.backend.joboffer.analysis.OfferPriorityService;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.JobSearchParametersProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
@@ -39,12 +48,15 @@ import com.workdone.backend.joboffer.notification.OfferNotifications;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
 import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.joboffer.storage.OfferVectorStore;
 import com.workdone.backend.profile.domain.CandidateFact;
 import com.workdone.backend.profile.domain.CandidateReview;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.profile.storage.CandidateJson;
 import com.workdone.backend.profile.storage.CandidateStore;
 import com.workdone.backend.profile.storage.JdbcCandidateStore;
+import org.springframework.ai.embedding.EmbeddingRequest;
+import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -52,15 +64,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.util.DigestUtils;
 
 import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.REQUESTS;
 import static com.workdone.backend.joboffer.storage.OfferStore.Completion.STALE;
 
 public final class PostgresMatchingProbe {
@@ -87,6 +104,7 @@ public final class PostgresMatchingProbe {
         var env = System.getenv();
         var source = new DriverManagerDataSource("jdbc:postgresql://" + env.get("DB_HOST") + ":"
                 + env.get("DB_PORT") + "/" + env.get("DB_NAME"), env.get("DB_USERNAME"), env.get("DB_PASSWORD"));
+        boolean legacyCache = args.length == 1 && args[0].equals("legacy-cache");
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(DataSource.class, () -> source);
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(source));
@@ -95,8 +113,9 @@ public final class PostgresMatchingProbe {
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper().registerModule(new JavaTimeModule())
                     .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                    "semantic-fixture", java.util.Map.of("workdone.semantic.enabled", "true", "workdone.discord.instant.enabled", "true")));
-            var webhook = new WorkDoneProperties.Webhook(true, null);
+                    "matching-fixture", java.util.Map.of("workdone.semantic.enabled", Boolean.toString(!legacyCache),
+                            "workdone.discord.instant.enabled", Boolean.toString(!legacyCache))));
+            var webhook = new WorkDoneProperties.Webhook(!legacyCache, null);
             context.registerBean(DiscordDestination.class, () -> new DiscordDestination(new WorkDoneProperties(
                     null, null, null, new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null)));
             context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
@@ -104,10 +123,127 @@ public final class PostgresMatchingProbe {
                     SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);
             context.refresh();
             var probe = new PostgresMatchingProbe(context);
+            if (legacyCache) {
+                probe.legacyCache();
+                return;
+            }
             if (args.length > 0) probe.restarted();
             else probe.run();
             semanticCache(context.getBean(SemanticCache.class), context.getBean(JdbcTemplate.class), args.length > 0);
         }
+    }
+
+    private void legacyCache() {
+        check(jdbc.queryForObject("""
+                SELECT current_setting('server_version_num')::int / 10000 = 17
+                   AND (SELECT max(version::int) FROM flyway_schema_history WHERE success) = 24
+                   AND NOT EXISTS (SELECT FROM offer_lifecycle)
+                   AND NOT EXISTS (SELECT FROM active_candidate_profile)
+                """, Boolean.class), "LEGACY cache probe requires a clean PG17/V24 fixture");
+
+        var defaults = configs.active().revision().configuration();
+        var legacy = defaults.settings().legacy().withMustHaveKeywords(List.of())
+                .withAllowRemoteSearch(true).withBestOfferFallbackEnabled(false);
+        var settings = new SettingsSnapshot(1, legacy, Preferences.EMPTY, null, SettingsSnapshot.MatchingMode.LEGACY);
+        var active = activate(configs.create(new ConfigurationStore.Draft(settings, defaults.profiles())).revision());
+        var approved = approveSynthetic();
+        var observation = offers.observe(offer("legacy-cache").withLocation("Remote").withPublishedAt(null));
+        check(observation.state() == OfferStore.ObservationState.CREATED, "Fixture offer was not created");
+        var storedOffer = offers.findRevision(observation.offerId(), observation.revisionId()).orElseThrow();
+        var enricher = new OfferEnricher(new OfferFingerprintFactory());
+        var content = new OfferContentBuilder();
+        var offerInput = content.buildTechnicalContent(enricher.cleanAndEnrich(storedOffer));
+        check(!offerInput.isBlank(), "Fixture did not produce an embedding cache key");
+        var hits = new ArrayList<String>();
+        var cache = new JdbcEmbeddingCacheStore(jdbc) {
+            @Override public Optional<float[]> get(String key) {
+                var vector = super.get(key);
+                if (vector.isPresent()) hits.add(key);
+                return vector;
+            }
+        };
+        float[] candidateVector = new float[1024];
+        candidateVector[0] = 1;
+        float[] offerVector = new float[1024];
+        offerVector[0] = 3;
+        offerVector[1] = 4;
+        String candidateKey = "fixture-candidate:" + approved.version();
+        String offerKey = "local-v1:" + DigestUtils.md5DigestAsHex(offerInput.getBytes(StandardCharsets.UTF_8));
+        cache.put(candidateKey, candidateVector);
+        cache.put(offerKey, offerVector);
+
+        var noInference = new LocalHashEmbeddingModel() {
+            @Override public float[] embed(String text) {
+                throw new AssertionError("LEGACY unexpectedly called the embedding model");
+            }
+
+            @Override public EmbeddingResponse call(EmbeddingRequest request) {
+                throw new AssertionError("LEGACY unexpectedly called the embedding model");
+            }
+        };
+        // Supply the prepared representation at the boundary of the production in-memory candidate cache.
+        var candidate = new CandidateProfileService(candidates, null, noInference, null) {
+            @Override public synchronized Optional<Representation> approvedRepresentation() {
+                var pointer = candidates.active().orElseThrow();
+                var version = candidates.version(pointer.version());
+                return Optional.of(new Representation(pointer.version(), version.representationVersion(),
+                        cache.get("fixture-candidate:" + pointer.version()).orElseThrow()));
+            }
+        };
+        var embeddings = new OfferEmbeddingService(noInference, content, cache);
+        var config = new DynamicConfigService(new WorkDoneProperties(null, null, null, null, null, null), configs);
+        var groups = new MustHaveGroupConfig();
+        var rules = new OfferMatchingService(groups, config);
+        var priority = new OfferPriorityService(new JuniorSignalService(),
+                new LocationSignalService(new LocationGuard(config)), new FreshnessSignalService(), rules);
+        var vectorMath = new OfferVectorStore(null, null) {
+            @Override public List<String> findSimilarOfferIds(float[] vector, double threshold, int topK) {
+                throw new AssertionError("LEGACY unexpectedly requested vector search");
+            }
+
+            @Override public List<String> findSimilarOfferIds(String input, double threshold, int topK) {
+                throw new AssertionError("LEGACY unexpectedly requested vector search");
+            }
+
+            @Override public void save(JobOfferRecord offer, String input) {
+                throw new AssertionError("LEGACY unexpectedly wrote to the vector store");
+            }
+        };
+        var processor = new OfferProcessor(vectorMath, new OfferClassificationService(config), priority,
+                new OfferAnalysisFacade(Optional.empty()), rules, config);
+        var ai = new AiExecutionPolicy(new OfferAiProperties(List.of(), "0", null, null, null, null), new StandardEnvironment());
+        var cycle = new OfferIngestionOrchestrator(List.of(), enricher, offers, processor, candidate,
+                new OfferNotifications(offers, content, false, false), embeddings,
+                new JobSearchParametersProvider(config, groups), config, ai, new ProviderErrorMetrics());
+        cycle.initializeStructuredMatching(matching);
+        cycle.runIngestion();
+
+        check(hits.equals(List.of(candidateKey, offerKey)), "LEGACY did not use both prepared cache entries");
+        var report = cycle.lastReport();
+        check(report.completed() && report.matchingMode() == SettingsSnapshot.MatchingMode.LEGACY
+                && report.configurationRevision() == active.revision().revision()
+                && report.candidateProfileVersion() == approved.version()
+                && report.processed() == 1 && report.resumed() == 1 && report.returnedOffers() == 0
+                && report.localOnly() == 1 && report.aiAttempts() == 0 && report.aiCached() == 0
+                && report.providers().values().stream().allMatch(provider -> provider.total().counts().get(REQUESTS) == 0),
+                "LEGACY did not score exactly one cached offer offline");
+        // Cosine is 3/5. Remote adds 20 and matching all must-have requirements adds 10.
+        check(jdbc.queryForObject("""
+                SELECT l.processing_state='PROCESSED' AND l.attempts=1
+                    AND abs(l.matching_score-60) < 1e-8 AND abs(l.priority_score-90) < 1e-8
+                    AND l.recommendation_band=? AND l.notification_state='NOT_SENT'
+                FROM offer_lifecycle l JOIN offer_content_revision r
+                  ON r.offer_id=l.offer_id AND r.id=l.current_revision_id
+                WHERE l.offer_id=? AND r.id=?
+                """, Boolean.class, MatchingBand.INSTANT.name(), observation.offerId(), observation.revisionId()),
+                "Wrong score, offer or revision");
+        check(jdbc.queryForObject("""
+                SELECT NOT EXISTS (SELECT FROM notification_outbox)
+                   AND NOT EXISTS (SELECT FROM vector_store)
+                   AND (SELECT count(*) FROM embedding_cache WHERE vector_dims(vector)=1024) = 2
+                """, Boolean.class), "LEGACY probe produced unexpected side effects");
+        System.out.println("PASS LEGACY cache on PG17/V24. Two 1024D cache hits, matching=60, priority=90,"
+                + " correct offer and revision, zero inference and notifications.");
     }
 
     private static EmbeddingIdentity identity(char tokenizer) {
@@ -340,8 +476,9 @@ public final class PostgresMatchingProbe {
                         List.of("API testing"), List.of("Java", "Spring Boot")), List.of(origin), CandidateReview.Decision.ACCEPTED),
                 new CandidateReview.Entry(new CandidateFact.Skill("Java", List.of(), CandidateFact.SkillCategory.LANGUAGE,
                         CandidateFact.Context.COMMERCIAL, 60, null), List.of(origin), CandidateReview.Decision.ACCEPTED));
-        var draft = candidates.edit(new CandidateStore.Edit(candidates.draft().orElseThrow().revision(), entries));
-        return candidates.approve(new CandidateStore.Approval(draft.revision(), candidates.active().orElseThrow().activationVersion()));
+        var draft = candidates.edit(new CandidateStore.Edit(candidates.draft().map(CandidateStore.Draft::revision).orElse(0L), entries));
+        return candidates.approve(new CandidateStore.Approval(draft.revision(),
+                candidates.active().map(CandidateStore.Pointer::activationVersion).orElse(0L)));
     }
 
     private OfferIngestionOrchestrator cycle(List<JobOfferRecord> incoming, Runnable duringCollection) {
