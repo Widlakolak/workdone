@@ -288,15 +288,18 @@ zatwierdzono podział. [07C.1A](pg17/07C1A.md#raport-07c1a-na-qnap)
 potwierdził odbiór PG17/V24 i `be75e31` na rzeczywistych danych QNAP.
 Odbiór rozlicza efektywną konfigurację LEGACY, obserwację jednego cyklu
 ingestion i udane odtworzenie PG15.4/V18 z archiwum na QNAP.
-Scoring z gotowych wektorów ma odrębną regresję PG17/V24, a rzeczywista
-inferencja pozostaje `NOT TESTED`. Zależności biznesowych od wyszukiwania
-nie wykryto w sprawdzonym zakresie.
-[07C.2 i rollback](pg17/README.md#przełączenie-produkcji-07c2) dotyczą
-jednoczesnej aktualizacji z `2a0ea0c` i PG15.4/V18. Potrzebne są zakończony
-odbiór 07C.1A i osobna zgoda. Po stabilizacji 07C.3 pozostaje odłożony
-07C.1B z [pełnymi wymaganiami HNSW](pg17/README.md#kryteria-przed-pomiarem)
-przed ewentualną aktywacją.
-Domyślna wersja CI może się zmienić po przełączeniu.
+Scoring z gotowych wektorów i lokalna inferencja LEGACY na syntetycznej
+bazie PG17/V24 mają odrębne zaliczone próby. Zależności biznesowych od
+wyszukiwania nie wykryto w sprawdzonym zakresie.
+[07C.2 zakończono 15.12.2026](pg17/07C2-results.md): produkcja działa na
+PG17.10, pgvector 0.8.2, V24 i `be75e31`, dispatcher jest włączony.
+Zachowano stary PGDATA i obrazy. Obowiązuje [procedura odzyskiwania po
+wznowieniu zapisów](pg17/README.md#rollback), bez bezpośredniego downgrade.
+`deploy.sh --check` wymaga rozwiązania dostępu użytkownika SSH do PGDATA
+na QNAP; podczas przełączenia zastosowano kontrole przez Docker bez zmiany
+uprawnień klastra. Stabilizacja 07C.3 trwa, a 07C.1B pozostaje odłożony z
+[pełnymi wymaganiami HNSW](pg17/README.md#kryteria-przed-pomiarem)
+przed ewentualną aktywacją. Domyślna wersja CI nadal pozostaje PG15.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
 
