@@ -474,11 +474,13 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] **07B - Migracja próbna na QNAP.** Integralność danych, Flyway V18 → V24
   i zasoby zaakceptowane na TS-451 14.12.2026.
   [Wyniki 07B](infra/pg17/README.md#wyniki-07b-z-14122026).
-- [ ] **07C.1A - Odbiór infrastruktury i backendu na QNAP.** Po
+- [x] **07C.1A - Odbiór infrastruktury i backendu na QNAP.** Po
   [NO-GO z 14.12.2026](infra/pg17/07C1-results.md) zatwierdzono podział zakresu.
   [Próba PG17/V24 i backendu na rzeczywistych danych](infra/pg17/07C1A.md#raport-07c1a-na-qnap)
   zaliczona. Audyt potwierdził LEGACY i zakończony cykl ingestion.
-  Odtworzenie PG15.4/V18 z archiwum na QNAP zaliczone.
+  Odtworzenie PG15.4/V18 z archiwum na QNAP zaliczone. Scoring LEGACY z cache
+  zaliczony lokalnie i w CI PG17/V24. Podczas prób nie zauważyłem problemów
+  z pozostałymi aplikacjami. Odbiór techniczny zatwierdzony 14.12.2026.
   [Rozliczenie scoringu z cache i granice odbioru](infra/pg17/07C1A.md#warunki-zamknięcia).
 - [ ] **07C.2 - Przełączenie produkcji.** Dopiero po 07C.1A i osobnej zgodzie
   na [zmianę bazy i backendu](infra/pg17/README.md#przełączenie-produkcji-07c2).
