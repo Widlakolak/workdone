@@ -20,6 +20,21 @@ SELECT o.id, r.id, o.source_url, 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', o.status
 FROM offer o JOIN revision r ON r.offer_id = o.id;
 
 INSERT INTO embedding_cache(text_hash,vector) VALUES ('fixture-07a',array_fill(1::real,ARRAY[1024])::vector);
+
+-- Top-1 fixture with a tie, an independent input above the threshold and one below it.
+INSERT INTO vector_store (id, metadata, embedding)
+SELECT id, json_build_object('offerId', offer_id),
+       (ARRAY[x, y] || array_fill(0::real, ARRAY[1022]))::vector
+FROM (VALUES
+    ('00000000-0000-0000-0000-000000000001'::uuid, 'tie-a', 1::real, 0::real),
+    ('00000000-0000-0000-0000-000000000002',       'tie-b', 1, 0)
+) AS v(id, offer_id, x, y);
+
+INSERT INTO embedding_cache (text_hash, vector)
+SELECT key, (ARRAY[x, y] || array_fill(0::real, ARRAY[1022]))::vector
+FROM (VALUES ('fixture-positive', 0.96::real, 0.28::real),
+             ('fixture-negative', 0.94::real, 0.34117445::real)) AS v(key, x, y);
+
 INSERT INTO offer_ai_account VALUES ('fixture-provider','fixture-scope','ACCOUNT');
 INSERT INTO offer_ai_attempt(id,provider,account_scope,model,manual,reserved_at,sent_at,state,reserved_tokens)
 VALUES (gen_random_uuid(),'fixture-provider','fixture-scope','fixture-model',false,now(),now(),'UNKNOWN',100);

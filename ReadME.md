@@ -474,8 +474,11 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 - [x] **07B - Migracja próbna na QNAP.** Integralność danych, Flyway V18 → V24
   i zasoby zaakceptowane na TS-451 14.12.2026.
   [Wyniki 07B](infra/pg17/README.md#wyniki-07b-z-14122026).
-- [ ] **07C - Przełączenie produkcji.** Przed przełączeniem zatwierdzić
-  [jakość i czas zapytań aplikacji przy `hnsw.ef_search=200`](infra/pg17/README.md#odbiór-hnsw-przed-przełączeniem).
+- [ ] **07C.1 - Odbiór zapytań wektorowych.** Wykonać
+  [pomiary na QNAP przy `hnsw.ef_search=200`](infra/pg17/README.md#odbiór-zapytań-wektorowych-07c1)
+  i zatwierdzić wyniki przed przełączeniem.
+- [ ] **07C - Przełączenie produkcji.** Po odbiorze 07C.1 uzgodnić okno,
+  [przełączenie i rollback](infra/pg17/README.md#przełączenie-produkcji-07c).
   Zachować PGDATA 15.4 i kopie. Zmienić domyślną wersję CI po pomyślnym
   przełączeniu.
 - [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.

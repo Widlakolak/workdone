@@ -234,6 +234,9 @@ load_run() {
 finish() {
     if [ -n "${stats_pid:-}" ]; then kill "$stats_pid" 2>/dev/null || true; wait "$stats_pid" 2>/dev/null || true; fi
     if [ -n "${holder_pid:-}" ]; then exec 3>&-; wait "$holder_pid" 2>/dev/null || true; fi
+    if [ -n "${reference_id:-}" ]; then
+        d rm -fv "$reference_id" >&2 || printf 'Could not remove temporary PG15 reference %s\n' "$reference_id" >&2
+    fi
     rmdir "$run/.lock"
 }
 
@@ -358,6 +361,14 @@ target_validate() {
     target_sql -f - < "$here/validate.sql"
 }
 
+wait_for_database() {
+    for attempt in $(seq 1 120); do
+        if d exec "$1" pg_isready -q -h 127.0.0.1 -U "$role" -d "$trial_db"; then return; fi
+        sleep 2
+    done
+    fail 'Rehearsal database did not become ready'
+}
+
 restore() {
     [ -f "$run/backup.ok" ] || fail 'Run backup first'
     [ ! -e "$run/pgdata" ] && [ ! -L "$run/pgdata" ] && [ ! -e "$run/target.id" ] \
@@ -374,12 +385,7 @@ restore() {
     [ -z "$(ls -A "$run/pgdata")" ] || fail 'Target PGDATA must start empty'
     measure_start restore "$target_id"
     d start "$target_id" >&2
-    ready=false
-    for attempt in $(seq 1 120); do
-        if d exec "$target_id" pg_isready -q -h 127.0.0.1 -U "$role" -d "$trial_db"; then ready=true; break; fi
-        sleep 2
-    done
-    [ "$ready" = true ] || fail 'Target did not become ready'
+    wait_for_database "$target_id"
     [ "$(target_sql -c "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace")" = 0 ] \
         || fail 'Target database is not empty'
     d exec -i "$target_id" pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
@@ -422,18 +428,81 @@ migrate() {
     printf 'Review %s and %s for acceptance.\n' "$run/flyway.diff" "$run/migrated.validation"
 }
 
+vector_report() {
+    space_check
+    available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    [ "${available:-0}" -ge 1310720 ] || fail 'Require at least 1280 MiB of currently available host RAM'
+    report=$(mktemp -d "$run/vectors-$1-XXXXXXXX")
+    printf 'Vector report: %s\n' "$report" >&2
+}
+
+measure_vectors() {
+    measure_start "$(basename "$report")/postgres" "$target_id"
+    if ! target_sql -c "SET lock_timeout = '2s'; SET statement_timeout = '60s'; ANALYZE public.vector_store, public.embedding_cache" \
+            -v expected_pg="$1" -v ef_search="$2" -f - \
+            < "$here/vector-acceptance.sql" > "$report/queries.log" 2>&1; then
+        fail "Vector measurement failed. Review $report/queries.log"
+    fi
+    measure_end
+    : > "$report/measurement.ok"
+    printf '%s\n' "$report"
+}
+
+vectors() {
+    [ -f "$run/flyway.verified" ] || fail 'Complete the Flyway rehearsal first'
+    check_target
+    vector_report pg17
+    measure_vectors 170010 200
+}
+
+vectors_reference() {
+    ef_search=$1
+    case "$ef_search" in ''|*[!0-9]*) fail 'Expected a numeric PG15 ef_search';; esac
+    [ "${#ef_search}" -le 4 ] && [ "$ef_search" -ge 1 ] && [ "$ef_search" -le 1000 ] \
+        || fail 'PG15 ef_search must be between 1 and 1000'
+    [ -f "$run/restore.ok" ] || fail 'Complete the restore comparison first'
+    check_target
+    [ "$(d inspect --format '{{.State.Running}}' "$target_id")" = false ] || fail 'Stop rehearsal PG17 before starting the PG15 reference'
+    verify_archive
+    vector_report pg15
+
+    # Create a new container and anonymous volume. No source mount or network is inherited.
+    source_image=$(d inspect --format '{{.Image}}' "$source_id")
+    reference_id=$(POSTGRES_PASSWORD=$(cat "$run/password") d create --pull never --network none \
+        --name "$project-vector-reference" --label "com.workdone.pg15.reference=$project" \
+        --memory=384m --cpus=0.75 --mount "type=volume,destination=$mount_point" \
+        -e PGDATA="$mount_point" -e POSTGRES_DB="$trial_db" -e POSTGRES_USER="$role" -e POSTGRES_PASSWORD \
+        -e POSTGRES_INITDB_ARGS="$(cat "$run/initdb.args")" "$source_image" postgres \
+        -c max_connections=20 -c shared_buffers=64MB -c work_mem=4MB -c maintenance_work_mem=32MB \
+        -c log_min_error_statement=panic -c log_error_verbosity=terse)
+    target_id=$reference_id
+    [ "$(d inspect --format '{{.HostConfig.NetworkMode}}/{{len .HostConfig.PortBindings}}' "$target_id")" = none/0 ] \
+        || fail 'PG15 reference must use network none and publish zero ports'
+    mounts=$(d inspect --format '{{range .Mounts}}{{println .Type .Destination .RW}}{{end}}' "$target_id")
+    [ "$mounts" = "volume $mount_point true" ] || fail 'Unexpected PG15 reference mount'
+    d start "$target_id" >&2
+    wait_for_database "$target_id"
+    [ "$(target_sql -c 'SHOW server_version_num')" = 150004 ] || fail 'Expected PostgreSQL 15.4 reference'
+    d exec -i "$target_id" pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+        -U "$role" -d "$trial_db" < "$run/workdone.dump" > "$report/restore.log" 2>&1
+    write_snapshot target_sql "$report/restored.tsv"
+    cmp -s "$run/source.tsv" "$report/restored.tsv" || fail "PG15 reference differs from $run/source.tsv"
+    measure_vectors 150004 "$ef_search"
+}
+
 command=${1:-}
 [ "$#" -gt 0 ] && shift
 case "$command:$#" in
     prepare:5) prepare "$@" ;;
-    backup:1|verify:1|restore:1|migrate:1|size:1|stop:1)
+    backup:1|verify:1|restore:1|migrate:1|size:1|stop:1|vectors:1|vectors-reference:2)
         load_run "$1"
         case "$command" in
             verify) verify_archive ;;
             size) check_target; d exec --user postgres "$target_id" du -sk "$mount_point" ;;
             stop) check_target; d stop -t 60 "$target_id" ;;
+            vectors-reference) vectors_reference "$2" ;;
             *) "$command" ;;
         esac
         ;;
-    *) fail 'Usage: rehearse.sh prepare SOURCE_CONTAINER DB_NAME DB_ROLE EXISTING_PARENT LOCAL_BACKEND_IMAGE | {backup|verify|restore|migrate|size|stop} SESSION_DIR' ;;
+    *) fail 'Usage: rehearse.sh prepare SOURCE_CONTAINER DB_NAME DB_ROLE EXISTING_PARENT LOCAL_BACKEND_IMAGE | {backup|verify|restore|migrate|size|stop|vectors} SESSION_DIR | vectors-reference SESSION_DIR PG15_EF_SEARCH' ;;
 esac

@@ -284,7 +284,9 @@ Etap 07A przygotowuje [instrukcję dla właściciela i narzędzia](pg17/README.m
 [07B zaliczono 14.12.2026](pg17/README.md#wyniki-07b-z-14122026)
 w zakresie integralności danych, migracji Flyway i zasobów na QNAP.
 Produkcja działa na PostgreSQL 15.4 z Flyway V18. Przełączenie w 07C wymaga
-[odbioru jakości i czasu zapytań aplikacji przy `hnsw.ef_search=200`](pg17/README.md#odbiór-hnsw-przed-przełączeniem).
+[odbioru 07C.1 na QNAP przy `hnsw.ef_search=200`](pg17/README.md#odbiór-zapytań-wektorowych-07c1).
+Po akceptacji wyniku obowiązuje osobna
+[procedura przełączenia i uzgodnienia zapisów przy rollbacku](pg17/README.md#przełączenie-produkcji-07c).
 Domyślna wersja CI może się zmienić po przełączeniu.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 

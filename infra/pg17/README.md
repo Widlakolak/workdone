@@ -1,8 +1,9 @@
 # PostgreSQL 15 → 17 na QNAP TS-451
 
 07A przygotował próbę logiczną. 07B zaliczono na QNAP 14.12.2026
-w zakresie integralności danych i zasobów. 07C wymaga odbioru zapytań
-HNSW, osobnego okna i decyzji właściciela.
+w zakresie integralności danych i zasobów. 07C.1 przygotowuje odbiór
+zapytań wektorowych. Przełączenie produkcji wymaga wyniku z QNAP,
+osobnego okna i decyzji właściciela.
 [Bieżące wdrożenie](../DEPLOYMENT.md)
 
 ## Zgodność
@@ -69,7 +70,7 @@ test "${#COMMIT}" -eq 40
 TOOLS_PARENT='/bezwzgledna/sciezka/do/prywatnego/katalogu'
 TOOLS=$(mktemp -d "$TOOLS_PARENT/workdone-tools-XXXXXXXX")
 mkdir -p "$TOOLS/infra/pg17"
-for file in rehearse.sh compose.yml extensions.sql snapshot.sql validate.sql; do
+for file in rehearse.sh compose.yml extensions.sql snapshot.sql validate.sql vector-acceptance.sql; do
   curl --fail --silent --show-error --proto '=https' \
     "https://raw.githubusercontent.com/Widlakolak/workdone/$COMMIT/infra/pg17/$file" \
     --output "$TOOLS/infra/pg17/$file"
@@ -281,20 +282,143 @@ Pięć wektorów to mała próbka. Wyniki opisują jej zgodność z dokładnym
 top 10. Czas oraz jakość zapytań aplikacji pod rzeczywistymi filtrami
 i limitami nadal wymagają pomiaru.
 
-Przed przełączeniem w 07C uzgodnij kryteria jakości i czasu, a następnie
-uruchom reprezentatywne zapytania aplikacji na tych samych wejściach
-i danych. Dla PG17 ustaw `hnsw.ef_search=200` lokalnie w transakcji
-pomiarowej (`SET LOCAL hnsw.ef_search = 200`). Porównaj ranking z dokładnym
-wyszukiwaniem oraz jakość i czas z bazą odniesienia PG15. Zapisz plany
-zapytań i wyniki pomiarów. Właściciel zatwierdza oba kryteria przed
-wznowieniem ruchu na PG17. Globalne `hnsw.ef_search`, modele embeddingowe
-i logika dopasowania pozostają bez zmian w 07B.
+## Odbiór zapytań wektorowych (07C.1)
+
+**Status: procedura do wykonania na QNAP.** Wynik 07B dla `job_offers`
+i top 10 pozostaje pomiarem pomocniczym. Poniższe kryteria zatwierdza
+właściciel przed uruchomieniem pomiarów na danych z NAS-a.
+
+### Zapytania w kodzie WorkDone
+
+| Ścieżka | Tabela i warunki | Metryka i limit |
+|---|---|---|
+| `OfferDeduplicationService.isDuplicate` → `OfferVectorStore.findSimilarOfferIds(float[], …)` | Zwraca `metadata->>'offerId'` z `vector_store`, gdy `1 - (embedding <=> q) >= 0.95`. Brak filtrów źródła, statusu i metadanych. Serwis pomija brak wektora lub awaryjny lokalny embedding. | Odległość cosinusowa `<=>` rosnąco, `topK=1`. Zwrócenie wiersza oznacza duplikat. |
+| `OfferVectorStore.findSimilarOfferIds(String, …)` → Spring AI 2.0.0-M4 | `vector_store`, filtr `embedding <=> q < 1 - threshold`. Kod nie przekazuje wyrażenia filtrującego metadane. | Odległość cosinusowa rosnąco, `topK` i próg przekazuje wywołujący. |
+| Bieżące przyjmowanie ofert i scoring | Identyfikacja oferty po ID źródłowym lub URL. Odczyty cache po kluczach. `OfferProcessor` liczy cosinus w Javie, podobnie opcjonalny `SemanticService` z cache 384D. | Brak zapytania HNSW w tych ścieżkach. |
+
+Na `main` z PR #42 deduplikacja wektorowa oraz wariant tekstowy nie mają
+wywołujących w kodzie produkcyjnym. Na tym wydaniu nie ma więc zapytania
+HNSW obsługującego bieżący ruch. Do odbioru odtwarzamy istniejące SQL
+deduplikacji z parametrami określonymi w serwisie i zapisujemy to
+ograniczenie. Wariant tekstowy nie ma ustalonych parametrów aplikacji.
+`idx_offers_embedding` z próby 07B należy do `job_offers`. W tym pomiarze
+sprawdzamy osobny HNSW `vector_cosine_ops` na `vector_store.embedding` (1024D).
+Powiąż obraz wybrany do przyszłego wdrożenia z przeanalizowanym commitem.
+Jeżeli ma inne ścieżki wyszukiwania, uwzględnij ich SQL przed odbiorem.
+
+### Kryteria przed pomiarem
+
+| Obszar | Warunek GO |
+|---|---|
+| Dane i konfiguracja | Ten sam zweryfikowany dump V18 na obu kopiach, na PG17 migracja do V24. Zgodne liczby i hasze wierszy `vector_store` i `embedding_cache` w raportach 07B. Zgodne identyfikatory próbek, liczba wierszy przechodzących próg i minimalny dystans (tolerancja `1e-9`). PG17.10 / pgvector 0.8.2, w sesji `ef_search=200` i `iterative_scan=off`. |
+| Pokrycie i plany | Po deduplikacji 16 wektorów z indeksowanej tabeli oraz co najmniej 32 z cache bez dokładnej kopii w tabeli, w tym przynajmniej 4 z wynikiem pod filtrem i 8 bez niego. We wszystkich planach wymuszonych operator korzysta z właściwego HNSW. W planach dokładnych brak HNSW. Dla zwykłego planera zapisać faktyczny wybór. |
+| Jakość pod filtrem na PG17 | Recall@1 = 100% dla wejść, dla których dokładne SQL zwraca wiersz. We wszystkich trzech trybach liczba wyników zgodna z dokładnym SQL dla każdego wejścia, w tym 0 poniżej progu. Rozliczyć przypadki tuż przy progu i remisy. Każdy brak, nadmiar lub niezgodność blokuje odbiór. |
+| Czas pod filtrem | W każdym z dwóch przebiegów PG17 i dla każdej grupy wejść p95 planowania plus wykonania ≤ 100 ms dla zwykłego planera oraz HNSW, maksimum ≤ 250 ms. Dla zwykłego planera dodatkowo p95 PG17 ≤ max(2 × p95 PG15, p95 PG15 + 15 ms). Jako p95 PG15 przyjmij wyższy wynik z dwóch prób dla danej grupy. |
+| Zasoby i izolacja | Zero OOM, restartów, błędów i przekroczeń timeoutu. W próbkach host ma co najmniej 1280 MiB dostępnej pamięci, użycie swapu nie rośnie. Kontenery mieszczą się w 384 MiB i limicie 0,75 CPU. Brak incydentów produkcyjnych podczas próby. |
+
+Top 1 jest decyzją binarną, dlatego wymagamy pełnego pokrycia wyników
+oraz Recall@1 równego 1. Limity czasu to budżet pojedynczego SQL na TS-451,
+z niewielkim marginesem względnym dla krótkich zapytań. Czasy z bazy nie
+obejmują JDBC, puli połączeń ani modelu. Jeśli zbiór wejść nie daje
+wymaganego pokrycia, wynik jest nierozstrzygający. Zarchiwizowane wektory
+mają wspólny wymiar, a kopia może zawierać dane z różnych wersji modelu.
+Wnioski dotyczą zgodności między bazami na zachowanych danych, bez oceny
+jakości modelu. Właściciel ustala dalszy sposób odbioru przy niedostatecznej
+próbie lub niespójnej konfiguracji.
+
+### Wykonanie na TS-451
+
+1. Użyj [procedury 07B](#próba-przez-ssh-07b) z zatwierdzonego commitu
+   07C.1. Na QTS pobierz również `vector-acceptance.sql` według instrukcji
+   bez Git. Mechanizmy zastępujące `od` i `mkfifo` pozostają w `rehearse.sh`.
+   Zacznij nową sesję. Przejdź `prepare`, `backup`, `verify`, `restore`,
+   `migrate` i zatwierdź różnice po Flyway. Na źródle wykonuj wyłącznie
+   odczyty przewidziane w 07B. Zweryfikuj miejsce na udziale i w magazynie
+   Dockera. Wybierz godzinę przy typowym obciążeniu bez równoległych
+   zadań administracyjnych i obserwuj produkcję.
+2. Ustal wartość odniesienia `hnsw.ef_search` dla produkcyjnej roli i bazy PG15
+   z konfiguracji wdrożenia lub w nowym połączeniu tej roli. Przed `SHOW`
+   odczytaj operator, np. `SELECT '[1,0]'::vector <=> '[0,1]'::vector;`.
+   Wartość domyślna w pgvector 0.5.1 to 40. Ustal, czy sesje aplikacji
+   nadpisują ustawienie. Zapisz stwierdzoną wartość w protokole.
+3. Uruchom dwa pomiary PG17. Zatrzymaj PG17 przed odtworzeniem kopii PG15.
+   Uruchom dwa pomiary odniesienia. Podstaw ustaloną wartość `PG15_EF`.
+   Skrypt zapisuje unikatowy katalog dla każdego podejścia.
+
+   ```sh
+   PG15_EF=40
+   PG17_FIRST=$(sh infra/pg17/rehearse.sh vectors "$RUN")
+   PG17_SECOND=$(sh infra/pg17/rehearse.sh vectors "$RUN")
+   sh infra/pg17/rehearse.sh stop "$RUN"
+   PG15_FIRST=$(sh infra/pg17/rehearse.sh vectors-reference "$RUN" "$PG15_EF")
+   PG15_SECOND=$(sh infra/pg17/rehearse.sh vectors-reference "$RUN" "$PG15_EF")
+   ```
+
+   `vectors` sprawdza kontener, lokalny obraz, brak sieci i portów oraz
+   mount z 07B. `vectors-reference` odtwarza ten sam dump w nowym kontenerze
+   z obrazu źródła, bez sieci, na nowym anonimowym wolumenie. Przed pomiarem
+   porównuje `restored.tsv` z `source.tsv`. Po zakończeniu usuwa własny
+   kontener z wolumenem. Po twardym przerwaniu sprawdź nazwę projektu,
+   etykietę `com.workdone.pg15.reference` i mount przed ręcznym usunięciem
+   pozostałości. W obu przypadkach `ANALYZE` aktualizuje statystyki tylko
+   na kopii. Same zapytania korzystają z jednej transakcji tylko do odczytu.
+   Jej ustawienia wygasają z połączeniem.
+
+   Do klastra PG17 dołącza wyłącznie Flyway z 07B. Pomiary wykonuje klient
+   `psql` w kontenerze bazy. Nie uruchamiaj backendu, workera, proxy,
+   harmonogramów, powiadomień ani usług AI. Nie podawaj produkcyjnego
+   `.env`, sekretów integracji ani katalogu CV. W razie wzrostu swapu,
+   spadku pamięci lub wpływu na produkcję przerwij próbę i sprawdź raport.
+4. Odczytaj ustawienia, rozkład filtra, wyniki, plany i podsumowania.
+   `measurement.ok` potwierdza zakończenie SQL. Wynik odbioru zapisz
+   osobno. Katalogi raportów zawierają dane pochodzące z produkcji.
+   Przechowuj je z ograniczonym dostępem i publikuj wyłącznie agregaty.
+
+   ```sh
+   for report in "$PG17_FIRST" "$PG17_SECOND" "$PG15_FIRST" "$PG15_SECOND"; do
+     test -f "$report/measurement.ok"
+     grep -E 'NOTICE:  (settings|corpus|summary) ' "$report/queries.log"
+     cat "$report/postgres.timing"
+   done
+   ```
+
+   `input` zawiera identyfikator wektora, liczbę kandydatów pod filtrem
+   oraz dystans najbliższego. `result` pokazuje liczbę wyników i zgodność
+   dla danego wejścia. Porównaj `input` między wersjami, z dopuszczalną
+   tolerancją dystansu. `plan` to pierwszy z trzech
+   `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON)`
+   po jednym wykonaniu rozgrzewającym na wejście i tryb. Sprawdź
+   `Index Name`, `Rows Removed by Filter`, bloki odczytane i trafienia
+   w bufor. Dla rozkładu czasu użyj `summary` oraz próbek zasobów
+   w `postgres.samples`. W raporcie pokaż wiersze z zerową liczbą
+   kandydatów, trafienia tuż przy progu i rozkład liczby wyników przed
+   filtrem i po nim. Sprawdź liczbę pustych wektorów i brakujących
+   identyfikatorów w `corpus`. Wyjaśnij anomalie przed akceptacją.
+
+Próba wybiera wektory deterministycznie po skrócie z zapisanej reprezentacji.
+Wektory z tabeli indeksowanej ćwiczą łatwe trafienia, także duplikaty
+wektorów. Wektory z cache ćwiczą zapytania bez identycznego wektora
+w indeksie. Zero i NULL nie wchodzą do próbki wejść. Filtr na tabeli
+wyników pozostaje identyczny jak w kodzie, także dla historycznych wierszy.
+Recall@1 liczymy na wejściach z dokładnym trafieniem. Dla remisu akceptujemy
+inny identyfikator oferty, jeżeli jego odległość mieści się w `1e-9` od
+dokładnego minimum i spełnia filtr. Puste wyniki podlegają kontroli
+kompletności, a w podsumowaniu bez trafień Recall@1 ma wartość `null`.
+Wariant bez filtra, z tym samym operatorem i limitem, służy wyłącznie
+do oceny wpływu progu. Jest raportowany osobno.
+
+Tryb `exact` wyłącza skany indeksowe. `planner` zachowuje ustawienia
+planera klienta. `hnsw` wyłącza preferencję dla skanu sekwencyjnego
+i sprawdza obecność HNSW w każdym planie. Jeżeli zwykły planer wybiera
+inne skanowanie, odczytaj jego wyniki i czasy. W protokole odnotuj, kiedy
+zachowanie HNSW potwierdza tylko przebieg wymuszony.
 
 ## Przełączenie produkcji (07C)
 
-1. Zakończ [odbiór HNSW](#odbiór-hnsw-przed-przełączeniem) i uzgodnij okno,
-   zakres testów i limit przerwy. Zapisz wersje, digesty oraz
-   ścieżki ze źródła, zatwierdź dokładny obraz backendu i przygotuj prywatną
+1. Zakończ [odbiór 07C.1 na QNAP](#odbiór-zapytań-wektorowych-07c1)
+   i uzgodnij okno, zakres testów i limit przerwy. Zmierz czas odtworzenia
+   i sprawdź, czy w oknie mieści się rollback. Zapisz wersje, digesty
+   oraz ścieżki ze źródła, zatwierdź obraz backendu i przygotuj prywatną
    kopię konfiguracji Compose. Zapewnij możliwość odcięcia wszystkich
    piszących klientów, proxy i wejść Discorda. Przećwicz odtworzenie
    punktu sprzed przełączenia i obsługę zmian po przełączeniu.
@@ -305,19 +429,40 @@ i logika dopasowania pozostają bez zmian w 07B.
    za rozliczenie operacji o nieznanym skutku. Zatrzymaj wszystkie procesy
    zapisujące, potwierdź brak ich sesji i wykonaj finalny backup oraz raport
    z nowej sesji. Zachowaj źródło PG15 odcięte od zapisów przez całe okno.
+   Oznacz finalne archiwum, checksumę i raport jako punkt porównania.
+   Zapisz UTC oraz LSN zamrożonego źródła dla późniejszej diagnostyki.
 3. Powtórz restore i Flyway na świeżym PGDATA 17. Zatwierdź oba porównania
    i zachowaj raporty jako punkt odniesienia do późniejszego uzgodnienia.
+   Powtórz odbiór wektorowy na finalnej kopii pod nazwą `workdone_rehearsal`
+   przed dopuszczeniem zapisów i zmianą nazwy bazy. Po zakończeniu
+   pomiarów PG15 uruchom na czas konfiguracji ten sam odizolowany
+   kontener PG17 po potwierdzeniu jego ID, mountu i braku sieci.
    Potwierdź produkcyjne role, ACL i konfigurację bazy. Baza próby nazywa
    się `workdone_rehearsal` i ma losowe hasło. Jeśli używasz jej PGDATA,
    zmień nazwę bazy z połączenia do `postgres` oraz ustaw hasło przez
    `\password`, przy odciętym ruchu aplikacji. Możesz także przeprowadzić
    równoważny finalny restore pod właściwą nazwą i rolą. Samo ustawienie
    `POSTGRES_DB` i `POSTGRES_PASSWORD` w Compose nie zmieni klastra.
+   Na docelowej bazie PG17 skonfiguruj `hnsw.ef_search=200`
+   i `hnsw.iterative_scan=off` w zakresie roli aplikacji i bazy
+   poleceniami `ALTER ROLE rola IN DATABASE baza SET hnsw.ef_search = 200`
+   oraz `ALTER ROLE rola IN DATABASE baza SET hnsw.iterative_scan = off`.
+   Zweryfikuj oba ustawienia z nowego połączenia logującego się jako
+   aplikacja. Odtwórz pulę połączeń. Zapisz wartości i plan testowego
+   zapytania w protokole.
 4. Zatrzymaj kontener próbny przed podpięciem PGDATA do innego kontenera.
+   Po zakończeniu odczytów źródła zatrzymaj też zweryfikowany kontener
+   PG15. `deploy.sh --check` odrzuci działającą bazę ze starym mountem
+   lub działający kontener legacy z obcego projektu.
    W prywatnej konfiguracji produkcyjnej wskaż **nowy** PGDATA, dokładny
-   obraz PG17 i zatwierdzony backend. Sprawdź `infra/deploy.sh --check`
-   i postępuj według [wdrożenia](../DEPLOYMENT.md#przełączenie-i-weryfikacja).
-   Przy wyłączonym ruchu sprawdź health, walidację Flyway, role i ścieżki,
+   obraz PG17 i zatwierdzony backend. Sprawdź blokadę ruchu i zewnętrznych
+   usług przed uruchomieniem backendu.
+   Ustaw harmonogramy na `-`, wyłącz dostawców, trasy i dispatcher
+   Discorda, wyzeruj budżet AI oraz odłącz opcjonalnego workera. Uruchom
+   `infra/deploy.sh --check` i postępuj według
+   [wdrożenia](../DEPLOYMENT.md#przełączenie-i-weryfikacja).
+   Sprawdź konfigurację efektywną, w tym ustawienia odczytane z bazy. Przy
+   wyłączonym ruchu sprawdź health, walidację Flyway, role i ścieżki,
    kluczowe odczyty oraz zasoby. Jeśli wykonasz zapis lub wysyłkę testową,
    zapisz go w rejestrze przełączenia. Włącz wejścia oraz wysyłki stopniowo,
    po uzgodnieniu nierozstrzygniętych operacji. Zapisz godzinę UTC pierwszego
@@ -333,15 +478,19 @@ i wszystkie kopie.
 
 **Po wznowieniu zapisów lub wysyłek** zamknij wejścia, zatrzymaj
 piszących i wysyłających klientów, zabezpiecz osobną kopię aktualnego PG17,
-raporty oraz logi operacji od czasu przełączenia. Stary PGDATA nie zawiera
+raporty oraz logi operacji od czasu przełączenia. Wyznacz punkt
+zamrożenia PG17 przez UTC, LSN i checksumę kopii. Stary PGDATA nie zawiera
 tych zmian. Bezpośrednie odtworzenie dumpa z 17 do 15 nie stanowi ścieżki
 wycofania. Najpierw rozważ naprawę na PG17 albo odtworzenie do kolejnego
 klastra PG17. Jeżeli powrót na PG15 jest konieczny, przed przywróceniem
 ruchu przeprowadź uzgodnienie i sprawdź je na kopii PG15 zgodnej z jego
 wersją schematu.
 
-Ustal wszystkie dodane, zmienione i usunięte rekordy od finalnego backupu,
-zależności i wartości sekwencji. Uzgodnij importy, rewizje, decyzje,
+Odtwórz finalną kopię źródła na osobnym PG15, a końcową kopię PG17
+w odizolowanym klastrze PG17. Porównaj oba punkty według kluczy
+głównych z jawnym mapowaniem V24 → V18. Raporty i samo LSN pomagają
+ustalić granice operacji. Porównanie danych obejmuje dodania, zmiany,
+usunięcia, zależności i wartości sekwencji. Uzgodnij importy, rewizje, decyzje,
 profile, konfigurację, rozliczenia AI, okna dostawców, outbox i rejestr
 interakcji. Przenieś zgodne zapisy kontrolowanymi, idempotentnymi operacjami,
 zachowując powiązania. Dla danych bez odpowiednika w starym schemacie
@@ -350,4 +499,7 @@ według identyfikatorów wiadomości i potwierdzeń dostawców. Nie wysyłaj
 ponownie operacji `UNKNOWN` ani `SENDING` tylko na podstawie stanu starej
 bazy. Uzgodnij z właścicielem ewentualne świadome pominięcia i zapisz
 decyzję. Otwórz ruch dopiero po uzgodnieniu danych, zabezpieczeniu przed
-duplikatami i akceptacji wyniku przez właściciela.
+duplikatami i akceptacji wyniku przez właściciela. Celem jest zachowanie
+wszystkich zaakceptowanych zapisów i rozliczenie wszystkich zewnętrznych
+skutków. Jeśli nie da się tego wykazać na kopii, utrzymaj wstrzymanie zapisów
+i napraw PG17 przed otwarciem ruchu.

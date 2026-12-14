@@ -121,6 +121,8 @@ pgdata_size=$(rehearse size "$run")
 printf '%s\n' "$pgdata_size" | grep -Eq '^[1-9][0-9]*[[:space:]]+/var/lib/postgresql/data$'
 [ "$(stat -c '%u:%g:%a' "$run/pgdata")" = "$pgdata_permissions" ]
 reject 'Target already exists' restore "$run"
+reject 'Complete the Flyway rehearsal first' vectors "$run"
+reject 'Stop rehearsal PG17' vectors-reference "$run" 40
 
 d inspect --format '{{.Id}}' "$source" > "$run/target.id"
 reject 'production container cannot be the target' size "$run"
@@ -139,8 +141,33 @@ grep -Fq 'Flyway validated through: 24' "$run/flyway.log"
 test -f "$run/flyway.verified"
 grep -Fq 'HNSW cosine query and extensions verified' "$run/migrated.validation"
 grep -Eq '^elapsed_seconds=[0-9]+$' "$run/flyway.timing"
+printf '%s\n' "$(d inspect --format '{{.Id}}' "$source")" > "$run/target.id"
+reject 'production container cannot be the target' vectors "$run"
+reject 'production container cannot be the target' vectors-reference "$run" 40
+printf '%s\n' "$target" > "$run/target.id"
+
+pg17_report=$(rehearse vectors "$run")
+test -f "$pg17_report/measurement.ok"
+grep -F '"ef_search": 200' "$pg17_report/queries.log" | grep -F '"read_only": "on"' | grep -F '"iterative_scan": "off"'
+grep -F 'NOTICE:  plan ' "$pg17_report/queries.log" | grep -F '"Shared Hit Blocks":' > /dev/null
+summary() {
+    grep -F 'NOTICE:  summary ' "$1/queries.log" | grep -F "\"mode\": \"$2\"" |
+        grep -F "\"variant\": \"$3\"" | grep -F '"cohort": "cache"'
+}
+summary "$pg17_report" exact filtered | grep -F '"hnsw_plans": 0'
+summary "$pg17_report" hnsw filtered | grep -F '"incomplete": 0' | grep -F '"positives": 1' |
+    grep -F '"inputs": 3' | grep -F '"recall_at_1": 1' | grep -F '"hnsw_plans": 9'
+summary "$pg17_report" hnsw unfiltered | grep -F '"positives": 3'
+grep -F 'NOTICE:  input ' "$pg17_report/queries.log" | grep -F '"eligible": 0'
+
 [ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
 rehearse stop "$run" >/dev/null
+pg15_report=$(rehearse vectors-reference "$run" 40)
+test -f "$pg15_report/measurement.ok"
+grep -F '"ef_search": 40' "$pg15_report/queries.log"
+summary "$pg15_report" hnsw filtered | grep -F '"incomplete": 0' | grep -F '"positives": 1'
+test -z "$(d ps -aq --filter "label=com.workdone.pg15.reference=$(basename "$run" | tr '[:upper:]' '[:lower:]')")"
+[ "$(sql -c 'SELECT count(*) FROM vector_store')" = 2 ]
 test -s "$run/workdone.dump"
 test -d "$run/pgdata"
-printf 'PostgreSQL 15.4 → 17, archive guards, isolated restore, data equality and Flyway V23 → V24 verified.\n'
+printf 'PostgreSQL 15.4 → 17, isolated restore, Flyway V23 → V24 and vector measurement on both copies verified.\n'
