@@ -475,9 +475,15 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   i zasoby zaakceptowane na TS-451 14.12.2026.
   [Wyniki 07B](infra/pg17/README.md#wyniki-07b-z-14122026).
 - [ ] **07C.1 - Odbiór zapytań wektorowych.** [NO-GO na QNAP z 14.12.2026](infra/pg17/07C1-results.md).
-  Wymagana [diagnostyka i ponowny odbiór przy `hnsw.ef_search=200`](infra/pg17/README.md#odbiór-zapytań-wektorowych-07c1).
+  [Diagnostyka i audyt zależności](infra/pg17/07C1-results.md#diagnostyka-po-korekcie-pomiaru)
+  zakończone w zakresie krótkich prób. Nadal wymagany
+  [ponowny odbiór przy `hnsw.ef_search=200`](infra/pg17/README.md#odbiór-zapytań-wektorowych-07c1).
 - [ ] **07C - Przełączenie produkcji.** Po odbiorze 07C.1 uzgodnić okno,
   [przełączenie i rollback](infra/pg17/README.md#przełączenie-produkcji-07c).
   Zachować PGDATA 15.4 i kopie. Zmienić domyślną wersję CI po pomyślnym
   przełączeniu.
+  [Propozycja do osobnej akceptacji](infra/pg17/07C1-results.md#proponowana-kolejność)
+  zakłada potwierdzenie zależności wdrożonego i docelowego obrazu, odbiór
+  infrastruktury (A) i osobny odbiór danych oraz HNSW (B) przed aktywacją
+  wyszukiwania. Do decyzji właściciela warunki 07C pozostają bez zmian.
 - [ ] Integracja zatwierdzonych alertów e-mail, w tym Useme i PeoplePerHour.

@@ -1,16 +1,25 @@
-# Pierwszy odbiór 07C.1 na QNAP TS-451, 14.12.2026
+# 07C.1 na QNAP TS-451, 14.12.2026 - odbiór, diagnostyka i decyzja do uzgodnienia
 
 **NO-GO.** W obu przebiegach PG17 zabrakło trafienia pod filtrem, choć
 wyszukiwanie dokładne zwróciło wiersz. Przekroczono też limity czasu.
 Pokrycie dodatnich przypadków z cache pozostaje nierozstrzygnięte.
 Obowiązują [pierwotne kryteria odbioru](README.md#kryteria-przed-pomiarem).
-Produkcja działa na PostgreSQL 15.4 z Flyway V18.
+Produkcja działa bez zmian na PostgreSQL 15.4 z Flyway V18. Próbny PG17
+jest zatrzymany.
+
+**Rekomendacja do akceptacji.** Rozdzielić odbiór infrastruktury od odbioru
+wyszukiwania. Kod nie używa badanego indeksu do decyzji biznesowych, ale
+Spring AI inicjalizuje go przy starcie. Najpierw potwierdzić tę granicę dla
+docelowego obrazu. [Propozycja kolejności i kontroli](#proponowana-kolejność)
+nie zmienia warunków GO/NO-GO. Wstrzymać dalsze strojenie HNSW.
+
+## Pierwszy odbiór
 
 Pomiar wykonano dla commitu `ff9af549c051acea234ad6048285405e206c04f3`.
 [Pełna regresja PG17 w GitHub Actions](https://github.com/Widlakolak/workdone/actions/runs/49286559111)
 zakończyła się sukcesem dla tego commitu.
 
-## Migracja próbna
+### Migracja próbna
 
 Backup trwał 16 s, restore 23 s, a migracje Flyway V18 → V24 18 s.
 Łącznie te trzy operacje zajęły 57 s. Wszystkie migracje zakończyły się
@@ -27,7 +36,7 @@ Potwierdzono zgodność haszy istniejących danych. Dla `offer_lifecycle`
 porównano pierwotne kolumny. Wszystkie historyczne wiersze mają
 `outbox_eligible=false`.
 
-## Wyniki z raportów
+### Wyniki z raportów
 
 Cztery pomiary oparto na tym samym archiwum. Na PG15.4 z pgvector 0.5.1
 ustawiono `ef_search=40`. Na PG17.10 z pgvector 0.8.2 ustawiono
@@ -74,8 +83,8 @@ zatrzymano kopię PG17 i usunięto tymczasowe kopie PG15.
   wyznaczano minimum dla wszystkich wektorów tej oferty. Przy wielu
   wektorach można było zaliczyć gorszego sąsiada dzięki lepszemu
   wektorowi o tym samym `offerId`. Mogło to zawyżać Recall@1. Ten błąd
-  nie wyjaśnia pustych odpowiedzi. Wielkość błędu wymaga ponownego
-  pomiaru z identyfikacją konkretnego wiersza.
+  nie wyjaśnia pustych odpowiedzi. Późniejsza inwentaryzacja wykazała po jednym
+  wierszu na każdy `offerId`, więc ten mechanizm nie zawyżył wyniku na tej kopii.
 - **Remisy.** Stosowano bezwzględną tolerancję odległości `1e-9`.
   Równe odległości mogą dotyczyć różnych wierszy. Różnica większa niż
   tolerancja wymaga sprawdzenia także pod kątem precyzji obliczeń.
@@ -87,8 +96,8 @@ zatrzymano kopię PG17 i usunięto tymczasowe kopie PG15.
   znalezienia. Dostępność takich wejść w całym zbiorze jest nieznana.
 - **Porównywalność.** Wejścia wybierano według MD5 tekstowej reprezentacji
   wektora. Zgodność całego archiwum nie przesądza o zgodności tej kolejności
-  między wersjami. Wymagane jest porównanie wybranych wektorów i dokładnych
-  odpowiedzi dla każdego wejścia.
+  między wersjami. Poniżej podano wynik porównania wybranych wektorów
+  i dokładnych odpowiedzi dla każdego wejścia.
 - **Czas.** Po pełnym skanie referencyjnym sprawdzano kolejno tryby
   dokładny, zwykły i wymuszony HNSW, zawsze najpierw z filtrem. Wynik
   pochodził z jednego wykonania przed trzema pomiarami `EXPLAIN ANALYZE`.
@@ -98,6 +107,61 @@ zatrzymano kopię PG17 i usunięto tymczasowe kopie PG15.
   trybu. Koszt skanu nie wchodził do p95, ale mógł zmienić stan buforów.
   Pomiary PG17 powtarzano na tym samym indeksie. W każdym pomiarze PG15
   odtwarzano bazę i budowano indeks od nowa.
+
+## Diagnostyka po korekcie pomiaru
+
+Wyniki z TS-451 przekazane dla `18ef15ea7a70c00cfe41ff33a3ccfa82c658faa4`.
+[Pełna regresja GitHub Actions](https://github.com/Widlakolak/workdone/actions/runs/49333866242)
+zakończyła się sukcesem. Poniższe próby miały **jedną rundę czasową**.
+Nie zastępują dwóch pełnych przebiegów ani oceny pozostałych limitów.
+
+### Zgodność i porównanie HNSW
+
+Wszystkie 64 wejścia (16 stored i 48 cache) są zgodne z czterema pierwotnymi
+raportami. Potwierdzono zgodność binarną wektorów PG15 i PG17. Porównania
+`baseline.tsv` obejmowały 64 wejścia, 0 różnic. Zgodność dokładnych wyników
+nie gwarantuje zgodności odpowiedzi przybliżonych.
+
+| Miara | PG15/40 | PG15/200 | PG17/40 | PG17/200 |
+|---|---:|---:|---:|---:|
+| Recall@1 stored z filtrem | 75% | 93,75% | 75% | 87,5% |
+| Brak trafienia stored z filtrem | 4 | 0 | 4 | 1 |
+| Niewłaściwy sąsiad stored z filtrem | 0 | 1 | 0 | 1 |
+| Recall@1 cache bez filtra | 95,83% | 100% | 93,75% | 97,92% |
+| Stored z filtrem, `total_p95_ms` | 10,187 | 15,104 | 18,072 | 65,890 |
+| Cache z filtrem, `total_p95_ms` | 22,345 | 75,326 | 32,904 | 95,228 |
+
+Dla obu wartości `ef_search` użyto jednego grafu PG15 i jednego zachowanego
+grafu PG17 (na PG17 `iterative_scan=off`). Grafy między wersjami zbudowano
+niezależnie. Parametry wynosiły `m=16`, `ef_construction=64`. Indeks PG17
+zajmował 6 594 560 bajtów. Nie wystąpiły OOM, restarty ani użycie swapu.
+Na obu grafach przy 200 wzrosły zarówno Recall@1, jak i p95. Różnicy między grafami nie można przypisać samej wersji serwera.
+
+**Dwa błędy stored na PG17/200.** Pomiar uwzględnia odległość zwróconego
+wiersza. Przy dokładnym minimum 0 każdy z remisujących wierszy byłby poprawny.
+
+| Ścisłe remisy | Wynik HNSW | Znaczenie |
+|---:|---|---|
+| 24 | Odległość 0.03661256373867139 z filtrem | Podobieństwo ≥ 0,95. Decyzja o duplikacie poprawna, ranking poza tolerancją `1e-9`. |
+| 51 | Odległość 0.24156199244772036 bez filtra, brak wiersza z filtrem | Fałszywie ujemna decyzja o duplikacie. |
+
+### Inwentaryzacja i pokrycie
+
+- `vector_store` zawiera 4112 wierszy, 190 różnych binarnie wektorów
+  i 3922 nadmiarowe kopie (95,38%). Jest 125 grup powtórzeń, największa
+  ma 51 wierszy. Każdy z 4112 różnych `offerId` występuje raz. Brak NULL
+  w wektorach, wektorów zerowych i brakujących `offerId`. Ujemne współrzędne
+  występują w 64 wierszach, normę jednostkową w tolerancji `1e-5` ma 4049.
+  Nie znaleziono identyfikatora modelu w badanych polach metadanych.
+- `embedding_cache` zawiera 1986 wierszy, w tym 781 z prefiksem `local-v1:`
+  i 1205 o nieustalonym pochodzeniu. Wszystkie mają normę jednostkową
+  w tolerancji `1e-5` i nie mają ujemnych współrzędnych.
+- Z 1824 różnych kwalifikujących się wektorów cache bez identycznego
+  odpowiednika w `vector_store` sprawdzono pierwsze 64 w dwóch partiach
+  po 32 (po 10 s). Przy progu 0,95 było 0 trafień. Podobieństwo najlepszych
+  sąsiadów wynosiło od 15,819463% do 89,042257%. Status **partial**.
+  Dla pozostałych 1760 wynik jest nieznany. Nie sumujemy tej próbki
+  z 48 wejściami pierwszego odbioru bez potwierdzenia rozłączności.
 
 ## Co wiadomo o obu wersjach pgvector
 
@@ -124,36 +188,159 @@ zależnie od procesora. Wpływ tych zmian na TS-451 wymaga pomiaru.
 
 ## Hipotezy do rozstrzygnięcia
 
-Braki wystąpiły na obu wersjach. Jednocześnie zmieniono wersję serwera,
-pgvector, `ef_search` i instancję indeksu. Na tej podstawie nie można
-przypisać braków migracji ani stwierdzić uszkodzenia indeksu.
+Braki wystąpiły na obu wersjach, także przy takim samym `ef_search=40`.
+Wpływ parametrów przeszukiwania sprawdzono w obrębie każdego grafu.
+Niezależna budowa grafów, różnice serwera i pgvector nadal uniemożliwiają
+przypisanie błędów samej migracji lub stwierdzenie uszkodzenia indeksu.
 
-- Graf HNSW może pomijać najbliższego sąsiada. Wpływ szerokości
-  przeszukiwania można ocenić na tym samym grafie, a wpływ konstrukcji
-  przez powtórzenie budowy z tymi samymi parametrami na dodatkowej kopii.
-  Liczne identyczne wektory i skupiska bliskich sąsiadów mogą wpływać
-  na kolejność wyników.
+- Liczne identyczne wektory i skupiska bliskich sąsiadów mogą wpływać
+  na przeszukiwanie grafu. Same remisy nie tłumaczą różnicy odległości
+  ani pustej odpowiedzi.
 - Przy braku trafień po filtrze koszt przeglądania kandydatów może
   wzrastać z `ef_search` i z kolejnymi iteracjami skanu. Wskazówką są
   liczby odrzuconych wierszy i odczytów stron przy tej samej konfiguracji.
   W 0.8.2 tryb `strict_order` może pominąć bliższego kandydata odkrytego
   później, nawet jeśli poprzedni wiersz odrzucił filtr SQL.
   [Skan HNSW 0.8.2](https://github.com/pgvector/pgvector/blob/v0.8.2/src/hnswscan.c#L245-L322)
-- Różnice reprezentacji lub obliczania cosinusa mogą mieć znaczenie dla
-  prawie równych odległości i decyzji tuż przy progu. Rozstrzygające są
-  zgodność wartości wejściowych i różnice dokładnych odległości na obu
-  wersjach.
+- W obu błędnych przypadkach odległości są daleko od dokładnego minimum.
+  Porównania dokładne nie wykazały różnic między wersjami.
 - Zgodny wymiar 1024 nie potwierdza wspólnego modelu. Obecny
   `OfferEmbeddingService` używa prefiksu `local-v1:` w kluczu cache.
   Inny prefiks, różne normy lub brak dodatnich wejść mogą wskazywać
   na różne źródła danych. Modelu historycznych wektorów nie ustalono.
 
-## Strategie dla WorkDone
+## Historia zapisu i pochodzenie danych
 
-Na badanym commicie `OfferProcessor` oblicza cosinus w Javie. W bieżącym
-potoku brak wywołań deduplikacji HNSW. Istniejący `isDuplicate` sprawdza,
-czy zwrócono jakikolwiek wiersz spełniający próg. Wybór najbliższego
-sąsiada jest osobnym wymaganiem jakości rankingu.
+Poniższe zmiany wynikają z historii Git. Nie ustalono, które wersje uruchamiano
+podczas tworzenia poszczególnych wierszy na TS-451.
+
+| Commit | Ścieżka w kodzie |
+|---|---|
+| `be5944b`, `7100598` | `OfferAnalysisFacade` zapisuje tekst oferty przez `OfferVectorStore.save`. Deduplikacja przez zapytanie tekstowe przechodzi do orkiestratora. W `7100598` konfiguracja wskazuje OpenAI i 768 wymiarów w magazynie. Nie dowodzi to pochodzenia dzisiejszych 1024D. |
+| `65982d2` do `4c700d1` | Konfiguracja 1024D. `OfferProcessor` sprawdza duplikat na gotowym wektorze, potem przekazuje tekst do `save`. W `4c700d1` model podstawowy to Cohere `embed-multilingual-v3.0`, kolejny to OpenAI, a ścieżka awaryjna w `FallbackEmbeddingModel.call` obejmuje lokalne haszowanie. Od `1d2783c` flaga lokalnego fallbacku w wątku pozwala pominąć deduplikację. |
+| `dcf50a1`, `2b12ffb` | Pierwsza zmiana usuwa wywołania deduplikacji i zapisu dokumentu z procesora oraz wprowadza `LocalHashEmbeddingModel`. Druga dodaje cache JDBC dla `OfferEmbeddingService` z modelem fallback i kluczem MD5 bez prefiksu. |
+| `4b6fec5`, `9251825` | Orkiestrator na krótko wraca do `isDuplicate` bez przywrócenia zapisu dokumentów. Etap 02A usuwa to wywołanie, wskazuje wprost model lokalny i oddziela jego klucze prefiksem `local-v1:`. |
+| `5295fef`, `9a735a7` | Scoring lokalny w `OfferProcessor.prepare` oraz późniejsza diagnostyka E5 w oddzielnym cache V18. |
+
+**Dwa niezależne obliczenia.** W `4c700d1` orkiestrator generował wektory
+partiami przez `OfferEmbeddingService` lub procesor uzupełniał brak pojedynczo.
+`OfferVectorStore.save` tworzył nowy `Document` z treścią i metadanymi
+`offerId`, `company`, `source`. Spring AI 2.0.0-M4 w `PgVectorStore.doAdd`
+wywołuje model ponownie na tekście dokumentu. Nie przekazano wektora użytego
+przy deduplikacji ani wersji modelu. Po zmianie dostępności dostawcy wynik
+mógł więc pochodzić z innego modelu. Flaga wątku nie jest metadanymi wiersza.
+
+### Co może wyjaśniać 3922 kopie
+
+1. **Ponowne pobranie tej samej oferty pod nowym UUID.** W `4c700d1`
+   m.in. mappery Jobicy, Jooble i Remotive generowały UUID. Orkiestrator
+   odrzucał znane URL lub fingerprinty na podstawie ofert. Po pominięciu
+   deduplikacji przy fallbacku procesor nadal zapisywał dokument **przed**
+   wywołaniem `OfferScoringFacade.score`. Niespełnienie wymagań mogło
+   zakończyć metodę zwykłym `skipped()` bez `store.upsert` i bez wyjątku.
+   Taka oferta mogła wracać w kolejnych cyklach. To konkretny mechanizm
+   zgodny z rozkładem danych. Częstotliwości nie znamy. Powtórny zapis pod
+   tym samym tekstowym `offerId` nie tłumaczy tej próbki.
+2. **Ta sama treść dla różnych rekordów.** `OfferContentBuilder` w `4c700d1`
+   i dziś korzysta z tytułu, firmy, lokalizacji i opisu. Upraszcza białe znaki,
+   usuwa HTML z opisu, zastępuje NULL pustym polem. Nie uwzględnia URL,
+   ID ani źródła. Kopie ogłoszeń, szablony lub brakujące pola mogą dać
+   identyczne wejście. Nie znaleziono stałej treści zamiast tych pól.
+   Ewentualny błąd mapowania danych źródłowych wymaga weryfikacji na kopii.
+3. **Różne treści o tym samym wektorze.** Lokalny algorytm zamienia tekst
+   na małe litery, dzieli po białych znakach, sumuje wystąpienia według
+   `Arrays.hashCode` bajtów UTF-8 modulo 1024 i normalizuje L2.
+   Gubi kolejność, dopuszcza kolizje tokenów i zrównanie proporcjonalnych
+   rozkładów. Sama kolizja tokenów nie wyjaśnia skali identycznych wektorów.
+   Ujemne składowe wykluczają ten algorytm dla 64 wierszy. Nieujemność
+   i norma bliska 1 nie dowodzą jego użycia w pozostałych. Nie wiadomo,
+   jak grupy norm i znaków się przecinają. Stary klucz cache bez wersji
+   również nie identyfikuje dostawcy.
+
+### Powiązanie z job_offers
+
+**Co najmniej 3009 z 4112 różnych wartości tekstowych** nie może być równych
+`job_offers.id::text` w migawce z 1103 ofertami. To dolna granica dla zapisu
+kanonicznego. Różne napisy mogą reprezentować ten sam UUID. Metadane nie mają
+klucza obcego do ofert. Nawet zgodny UUID nie potwierdza zgodności treści
+z aktualną rewizją ani aktywnego statusu oferty. Inwentaryzacja grupowała
+po `offerId` bez złączenia. Bez kopii QNAP lub agregatów ze złączenia dokładne
+pokrycie pozostaje nieznane.
+
+Przy następnym dostępie do odizolowanej kopii PG17 można ustalić pokrycie
+i rozkład treści w jednej migawce. Poniższe SQL zwraca tylko liczby.
+Nie wymaga inferencji ani wyszukiwania przybliżonego.
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = pg_catalog, public;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL lock_timeout = '2s';
+DO $check$
+BEGIN
+    IF current_database() <> 'workdone_rehearsal' THEN
+        RAISE EXCEPTION 'Wymagana odizolowana kopia workdone_rehearsal';
+    END IF;
+END
+$check$;
+
+WITH ids AS (
+    SELECT metadata->>'offerId' AS raw_id FROM vector_store
+), parsed AS (
+    SELECT CASE WHEN pg_input_is_valid(raw_id, 'uuid') THEN raw_id::uuid END AS offer_id
+    FROM ids
+)
+SELECT count(*) AS stored,
+       count(*) FILTER (WHERE v.offer_id IS NULL) AS missing_or_invalid,
+       count(*) FILTER (WHERE v.offer_id IS NOT NULL AND j.id IS NULL) AS unmatched_uuid,
+       count(j.id) AS matched_rows, count(DISTINCT j.id) AS matched_offers,
+       (SELECT count(*) FROM job_offers) - count(DISTINCT j.id) AS offers_without_match
+FROM parsed v LEFT JOIN job_offers j ON j.id = v.offer_id;
+
+WITH groups_of_copies AS (
+    SELECT count(*) AS n, count(NULLIF(btrim(content), '')) AS populated,
+           count(DISTINCT sha256(convert_to(content, 'UTF8'))) AS texts
+    FROM vector_store WHERE embedding IS NOT NULL
+    GROUP BY sha256(vector_send(embedding)) HAVING count(*) > 1
+)
+SELECT count(*) FILTER (WHERE populated < n) AS incomplete_groups,
+       count(*) FILTER (WHERE populated = n AND texts = 1) AS one_text_groups,
+       count(*) FILTER (WHERE populated = n AND texts > 1) AS multiple_text_groups
+FROM groups_of_copies;
+ROLLBACK;
+```
+
+Trzy grupy powinny dać łącznie 125. Identyczność tekstu nie rozstrzyga,
+czy wracała ta sama oferta, czy różne ogłoszenia. Przy wielu tekstach warto
+porównać zagregowane liczby według kompletności pól, znaku współrzędnych
+i zgodności binarnej z cache według prefiksu. Żaden z tych sygnałów sam
+nie przypisuje historycznego modelu.
+
+## Zależności aplikacji
+
+Audyt źródeł `18ef15e`, konfiguracji i bibliotek Spring AI 2.0.0-M4 obejmuje
+kod repozytorium. Obraz wdrożony na V18, nadpisania konfiguracji i klienci
+spoza repozytorium wymagają osobnego potwierdzenia.
+
+| Ścieżka | Faktyczna zależność |
+|---|---|
+| Pobieranie i import ręczny | `JdbcOfferStore.observe` rozpoznaje tożsamość m.in. po identyfikatorze dostawcy i aliasach URL. Import ma też klucz treści i obsługę wskazanej rewizji. Brak zapytania do `vector_store`. |
+| Cykl LEGACY | `CandidateProfileService` przygotowuje lokalną reprezentację kandydata. `OfferEmbeddingService.embedOffer` używa tekstu technicznego i klucza `local-v1:` + MD5 tekstu UTF-8. `EmbeddingCacheStore` poza testami używa JDBC, odczytu po `text_hash` i przy braku wpisu lokalnej inferencji oraz `INSERT … ON CONFLICT DO NOTHING` do `embedding_cache`. `OfferProcessor.prepare` używa wyłącznie cosinusa w Javie z `OfferVectorStore`. Wynik wpływa na scoring. |
+| STRUCTURED_V1 i API ocen | `StructuredMatching` korzysta opcjonalnie z `SemanticService` (domyślnie wyłączony). [Worker E5](../EMBEDDINGS.md) zwraca 384D. `SemanticCache` używa `semantic_embedding_cache` po reprezentacji, skrócie i celu. Cykl może zapisać wynik, jawny podgląd tylko czyta cache. Cosinus w Javie służy diagnostyce. Przy aktywnej diagnostyce endpoint stanu sprawdza gotowość workera i liczebność cache. |
+| Pozostałe endpointy, harmonogramy i workery | W kontrolerach, zadaniach digestu, dispatcherze, obsłudze AI, Discorda i procesie workera nie znaleziono wywołań wyszukiwania, zapisu dokumentów ani deduplikacji wektorowej. |
+| Kod bez wywołań biznesowych | `OfferDeduplicationService.isDuplicate` pomija NULL i lokalny fallback, poza tym pyta przez JDBC o top 1 przy 0,95. Brak wywołań tego serwisu poza testami. Nie ma też wywołań wariantu tekstowego `findSimilarOfferIds` → `similaritySearch` ani `OfferVectorStore.save` → `VectorStore.add`. |
+| Start aplikacji | `OfferVectorStore` wymaga beana `VectorStore`. `spring.ai.model.embedding=none` nie usuwa własnego `@Primary FallbackEmbeddingModel` ani startera pgvector. `application.yaml` ustawia `initialize-schema: true`, HNSW, cosinus i 1024D. `PgVectorStore.afterPropertiesSet` wykonuje `CREATE … IF NOT EXISTS` dla rozszerzeń `vector`, `hstore`, przy UUID także `uuid-ossp`, schematu, tabeli i indeksu. Nie wyszukuje sąsiadów. |
+| Flyway i próba migracji | V1/V3 i test planu w `validate.sql` dotyczą osobnego `idx_offers_embedding` na `job_offers.embedding`. V19–V24 nie włączają wyszukiwania. Pomiar 07C.1 dotyczy `spring_ai_vector_index` na `vector_store.embedding`. |
+
+**Ryzyko migracji.** Nie znaleziono ścieżki przenoszącej błędy recall lub
+p95 badanego SQL na bieżące decyzje aplikacji. Pozostaje zależność od
+pgvector, odtworzenia danych i startowego DDL. Brak uprawnień może przerwać
+start, brak indeksu może uruchomić kosztowną budowę, a `IF NOT EXISTS` nie
+potwierdza poprawności istniejącej definicji. Przywrócenie wyszukiwania
+bez weryfikacji korpusu grozi też odrzucaniem ofert na podstawie
+historycznych dokumentów bez powiązania z aktualną ofertą.
+
+## Strategie dla przyszłej deduplikacji
 
 | Strategia | Poprawność i koszt |
 |---|---|
@@ -169,7 +356,40 @@ pustej odpowiedzi. Wybór zależy od udziału pustych odpowiedzi w rzeczywistym
 ruchu i kosztu obu ścieżek na TS-451. Włączenie deduplikacji wymaga
 osobnej decyzji.
 
-Ze względu na brak wywołań HNSW w bieżącym potoku zasadne jest rozważenie
-osobnego odbioru migracji infrastruktury i przyszłej aktywacji wyszukiwania
-wektorowego. Do czasu odrębnej decyzji właściciela obowiązuje NO-GO
-dla przełączenia produkcji.
+## Proponowana kolejność
+
+**Do osobnej akceptacji właściciela.** Dziś obowiązuje NO-GO dla 07C.
+Bez zatwierdzenia podziału obowiązuje cała [procedura 07C](README.md#przełączenie-produkcji-07c),
+łącznie z pełnym odbiorem 07C.1 i kontrolą na finalnej kopii. Poniższe kroki
+nie udzielają zgody na przełączenie ani na zmianę ustawień.
+
+1. **Potwierdzić zakres.** Ustalić SHA i digest uruchomionego oraz docelowego
+   backendu, efektywne profile i ustawienia z bazy. Sprawdzić również
+   zadania zewnętrzne i dostępne statystyki SQL z reprezentatywnego cyklu.
+   Jeśli którykolwiek klient polega na tym wyszukiwaniu, utrzymać blokadę
+   i ocenić jego rzeczywiste zapytania. W przeciwnym razie przedłożyć
+   podział A/B do decyzji i po zatwierdzeniu uzgodnić zmianę procedury.
+2. **A - odbiór infrastruktury na odizolowanej kopii.** Wykorzystać wyniki
+   07B oraz regresji. Przed startem potwierdzić role, ACL, rozszerzenia,
+   wymiary, definicje i `indisvalid`/`indisready` obu indeksów oraz wyłączone
+   usuwanie tabeli przez Spring AI. Sprawdzić start zatwierdzonego obrazu
+   jako rola aplikacji bez ruchu, harmonogramów, wysyłek i płatnych API.
+   Wymagać poprawnego Flyway V24, health, odczytów ofert, rewizji, konfiguracji
+   i cache, braku nieplanowanego DDL, zapytań podobieństwa i błędów oraz
+   zachowania limitów zasobów. Sprawdzić ścieżkę używanego trybu ocen
+   na istniejących danych bez ponownego generowania embeddingów.
+3. **07C - osobna decyzja o oknie i przełączeniu.** Zapewnić przećwiczony
+   rollback w limicie przerwy. Zamrozić zapisy, rozliczyć lease, AI i outbox,
+   zachować PGDATA 15 i finalny backup z sumą kontrolną. Na świeżym PGDATA 17
+   potwierdzić restore, Flyway V18 → V24, porównania liczebności i haszy
+   (także wektorów i cache) oraz kontrole startu przed otwarciem ruchu.
+   Wznawiać stopniowo z monitoringiem i uzgodnieniem zapisów po przełączeniu.
+   Niezgodność danych, błędy startu lub brak drogi powrotnej blokują zmianę.
+4. **B - przed aktywacją wyszukiwania.** Ustalić powiązania z ofertami,
+   rewizje, powtórzenia, pochodzenie i zgodność modeli. Uzgodnić korpus
+   i zastosowanie, następnie zebrać reprezentatywne przypadki dodatnie
+   i ujemne. Dopiero wtedy wrócić do pomiarów. Zachować [wszystkie kryteria
+   07C.1](README.md#kryteria-przed-pomiarem), w tym Recall@1 pod filtrem
+   100%, zgodność liczby wyników, pokrycie cache, plany, oba pełne przebiegi,
+   limity czasu i zasobów. **Odbiór pozostaje niezaliczony.** Aktywacja
+   wymaga osobnej decyzji.

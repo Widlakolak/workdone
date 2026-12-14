@@ -1,8 +1,11 @@
 # Diagnostyka 07C.1 na QNAP TS-451
 
-**Status NO-GO.** Najpierw należy powtórzyć przypadki z [pierwszego
-odbioru](07C1-results.md) na zachowanym grafie. Każdy etap uruchamia się
-osobno. Obowiązują [dotychczasowe kryteria](README.md#kryteria-przed-pomiarem).
+**Status NO-GO.** Na zachowanym grafie potwierdzono oba błędy PG17/200.
+[Wyniki krótkich prób i audyt](07C1-results.md#diagnostyka-po-korekcie-pomiaru)
+obejmują też częściowe rozszerzenie próbki. PG17 jest zatrzymany.
+Poniższa procedura służy do odtworzenia pomiarów. Przed kolejnymi próbami
+warto rozstrzygnąć [proponowany podział odbiorów](07C1-results.md#proponowana-kolejność).
+Obowiązują [dotychczasowe kryteria](README.md#kryteria-przed-pomiarem).
 
 ## Przygotowanie i przerwanie próby
 
