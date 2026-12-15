@@ -104,7 +104,7 @@ class NotificationPostgresTest {
                 INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
                 VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
                 """);
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(3);
         assertThat(DB.queryForMap("""
                 SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
                 AND delivery_target IS NULL AND transport='BOT' AND attempts=1

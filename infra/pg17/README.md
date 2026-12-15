@@ -32,7 +32,7 @@ którego plan używa HNSW. Porównanie kopii obejmuje definicję indeksu oraz
 treść zapisanych wektorów. Wpływ odbudowy HNSW na ranking i czas zapytań
 sprawdź na tych samych wejściach podczas odbioru.
 
-W repozytorium na etapie 07A ostatnią migracją jest V24. Flyway bierze wersję
+Aktualna migracja to V25. Flyway bierze wersję
 źródłową z istniejącej historii, a migracje z wybranego obrazu backendu.
 Po odtworzeniu sprawdza historię przed i po migracji, waliduje checksumy
 i sprawdza, czy pozostały migracje do wykonania. Jeśli źródło jest na V1/V2
@@ -43,7 +43,7 @@ Pełną regresję uruchom w istniejącym workflow **Verify and publish WorkDone*
 przez **Run workflow → postgres → 17** albo `both`. Tryb 17 używa istniejących
 fixture i testów pracy aplikacji. Celowana próba sprawdza przejście
 z PostgreSQL 15.4/pgvector 0.5.1 na PostgreSQL 17/pgvector 0.8.2 oraz
-Flyway V23 → V24.
+Flyway V24 → V25. Odbiór przypiętego obrazu `be75e31` nadal oczekuje V24.
 
 ## Próba przez SSH (07B)
 

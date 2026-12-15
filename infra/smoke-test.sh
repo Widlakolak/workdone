@@ -245,7 +245,7 @@ run_java_probe_on() (
 )
 
 if [ "$mode" = legacy-cache ]; then
-    expect_migrations 24 workdone_clean
+    expect_migrations 25 workdone_clean
     expect_sql "$vector_version" workdone_clean -c "SELECT extversion FROM pg_extension WHERE extname='vector'"
     run_java_probe_on compose com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe legacy-inference
     exit 0
@@ -312,8 +312,8 @@ request 200 --header="$owner" "$health/api/profile/status"
 grep -Eiq '^ *Cache-Control: no-store' "$scratch/headers" || fail 'profile status can be cached'
 compose exec -T backend-workdone sh -ec 'test "$(id -u)" = 10001 && test ! -w /data/workdone/profile-input' \
     || fail 'backend UID or read-only profile mount is incorrect'
-verify_flyway 24
-expect_migrations 24 workdone_clean
+verify_flyway 25
+expect_migrations 25 workdone_clean
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile'
 expect_sql 9 workdone_clean -c 'SELECT count(*) FROM search_profile_revision'
 expect_sql 1 workdone_clean -c 'SELECT count(*) FROM configuration_revision'
@@ -392,20 +392,20 @@ manual_post 202 '{"sourceUrl":"HTTPS://JOBS.TEST/manual-durable?job=5#details"}'
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_content_revision WHERE provenance='MANUAL'"
 expect_sql 0 "$regression_database" -c "SELECT count(*) FROM offer_url_alias WHERE source_url LIKE '%manual-durable%'"
 
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='24'" > "$scratch/v24-history.json"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='25'" > "$scratch/v25-history.json"
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate \
-    > "$scratch/up.log" 2>&1 || fail 'V24 stack did not become healthy after restart'
+    > "$scratch/up.log" 2>&1 || fail 'V25 stack did not become healthy after restart'
 request 200 "$health/actuator/health"
-verify_flyway 24
-expect_migrations 24 "$regression_database"
-sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='24'" > "$scratch/v24-restart.json"
-cmp -s "$scratch/v24-history.json" "$scratch/v24-restart.json" || fail 'V24 was reapplied on restart'
+verify_flyway 25
+expect_migrations 25 "$regression_database"
+sql "$regression_database" -c "SELECT to_jsonb(history) FROM flyway_schema_history history WHERE version='25'" > "$scratch/v25-restart.json"
+cmp -s "$scratch/v25-history.json" "$scratch/v25-restart.json" || fail 'V25 was reapplied on restart'
 request 200 --header="$owner" "$config_url/status"
 grep -Eq '"semanticThreshold":76(\.0)?[,}]' "$scratch/response" || fail 'runtime settings were lost after restart'
 expect_sql 3 "$regression_database" -c 'SELECT count(*) FROM configuration_revision'
 expect_sql 9 "$regression_database" -c 'SELECT count(*) FROM search_profile_revision'
 snapshot_regression > "$scratch/after-restart.json"
-cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V24 restart'
+cmp -s "$scratch/before-config.json" "$scratch/after-restart.json" || fail 'fixture data did not survive the V25 restart'
 printf 'REST and signed Discord writes survived restart without changing offer data, leases or history.\n'
 
 request 200 --header="$owner" "$offers_url/imports/$manual_draft"
@@ -838,8 +838,10 @@ from pathlib import Path
 assessment, = json.loads(Path(sys.argv[1]).read_text())
 assert assessment["source"] == "MANUAL" and len(assessment["profiles"]) == 2
 PYTEST
+run_java_probe com.workdone.backend.joboffer.storage.PostgresEmailAlertProbe
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate --no-deps backend-workdone \
     > "$scratch/up.log" 2>&1 || fail 'backend did not restart with structured assessments'
+run_java_probe com.workdone.backend.joboffer.storage.PostgresEmailAlertProbe restart
 run_java_probe com.workdone.backend.joboffer.orchestration.PostgresMatchingProbe restart
 request 200 --header="$owner" "$assessments/$assessment_offer"
 python3 - "$scratch/response" <<'PYTEST'

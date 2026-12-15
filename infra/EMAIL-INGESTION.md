@@ -64,6 +64,30 @@ rozwiązać przed aktywacją. Warunki Indeed ograniczają automatyczny dostęp
 do serwisu; ta próba nie nawiązuje do niego połączeń. Nie zakładamy zgody
 na masowy import, dalsze wykorzystanie lub przekazanie danych Gmail do AI.
 
+## Trwała deduplikacja (09B.9)
+
+`JdbcEmailAlertStore` sprawdza zakończone przetwarzanie po stałym logicznym
+aliasie skrzynki, SHA-256 ID wiadomości i wersji `IndeedJobAlertParser.VERSION`.
+Podniesienie wersji otwiera ponowną próbę dla tego samego ID. Wcześniejszy
+wynik pozostaje dostępny pod dotychczasową wersją, a klucze leadów są wspólne
+dla skrzynek i wersji. Alias skrzynki jest niezależny od adresu e-mail i OAuth.
+
+Po udanym pobraniu i sprawdzeniu skrzynki `parseCompleted` dopuszcza zapis
+`PARSED`, `NO_LEADS` albo `UNSUPPORTED_MIME`. `NO_LEADS` obejmuje także
+nierozpoznany układ HTML. Odrzucony nadawca nie daje wyniku do zapisu, a błąd
+pobrania powinien zakończyć próbę przed wywołaniem parsera. Rejestr w bazie
+zawiera czas i liczniki, bez treści wiadomości, surowych ID Gmail i sekretów.
+
+V25 zapisuje nowe leady ze stanem `UNVERIFIED_INCOMPLETE`. Zapis leadów i
+wyniku wiadomości zatwierdza się w jednej transakcji pod blokadą tożsamości
+ofert. Poza liczbą nowych leadów rejestr obejmuje powtórzenia, dopasowania
+do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
+wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
+`PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
+
+Zapis jest dostępny dla przyszłego adaptera. Diagnostyka Gmail pozostaje
+ręczna, a leady nie trafiają do kolejki ofert, AI ani Discorda.
+
 ## Kolejne etapy
 
 1. Zweryfikować warunki korzystania z alertów oraz zakres Google OAuth.
@@ -72,10 +96,7 @@ na masowy import, dalsze wykorzystanie lub przekazanie danych Gmail do AI.
    Etykieta nie ogranicza sama w sobie uprawnień tokena OAuth.
 2. Prywatna próba odczytu ograniczonej liczby rzeczywistych alertów,
    raport rozpoznanych/nieobsługiwanych wiadomości bez ich treści i sekretów.
-3. Trwała deduplikacja wiadomości i ofert, jawna niekompletność danych,
-   wykorzystanie mechanizmu tożsamości i rewizji WorkDone. Nie wolno
-   automatycznie nadawać rekomendacji ani nadpisywać pełniejszych rewizji.
-4. Odbiór przed włączeniem produkcyjnym. Kolejne parsery LinkedIn,
+3. Odbiór przed włączeniem produkcyjnym. Kolejne parsery LinkedIn,
    Just Join IT i No Fluff Jobs po sprawdzeniu ich formatów i warunków.
 
 Gmail połączony z ChatGPT nie zapewnia tokena działającej aplikacji.
