@@ -164,3 +164,10 @@ tasks.register<Test>("notificationPostgresTest") {
     isolateRuntime()
     outputs.upToDateWhen { false }
 }
+
+tasks.register<JavaExec>("gmailIndeedProbe") {
+    description = "Runs an explicit private, read-only Gmail/Indeed diagnostic"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.ingestion.email.GmailIndeedProbe"
+}
