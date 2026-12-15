@@ -74,8 +74,8 @@ dla skrzynek i wersji. Alias skrzynki jest niezależny od adresu e-mail i OAuth.
 
 Po udanym pobraniu i sprawdzeniu skrzynki `parseCompleted` dopuszcza zapis
 `PARSED`, `NO_LEADS` albo `UNSUPPORTED_MIME`. `NO_LEADS` obejmuje także
-nierozpoznany układ HTML. Odrzucony nadawca nie daje wyniku do zapisu, a błąd
-pobrania powinien zakończyć próbę przed wywołaniem parsera. Rejestr w bazie
+nierozpoznany układ HTML. Odrzucona wiadomość i błąd pobrania nie dają wyniku
+do zapisu. Rejestr w bazie
 zawiera czas i liczniki, bez treści wiadomości, surowych ID Gmail i sekretów.
 
 V25 zapisuje nowe leady ze stanem `UNVERIFIED_INCOMPLETE`. Zapis leadów i
@@ -85,8 +85,64 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
-Zapis jest dostępny dla przyszłego adaptera. Diagnostyka Gmail pozostaje
-ręczna, a leady nie trafiają do kolejki ofert, AI ani Discorda.
+## Ręczny import Gmail na Windows (09B.10)
+
+`gmailIndeedImport` zapisuje wyniki przez `JdbcEmailAlertStore.complete()`.
+`gmailIndeedProbe` pozostaje sondą odczytu. Oba polecenia korzystają z tego
+samego zakresu Gmail, filtra etykiety i nadawcy, obsługi MIME i transportu.
+
+Uruchom osobny kontener PostgreSQL 17 z pgvector. Import łączy się wyłącznie
+z bazą `workdone_gmail_import` pod `127.0.0.1` i stosuje istniejące migracje
+do V25 na pustej bazie. Przy kolejnych uruchomieniach wymaga zweryfikowanej V25.
+Hasło `fixture` w przykładzie dotyczy lokalnej bazy z portem na loopback.
+
+```powershell
+docker run --name workdone-gmail-import-db -d -p 127.0.0.1:55439:5432 -e POSTGRES_PASSWORD=fixture -e POSTGRES_DB=workdone_gmail_import pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
+docker exec workdone-gmail-import-db pg_isready -h 127.0.0.1 -U postgres -d workdone_gmail_import
+```
+
+W katalogu `backend`, po potwierdzeniu gotowości bazy:
+
+```powershell
+$env:WORKDONE_GMAIL_TOKEN_FILE = "$env:USERPROFILE\WorkDone-secrets\token-personal.json"
+$env:WORKDONE_GMAIL_MAILBOX_KEY = 'indeed-local'
+$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE = "$env:USERPROFILE\WorkDone-secrets\indeed-local.cursor"
+$env:WORKDONE_GMAIL_DB_PORT = '55439'
+$env:WORKDONE_GMAIL_DB_USER = 'postgres'
+$env:WORKDONE_GMAIL_DB_PASSWORD = 'fixture'
+.\gradlew.bat -q gmailIndeedImport
+```
+
+Używaj stałego aliasu dla tej samej skrzynki i osobnego pliku kursora dla
+każdej pary skrzynki i bazy. Katalog pliku musi już istnieć. Trzymaj plik
+kursora i plik OAuth poza repozytorium i logami.
+
+Jedno wywołanie sprawdza do 10 stron po maksymalnie 5 ID. Przed każdym
+pobraniem treści sprawdza trwały rejestr. Limit 5 wywołań Gmail FULL obejmuje
+te zakończone błędem. `scanLimitReached=1` lub `bodyLimitReached=1` oznacza,
+że kolejne ręczne wywołanie wznowi skanowanie z prywatnego kursora. Może
+ponownie przeczytać listę na ostatniej stronie i pominie pozycje zapisane
+w V25. Po dojściu do końca kursor znika. Aby zacząć od najnowszych
+wiadomości wcześniej, np. po wygaśnięciu kursora lub dla ponowienia błędu
+pobrania, usuń plik kursora przy zatrzymanym imporcie:
+
+```powershell
+Remove-Item -LiteralPath $env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE -ErrorAction SilentlyContinue
+```
+
+Raport zawiera zagregowane liczniki. `fetchErrors` i `rejected` dotyczą
+pozycji bez wpisu końcowego, dostępnych do ponowienia przy kolejnym skanie.
+`parsed`, `noLeads` i `unsupportedMime` liczą nowo zatwierdzone wyniki.
+Błąd odczytu listy, zapisu do bazy albo obsługi kursora kończy polecenie
+kodem 1 i licznikiem błędów. Wcześniej zatwierdzone wiadomości pozostają
+w bazie. Leady zostają w stanie `UNVERIFIED_INCOMPLETE`.
+
+Test z syntetycznym Gmailem tworzy i usuwa własną bazę na tym samym lokalnym
+serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
+`backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
+pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
+`docker stop workdone-gmail-import-db` i wznowić go poleceniem
+`docker start workdone-gmail-import-db`.
 
 ## Kolejne etapy
 
