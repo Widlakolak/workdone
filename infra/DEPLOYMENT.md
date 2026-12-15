@@ -21,7 +21,11 @@ konsumenta ani listenera Kafka.
    pozostają poza checkoutem. Podaj ich istniejące bezwzględne ścieżki.
    Pokazane ścieżki QNAP odpowiadają poprzedniemu plikowi Compose.
 3. PostgreSQL nadal montuje katalog pod `/var/lib/postgresql/data`.
-   Użytkownik uruchamiający skrypt musi mieć dostęp do `PG_VERSION`.
+   Skrypt czyta `PG_VERSION` z katalogu hosta, a gdy nie może do niego
+   wejść, korzysta z odczytu w istniejącym kontenerze WorkDone po
+   potwierdzeniu etykiet i zgodności bind mountu. Nie zmieniaj praw PGDATA.
+   Bez dostępu do katalogu i działającego kontenera kontrola jest blokowana;
+   inicjalizacja wymaga dostępu z hosta.
    UID/GID backendu to `10001:10001`. Nadaj mu na QNAP prawa odczytu plików
    CV i przejścia przez katalogi za pomocą ACL. Montowanie jest tylko do
    odczytu, a symlinki do plików w katalogu CV są pomijane. Zachowaj
@@ -295,9 +299,10 @@ wyszukiwania nie wykryto w sprawdzonym zakresie.
 PG17.10, pgvector 0.8.2, V24 i `be75e31`, dispatcher jest włączony.
 Zachowano stary PGDATA i obrazy. Obowiązuje [procedura odzyskiwania po
 wznowieniu zapisów](pg17/README.md#rollback), bez bezpośredniego downgrade.
-`deploy.sh --check` wymaga rozwiązania dostępu użytkownika SSH do PGDATA
-na QNAP; podczas przełączenia zastosowano kontrole przez Docker bez zmiany
-uprawnień klastra. Stabilizacja 07C.3 trwa, a 07C.1B pozostaje odłożony z
+Podczas przełączenia zastosowano kontrole przez Docker bez zmiany
+uprawnień klastra. Skrypt `deploy.sh` obsługuje teraz odczyt wersji z
+potwierdzonego kontenera przy niedostępnym PGDATA; odbiór tej poprawki na
+QNAP pozostaje do wykonania. Stabilizacja 07C.3 trwa, a 07C.1B pozostaje odłożony z
 [pełnymi wymaganiami HNSW](pg17/README.md#kryteria-przed-pomiarem)
 przed ewentualną aktywacją. Domyślna wersja CI nadal pozostaje PG15.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
