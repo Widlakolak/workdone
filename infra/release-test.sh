@@ -3,7 +3,7 @@ set -eu
 
 infra=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+trap 'chmod u+rwx "$scratch/data" 2>/dev/null || :; rm -rf "$scratch"' EXIT
 mkdir "$scratch/bin" "$scratch/data" "$scratch/profile"
 printf '15\n' > "$scratch/data/PG_VERSION"
 touch "$scratch/env"
@@ -32,7 +32,8 @@ case "$1" in
         [ "$9" = "$5/docker-compose.yml" ]
         shift 9
         case "$*" in
-            'config --quiet'|'ps -q postgres-workdone') ;;
+            'config --quiet') ;;
+            'ps -q postgres-workdone') printf '%s' "${FIXTURE_DATABASE_RUNNING:-}" ;;
             'config --environment')
                 cat <<ENV
 WORKDONE_POSTGRES_DATA_DIR=$FIXTURE_DIRECTORY/data
@@ -52,8 +53,27 @@ ENV
             printf '%s linux/amd64 %s\n' "${FIXTURE_LOADED_ID:-$FIXTURE_IMAGE_ID}" "$FIXTURE_COMMIT"
         fi
         ;;
-    run) printf 'postgres (PostgreSQL) 15.4\n' ;;
-    ps) [ "$2 $3" = '--quiet --filter' ] ;;
+    run) printf 'postgres (PostgreSQL) %s.4\n' "${FIXTURE_IMAGE_MAJOR:-15}" ;;
+    ps)
+        [ "$2 $3" = '--quiet --filter' ]
+        case "$4" in volume=*) printf '%s' "${FIXTURE_WRITER:-}" ;; esac
+        ;;
+    inspect)
+        [ "$2" = --format ]
+        case "$3" in
+            *com.docker.compose.project*)
+                if [ "$4" = foreign ]; then printf 'other/postgres'; else printf 'workdone/postgres-workdone'; fi
+                ;;
+            *Mounts*) printf '%s' "${FIXTURE_MOUNT:-$FIXTURE_DIRECTORY/data}" ;;
+            *) exit 88 ;;
+        esac
+        ;;
+    exec)
+        [ "$2 $3 $4 $5 $6" = '-u 0 database sh -ec' ]
+        printf '%s\n' 'read PG_VERSION' >> "$FIXTURE_DIRECTORY/reads"
+        [ "${FIXTURE_READ_FAIL:-false}" = false ] || exit 1
+        printf '%s\n' "${FIXTURE_DATA_MAJOR:-17}"
+        ;;
     *) exit 89 ;;
 esac
 STUB
@@ -86,6 +106,38 @@ if FIXTURE_BACKEND_IMAGE="$image:latest" FIXTURE_DATABASE_IMAGE="pgvector/pgvect
     exit 1
 fi
 grep -q 'does not match PG_VERSION' "$scratch/failure"
+
+# Exercise the QNAP case without chmod/chown on any real database.
+# Root can still enter a 000 directory, so run this test as an ordinary user.
+chmod 000 "$scratch/data"
+if (cd "$scratch/data") 2>/dev/null; then
+    printf 'Protected PGDATA checks skipped (host user can enter mode 000).\n'
+else
+    protected_check() {
+        FIXTURE_BACKEND_IMAGE="$image:latest" FIXTURE_DATABASE_IMAGE="pgvector/pgvector@$digest" \
+            FIXTURE_IMAGE_MAJOR=17 sh "$infra/deploy.sh" "${1:---check}"
+    }
+    FIXTURE_DATABASE_RUNNING=database protected_check >/dev/null
+    [ "$(wc -l < "$scratch/reads" | tr -d ' ')" = 1 ]
+    if protected_check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'without host access or a running WorkDone database' "$scratch/failure"
+    if FIXTURE_DATABASE_RUNNING=database FIXTURE_MOUNT="$scratch/profile" \
+            protected_check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'differs from the running WorkDone database' "$scratch/failure"
+    if FIXTURE_DATABASE_RUNNING=database FIXTURE_WRITER=foreign \
+            protected_check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'Stop the other database container' "$scratch/failure"
+    if FIXTURE_DATABASE_RUNNING=database protected_check --init-db > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'Cannot verify an empty PostgreSQL directory' "$scratch/failure"
+    [ "$(wc -l < "$scratch/reads" | tr -d ' ')" = 1 ]
+    if FIXTURE_DATABASE_RUNNING=database FIXTURE_DATA_MAJOR=15 \
+            protected_check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'does not match PG_VERSION' "$scratch/failure"
+    if FIXTURE_DATABASE_RUNNING=database FIXTURE_READ_FAIL=true \
+            protected_check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'Cannot read PG_VERSION from the verified WorkDone database' "$scratch/failure"
+fi
+chmod 700 "$scratch/data"
 
 publish() {
     sh "$infra/publish-image.sh" Widlakolak/workdone "$commit" "${1:-$scratch/image.tar.gz}" "$digest"
