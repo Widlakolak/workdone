@@ -1,0 +1,244 @@
+package com.workdone.backend.joboffer.ingestion.email;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
+import com.workdone.backend.joboffer.ingestion.ProviderJson;
+import org.springframework.http.MediaType;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/** Explicit, bounded diagnostic only. No Spring bean, scheduler, storage or outbound job-site calls. */
+public final class GmailReadOnlyClient {
+    private static final String BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
+    private static final URI TOKEN_ENDPOINT = URI.create("https://oauth2.googleapis.com/token");
+    private static final String SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+    private static final String LABEL = "WorkDone/Oferty";
+    private static final String SENDER = "donotreply@jobalert.indeed.com";
+    private static final int MAX_MESSAGES = 5;
+    private static final int MAX_TOKEN_FILE = 16 * 1024;
+    private static final int MAX_HTML_CHARS = 256 * 1024;
+    private static final int MAX_HTML_DATA = 1400000;
+    private static final int MAX_MESSAGE_RESPONSE = 4 * 1024 * 1024;
+    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,256}");
+    private static final Pattern MAILBOX = Pattern.compile("(?i)^[^<>\\r\\n,;]*<\\s*" + Pattern.quote(SENDER) + "\\s*>$");
+    private static final Pattern CHARSET = Pattern.compile("(?i)(?:^|;)\\s*charset\\s*=\\s*(?:\"([^\"]+)\"|([^;\\s]+))");
+
+    private final RestClient http;
+    private final IndeedJobAlertParser parser = new IndeedJobAlertParser();
+
+    public GmailReadOnlyClient(RestClient http) {
+        this.http = http;
+    }
+
+    /** Counts occurrences across messages, not unique jobs or verified recommendations. */
+    public record Report(int messages, int rejected, int unsupportedMime, int noLeads,
+                         int recognized, int leadOccurrences, int withCompanyAndLocation,
+                         boolean moreMessages) {}
+
+    public static final class Failure extends RuntimeException {
+        private Failure(String category) { super(category); }
+    }
+
+    public Report probe(Path tokenFile, int limit) {
+        if (limit < 1 || limit > MAX_MESSAGES) throw new Failure("INVALID_LIMIT");
+        String access = refresh(readCredentials(tokenFile));
+        String label = findLabel(get(access, BASE + "/labels?fields=labels%28id%2Cname%29", 512 * 1024, "LABELS"));
+        JsonNode page = get(access, BASE + "/messages?labelIds=" + encode(label)
+                + "&q=" + encode("from:" + SENDER) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken", 32 * 1024, "LIST");
+        JsonNode items = page.path("messages");
+        if ((!items.isMissingNode() && !items.isArray()) || items.size() > limit) throw new Failure("INVALID_LIST");
+        var ids = new HashSet<String>();
+        var ordered = new ArrayList<String>();
+        for (JsonNode item : items) {
+            String id = checkedId(item.path("id"));
+            if (!ids.add(id)) throw new Failure("DUPLICATE_MESSAGE_ID");
+            ordered.add(id);
+        }
+        int rejected = 0, unsupportedMime = 0, noLeads = 0, recognized = 0, leads = 0, complete = 0;
+        for (String id : ordered) {
+            JsonNode message = get(access, BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload", MAX_MESSAGE_RESPONSE, "MESSAGE");
+            JsonNode payload = message.path("payload");
+            if (!id.equals(message.path("id").asText()) || !containsLabel(message.path("labelIds"), label)
+                    || !isSender(payload)) {
+                rejected++;
+                continue;
+            }
+            var html = new ArrayList<String>();
+            collectHtml(payload, html, 0);
+            if (html.size() != 1 || html.getFirst() == null) {
+                unsupportedMime++;
+                continue;
+            }
+            var parsed = parser.parse(SENDER, html.getFirst());
+            if (parsed.isEmpty()) {
+                noLeads++;
+                continue;
+            }
+            recognized++;
+            leads += parsed.size();
+            complete += (int) parsed.stream().filter(l -> l.company() != null && l.location() != null).count();
+        }
+        return new Report(ordered.size(), rejected, unsupportedMime, noLeads, recognized, leads, complete,
+                page.path("nextPageToken").isTextual() && !page.path("nextPageToken").asText().isBlank());
+    }
+
+    private static JsonNode readCredentials(Path path) {
+        try (var input = Files.newInputStream(path)) {
+            byte[] data = input.readNBytes(MAX_TOKEN_FILE + 1);
+            if (data.length > MAX_TOKEN_FILE) throw new Failure("INVALID_TOKEN_FILE");
+            JsonNode root = new ObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(data);
+            if (root == null || !root.isObject()) throw new Failure("INVALID_TOKEN_FILE");
+            JsonNode scopes = root.path("scopes");
+            if (!scopes.isArray() || scopes.size() != 1 || !SCOPE.equals(scopes.get(0).asText())) {
+                throw new Failure("UNEXPECTED_TOKEN_SCOPE");
+            }
+            return root;
+        } catch (Failure e) {
+            throw e;
+        } catch (Exception e) {
+            throw new Failure("INVALID_TOKEN_FILE");
+        }
+    }
+
+    private String refresh(JsonNode credentials) {
+        // Never trust a token_uri supplied by a local file, nor use its cached access token.
+        var form = new LinkedMultiValueMap<String, String>();
+        form.add("client_id", secret(credentials, "client_id", "INVALID_TOKEN_FILE"));
+        form.add("client_secret", secret(credentials, "client_secret", "INVALID_TOKEN_FILE"));
+        form.add("refresh_token", secret(credentials, "refresh_token", "INVALID_TOKEN_FILE"));
+        form.add("grant_type", "refresh_token");
+        JsonNode response = read(http.post().uri(TOKEN_ENDPOINT).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form), 32 * 1024, "REFRESH");
+        if (!"Bearer".equalsIgnoreCase(response.path("token_type").asText())
+                || response.has("scope") && !SCOPE.equals(response.path("scope").asText())) {
+            throw new Failure("UNEXPECTED_REFRESH_SCOPE_OR_TYPE");
+        }
+        return secret(response, "access_token", "INVALID_REFRESH_RESPONSE");
+    }
+
+    private JsonNode get(String access, String url, int maxBytes, String stage) {
+        return read(http.get().uri(URI.create(url)).headers(h -> h.setBearerAuth(access)), maxBytes, stage);
+    }
+
+    private static JsonNode read(RestClient.RequestHeadersSpec<?> request, int maxBytes, String stage) {
+        try {
+            JsonNode root = ProviderJson.read(request, maxBytes, (json, headers) -> json);
+            if (!root.isObject()) throw new Failure(stage + "_INVALID_RESPONSE");
+            return root;
+        } catch (Failure e) {
+            throw e;
+        } catch (RequestFailure e) {
+            throw new Failure(stage + "_" + e.type().name());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Failure(stage + "_INTERRUPTED");
+        } catch (Exception e) {
+            // HTTP and JSON exceptions may include private URLs, headers or message bodies.
+            throw new Failure(stage + "_FAILED");
+        }
+    }
+
+    private static String findLabel(JsonNode root) {
+        String id = null;
+        if (!root.path("labels").isArray()) throw new Failure("INVALID_LABELS");
+        for (JsonNode label : root.path("labels")) {
+            if (!LABEL.equals(label.path("name").asText())) continue;
+            if (id != null) throw new Failure("AMBIGUOUS_LABEL");
+            id = checkedId(label.path("id"));
+        }
+        if (id == null) throw new Failure("LABEL_NOT_FOUND");
+        return id;
+    }
+
+    private static String checkedId(JsonNode node) {
+        if (!node.isTextual() || !ID.matcher(node.textValue()).matches()) throw new Failure("INVALID_ID");
+        return node.textValue();
+    }
+
+    private static String secret(JsonNode node, String field, String category) {
+        JsonNode value = node.path(field);
+        if (!value.isTextual() || !value.textValue().matches("[!-~]{1,4096}")) throw new Failure(category);
+        return value.textValue();
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private static boolean containsLabel(JsonNode labels, String id) {
+        if (!labels.isArray()) return false;
+        for (JsonNode label : labels) if (id.equals(label.asText())) return true;
+        return false;
+    }
+
+    private static List<String> headers(JsonNode part, String name) {
+        var values = new ArrayList<String>();
+        if (!part.path("headers").isArray()) return values;
+        for (JsonNode header : part.path("headers")) {
+            if (name.equalsIgnoreCase(header.path("name").asText()) && header.path("value").isTextual()) {
+                values.add(header.path("value").asText());
+            }
+        }
+        return values;
+    }
+
+    private static boolean isSender(JsonNode part) {
+        var from = headers(part, "From");
+        if (from.size() != 1) return false;
+        String value = from.getFirst().strip();
+        return SENDER.equalsIgnoreCase(value) || MAILBOX.matcher(value).matches();
+    }
+
+    private static void collectHtml(JsonNode part, List<String> html, int depth) {
+        if (html.size() > 1) return;
+        if (depth > 12) {
+            html.add(null);
+            return;
+        }
+        if (!part.path("filename").asText("").isBlank() || headers(part, "Content-Disposition").stream()
+                .anyMatch(value -> value.strip().toLowerCase(java.util.Locale.ROOT).startsWith("attachment"))) return;
+        String mime = part.path("mimeType").asText("").toLowerCase(java.util.Locale.ROOT);
+        if (mime.startsWith("multipart/")) {
+            for (JsonNode child : part.path("parts")) collectHtml(child, html, depth + 1);
+        } else if (mime.equals("text/html")) {
+            html.add(decodeHtml(part));
+        }
+    }
+
+    private static String decodeHtml(JsonNode part) {
+        JsonNode body = part.path("body");
+        JsonNode data = body.path("data");
+        if (body.hasNonNull("attachmentId") || !data.isTextual() || data.textValue().isBlank()
+                || data.textValue().length() > MAX_HTML_DATA) return null;
+        var types = headers(part, "Content-Type");
+        if (types.size() > 1) return null;
+        String charset = "UTF-8";
+        if (types.size() == 1) {
+            var match = CHARSET.matcher(types.getFirst());
+            if (match.find()) charset = match.group(1) != null ? match.group(1) : match.group(2);
+        }
+        try {
+            byte[] decoded = Base64.getUrlDecoder().decode(data.textValue());
+            String value = Charset.forName(charset).newDecoder().decode(ByteBuffer.wrap(decoded)).toString();
+            return value.length() <= MAX_HTML_CHARS ? value : null;
+        } catch (IllegalArgumentException | CharacterCodingException e) {
+            return null;
+        }
+    }
+}
