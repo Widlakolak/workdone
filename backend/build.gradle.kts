@@ -107,6 +107,7 @@ tasks.register<Jar>("postgresFixtures") {
     description = "Packages the isolated PostgreSQL integration probe"
     from(sourceSets.test.get().output)
     include("com/workdone/backend/joboffer/storage/PostgresOfferProbe*.class")
+    include("com/workdone/backend/joboffer/storage/PostgresEmailAlertProbe*.class")
     include("com/workdone/backend/joboffer/orchestration/PostgresMatchingProbe*.class")
     include("com/workdone/backend/joboffer/ingestion/employer/PostgresEmployerProbe*.class")
     include("com/workdone/backend/configuration/PostgresConfigurationProbe*.class")

@@ -92,9 +92,7 @@ public class JdbcOfferStore implements OfferStore {
         var identity = OfferIdentity.of(sourceUrl, namespace, null);
         if (identity == null || identity.namespace() == null) return false;
         lockIdentity();
-        var owners = jdbc.query("""
-                SELECT DISTINCT offer_id FROM offer_url_alias WHERE canonical_url=? LIMIT 2
-                """, (rs, row) -> rs.getObject(1, UUID.class), identity.canonicalUrl());
+        var owners = canonicalOwners(identity);
         if (owners.size() != 1) return false;
         var owner = owners.getFirst();
         var current = current(owner);
@@ -110,9 +108,40 @@ public class JdbcOfferStore implements OfferStore {
         return activeIdentity != null && observe(unavailable, activeIdentity, null).state() == ObservationState.UPDATED;
     }
 
-    // Blokada obejmuje także zapis szkicu lub potwierdzenia w tej samej transakcji.
+    // Shared by full offers, manual imports and email alerts until their transactions finish.
     void lockIdentity() {
         jdbc.query("SELECT pg_advisory_xact_lock(?)", ps -> ps.setLong(1, IDENTITY_LOCK), rs -> {});
+    }
+
+    enum IdentityMatch { ABSENT, EXISTING, CONFLICT }
+
+    /** Call under the identity lock. Checks all canonical URL owners, including legacy aliases. */
+    IdentityMatch inspectIdentity(OfferIdentity identity) {
+        var owners = canonicalOwners(identity);
+        if (owners.size() > 1) return IdentityMatch.CONFLICT;
+        UUID urlOwner = owners.isEmpty() ? null : owners.getFirst();
+        UUID providerOwner = providerOwner(identity);
+        if (providerOwner != null && urlOwner != null && !providerOwner.equals(urlOwner)) {
+            return IdentityMatch.CONFLICT;
+        }
+        UUID owner = providerOwner == null ? urlOwner : providerOwner;
+        if (owner == null) return IdentityMatch.ABSENT;
+        var revision = current(owner);
+        return revision != null && revision.conflictsWith(identity) ? IdentityMatch.CONFLICT : IdentityMatch.EXISTING;
+    }
+
+    private List<UUID> canonicalOwners(OfferIdentity identity) {
+        return jdbc.query("""
+                SELECT DISTINCT offer_id FROM offer_url_alias WHERE canonical_url = ? LIMIT 2
+                """, (rs, row) -> rs.getObject(1, UUID.class), identity.canonicalUrl());
+    }
+
+    private UUID providerOwner(OfferIdentity identity) {
+        if (identity == null || identity.externalId() == null) return null;
+        return jdbc.query("""
+                SELECT offer_id FROM offer_provider_identity WHERE provider_namespace = ? AND external_id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), identity.namespace(), identity.externalId())
+                .stream().findFirst().orElse(null);
     }
 
     Observation observeManual(JobOfferRecord offer, String textKey, UUID target, Long expectedRevision) {
@@ -131,15 +160,10 @@ public class JdbcOfferStore implements OfferStore {
                 || employer && Boolean.FALSE.equals(offer.sourceMetadata().employerPosting().publiclyListed());
         UUID exact = identity == null ? null : jdbc.query("SELECT offer_id FROM offer_url_alias WHERE source_url = ?",
                 (rs, row) -> rs.getObject(1, UUID.class), offer.sourceUrl()).stream().findFirst().orElse(null);
-        UUID providerMatch = identity == null || identity.externalId() == null ? null : jdbc.query("""
-                SELECT offer_id FROM offer_provider_identity WHERE provider_namespace = ? AND external_id = ?
-                """, (rs, row) -> rs.getObject(1, UUID.class), identity.namespace(), identity.externalId())
-                .stream().findFirst().orElse(null);
+        UUID providerMatch = providerOwner(identity);
         UUID urlMatch = exact;
         if (identity != null && (exact == null || isManual || direct)) {
-            var owners = jdbc.query("""
-                    SELECT DISTINCT offer_id FROM offer_url_alias WHERE canonical_url = ? LIMIT 2
-                    """, (rs, row) -> rs.getObject(1, UUID.class), identity.canonicalUrl());
+            var owners = canonicalOwners(identity);
             if (owners.size() > 1) return Observation.ignored(ObservationState.CONFLICT);
             if (urlMatch == null && !owners.isEmpty()) urlMatch = owners.getFirst();
             if (!owners.isEmpty() && !Objects.equals(urlMatch, owners.getFirst())) {

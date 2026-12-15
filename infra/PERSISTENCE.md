@@ -267,6 +267,14 @@ powiadomienia dla tej oferty. Przy ponawianiu dostaw rozpoczętych przed
 aktualizacją outbox może odtworzyć starszy format przycisków, o ile cały
 odcisk wiadomości się zgadza. [Zachowanie przycisków](MANUAL-IMPORT.md#import-i-decyzje-w-discordzie).
 
+### V25 - deduplikacja alertów e-mail
+
+`email_alert_message` zapisuje wynik i liczniki dla aliasu skrzynki, skrótu
+SHA-256 ID Gmail i wersji parsera. `email_alert_lead` przechowuje kanoniczny
+URL, tożsamość portal/ID i wybrane metadane niepełnej oferty. Zapis jest
+atomowy i używa tej samej blokady co pełne oferty. Szczegóły kontraktu i
+ponownego przetwarzania opisują [Alerty e-mail](EMAIL-INGESTION.md#trwała-deduplikacja-09b9).
+
 ## V9 i okno przełączenia
 
 V1–V8 są zachowane. Podczas V9 zostaje dodana jedna migawka
@@ -306,14 +314,14 @@ i ACL.
 `standard` uruchamia produkcyjny obraz na czystej bazie z bieżącym
 schematem. Sprawdza Flyway i pgvector, dostęp właściciela, izolację integracji,
 podpisane akcje Discord oraz trwałość konfiguracji i kolejki po restarcie.
-Sondy Java testują rzeczywiste repozytoria konfiguracji, profilu kandydata i ofert. Mała
+Sondy Java testują rzeczywiste repozytoria konfiguracji, profilu kandydata, ofert i alertów e-mail. Mała
 syntetyczna fixture zawiera przypadki potrzebne do sprawdzenia wznowienia
 historycznej kolejki i rozpoznawania tożsamości ofert.
 
 `full` obejmuje te same kontrole, używając danych przepuszczonych przez
-migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22 → V23 → V24. Sprawdza stan
+migracje V6 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V14 → V15 → V16 → V17 → V18 → V19 → V20 → V21 → V22 → V23 → V24 → V25. Sprawdza stan
 historyczny, obrazy z PR #5, #7, #8 i #10 oraz kopie V8, V9, V10, V11 i V12.
-Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V24.
+Kopie V11 i V12 są odtwarzane w osobnych klastrach i migrowane do V25.
 Wywołanie skryptu bez `--mode` domyślnie wykonuje pełną regresję.
 
 ```sh

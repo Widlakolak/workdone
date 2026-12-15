@@ -59,7 +59,7 @@ for attempt in $(seq 1 60); do
     sleep 1
 done
 d run -d --name "$app" --network "container:$source" --pull never --memory=640m --cpus=1 \
-    -e SPRING_PROFILES_ACTIVE=production -e SPRING_FLYWAY_TARGET=23 \
+    -e SPRING_PROFILES_ACTIVE=production -e SPRING_FLYWAY_TARGET=24 \
     -e DB_HOST=127.0.0.1 -e DB_NAME=workdone -e DB_USERNAME=fixture -e DB_PASSWORD="$password" \
     -e WORKDONE_OWNER_TOKEN=synthetic-owner-for-stage-07a-smoke \
     -e WORKDONE_INGESTION_CRON=- -e WORKDONE_DIGEST_CRON=- "$backend" >/dev/null
@@ -71,7 +71,7 @@ done
 d exec "$app" wget -q -Y off -O /dev/null http://127.0.0.1:8080/actuator/health
 d stop "$app" >/dev/null
 d rm "$app" >/dev/null
-[ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
+[ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 24 ]
 sql -f - < "$infra/test/current-offer-fixture.sql"
 sql -f - < "$infra/test/pg17-rehearsal-fixture.sql"
 [ "$(sql -c "SELECT vector_dims(embedding) FROM job_offers WHERE fingerprint='fixture-07a-embedding'")" = 1024 ]
@@ -138,16 +138,18 @@ reject 'Restored data changed before Flyway' migrate "$run"
 d exec "$target" psql -X -v ON_ERROR_STOP=1 -U fixture -d workdone_rehearsal -c \
     "UPDATE embedding_cache SET vector=array_fill(1::real, ARRAY[1024])::vector WHERE text_hash='fixture-07a'" >/dev/null
 accept_sql() {
-    d exec -i "$target" psql -X -v ON_ERROR_STOP=1 -Atq -F "$(printf '\t')" -v app=fixture \
+    d exec -i "$target" psql -X -v ON_ERROR_STOP=1 -Atq -F "$(printf '\t')" -v app=fixture -v flyway_version="$1" \
         -U fixture -d workdone_rehearsal < "$infra/pg17/accept.sql"
 }
-accept_sql > "$scratch/v23"
-grep -Eq '^flyway[[:space:]]f$' "$scratch/v23"
-rehearse migrate "$run"
-accept_sql > "$scratch/v24"
+accept_sql 24 > "$scratch/v24"
 grep -Eq '^flyway[[:space:]]t$' "$scratch/v24"
-grep -Fq 'Flyway before: 23' "$run/flyway.log"
-grep -Fq 'Flyway validated through: 24' "$run/flyway.log"
+accept_sql 25 > "$scratch/before-v25"
+grep -Eq '^flyway[[:space:]]f$' "$scratch/before-v25"
+rehearse migrate "$run"
+accept_sql 25 > "$scratch/v25"
+grep -Eq '^flyway[[:space:]]t$' "$scratch/v25"
+grep -Fq 'Flyway before: 24' "$run/flyway.log"
+grep -Fq 'Flyway validated through: 25' "$run/flyway.log"
 test -f "$run/flyway.verified"
 grep -Fq 'HNSW cosine query and extensions verified' "$run/migrated.validation"
 grep -Eq '^elapsed_seconds=[0-9]+$' "$run/flyway.timing"
@@ -197,7 +199,7 @@ printf '%032d\n' 0 > "$scratch/unknown"
 reject 'Vector measurement failed' probe "$run" 200 off "$scratch/unknown"
 reject 'Expected 1..48' probe "$run" 200 off "$run/run.conf"
 
-[ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 23 ]
+[ "$(sql -c 'SELECT max(version::integer) FROM flyway_schema_history')" = 24 ]
 rehearse stop "$run" >/dev/null
 pg15_report=$(rehearse vectors-reference "$run" 40)
 test -f "$pg15_report/measurement.ok"
@@ -226,7 +228,8 @@ if [ -n "${GITHUB_SHA:-}" ]; then
         cp "$infra/pg17/$file" "$scratch/tools/"
     done
     sed -e "s|^app_image=.*|app_image=$backend|" -e "s/^app_id=.*/app_id=$id/" \
-        -e "s/^revision=.*/revision=$GITHUB_SHA/" "$infra/pg17/accept.sh" > "$scratch/tools/accept.sh"
+        -e "s/^revision=.*/revision=$GITHUB_SHA/" -e 's/^flyway_version=.*/flyway_version=25/' \
+        "$infra/pg17/accept.sh" > "$scratch/tools/accept.sh"
     sha256sum "$run/workdone.dump" "$run/migrated.tsv" > "$scratch/preserved"
     sh "$scratch/tools/rehearse.sh" accept-run "$run"
     grep -Fxq 'PASS catalog-and-shutdown' "$qts_parent"/workdone-accept-*/results
@@ -238,4 +241,4 @@ test -z "$(d ps -aq --filter "label=com.workdone.vector.reference=$(basename "$r
 [ "$(sql -c 'SELECT count(*) FROM vector_store')" = 2 ]
 test -s "$run/workdone.dump"
 test -d "$run/pgdata"
-printf 'PostgreSQL 15.4 → 17, isolated restore, Flyway V23 → V24 and vector measurement on both copies verified.\n'
+printf 'PostgreSQL 15.4 → 17, isolated restore, Flyway V24 → V25 and vector measurement on both copies verified.\n'

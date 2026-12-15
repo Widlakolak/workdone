@@ -137,11 +137,11 @@ public final class PostgresMatchingProbe {
     private void legacyCache(boolean localInference) {
         check(jdbc.queryForObject("""
                 SELECT current_setting('server_version_num')::int / 10000 = 17
-                   AND (SELECT max(version::int) FROM flyway_schema_history WHERE success) = 24
+                   AND (SELECT max(version::int) FROM flyway_schema_history WHERE success) IN (24, 25)
                    AND NOT EXISTS (SELECT FROM offer_lifecycle)
                    AND NOT EXISTS (SELECT FROM active_candidate_profile)
                    AND NOT EXISTS (SELECT FROM embedding_cache)
-                """, Boolean.class), "LEGACY cache probe requires a clean PG17/V24 fixture");
+                """, Boolean.class), "LEGACY cache probe requires a clean PG17/V24 or V25 fixture");
 
         var defaults = configs.active().revision().configuration();
         var legacy = defaults.settings().legacy().withMustHaveKeywords(List.of())
@@ -255,12 +255,12 @@ public final class PostgresMatchingProbe {
                    AND (SELECT count(*) FROM embedding_cache) = ?
                 """, Boolean.class, localInference ? 1 : 2), "LEGACY probe produced unexpected side effects");
         if (localInference) {
-            System.out.printf(java.util.Locale.ROOT, "PASS LEGACY local inference on PG17/V24. "
+            System.out.printf(java.util.Locale.ROOT, "PASS LEGACY local inference on PG17. "
                     + "Two unit 1024D vectors reused, matching=%.6f, priority=%.6f, "
                     + "correct offer and revision, zero external calls and notifications.%n", expectedMatching, expectedPriority);
             return;
         }
-        System.out.println("PASS LEGACY cache on PG17/V24. Two 1024D cache hits, matching=60, priority=90,"
+        System.out.println("PASS LEGACY cache on PG17. Two 1024D cache hits, matching=60, priority=90,"
                 + " correct offer and revision, zero inference and notifications.");
     }
 

@@ -1,4 +1,8 @@
 -- Only via psql in the isolated physical copy. No ANN or model calls.
+\if :{?flyway_version}
+\else
+\set flyway_version 24
+\endif
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path = pg_catalog, public;
 SELECT 'server', current_database()='workdone_rehearsal'
@@ -8,8 +12,11 @@ SELECT 'extensions', count(*)=4 AND bool_and(extversion=expected AND extnamespac
 FROM (VALUES ('vector','0.8.2','public'), ('hstore','1.8','public'),
              ('uuid-ossp','1.1','public'), ('plpgsql','1.0','pg_catalog')) e(name,expected,ns)
 JOIN pg_extension ON extname=name;
-SELECT 'flyway', count(*)=24 AND bool_and(success AND version=installed_rank::text
-    AND installed_rank BETWEEN 1 AND 24 AND checksum IS NOT NULL)
+SELECT 'flyway', count(*)=:flyway_version AND bool_and(success AND version=installed_rank::text
+    AND installed_rank BETWEEN 1 AND :flyway_version AND checksum IS NOT NULL)
+    AND (:flyway_version < 25 OR (SELECT count(*)=2 AND bool_and(has_table_privilege(oid,'SELECT'))
+        FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
+        AND relname IN ('email_alert_message','email_alert_lead')))
 FROM public.flyway_schema_history;
 SELECT 'dimensions', count(*)=4 AND bool_and(atttypid='vector'::regtype AND atttypmod=dims)
 FROM (VALUES ('job_offers','embedding',1024), ('vector_store','embedding',1024),

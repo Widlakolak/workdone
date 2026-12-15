@@ -2,6 +2,7 @@
 app_image=ghcr.io/widlakolak/workdone/backend@sha256:9739d6e8d2c05010bd6074baed441561ff395bd6965e841ca87d11d5357fc6b8
 app_id=sha256:78d3c8f6d5e7b8249322b07661626620766342caeca2133774acca7d5cf86d89
 revision=be75e31a13e8ab82c9df5d7bb0dbb9ccbf602c03
+flyway_version=24
 xml_hash=e5bcd4928f7a0a1ba4be293f136a30f217d636a4ef3040419d701bbf22ae4a05
 label=com.workdone.pg17.acceptance
 unset app pg copier watcher trial
@@ -88,8 +89,9 @@ preflight_accept() {
         cmp -s "$run/source.tsv" "$run/restored.tsv" && cmp -s "$run/restored.tsv" "$run/before-flyway.tsv" ||
         fail 'Missing or inconsistent restore snapshots'
     grep -Eq '^[0-9a-f]{64}$' "$run/password" || fail 'Invalid rehearsal credential'
-    awk -F '\t' '$1=="flyway" {n++; if ($2!=n || $3!=n || $5!="t") exit 1} END {if(n!=24) exit 1}' "$run/migrated.tsv" ||
-        fail 'Expected verified V24 snapshot'
+    awk -F '\t' -v version="$flyway_version" \
+        '$1=="flyway" {n++; if ($2!=n || $3!=n || $5!="t") exit 1} END {if(n!=version) exit 1}' "$run/migrated.tsv" ||
+        fail "Expected verified V$flyway_version snapshot"
     d run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
         --user postgres --volumes-from "$target_id:ro" --entrypoint sh "$image" -ec '
         cd "$PGDATA"
@@ -221,7 +223,8 @@ start_pg() {
 }
 sql_copy() {
     d exec -i -e 'PGOPTIONS=-c statement_timeout=120s -c lock_timeout=2s -c default_transaction_read_only=on' \
-        "$pg" psql -X -v ON_ERROR_STOP=1 -Atq -F "$tab" -U "$role" -d "$trial_db" -v app="$role" "$@"
+        "$pg" psql -X -v ON_ERROR_STOP=1 -Atq -F "$tab" -U "$role" -d "$trial_db" \
+        -v app="$role" -v flyway_version="$flyway_version" "$@"
 }
 check_rows() {
     awk -F '\t' 'BEGIN {split("server extensions flyway dimensions indexes role v19_v24 offers cache",k," ")}
@@ -354,8 +357,8 @@ verify_logs() {
         line ~ /create index if not exists.*spring_ai_vector_index/ {ddl=1}
         END {exit (bad || !ddl)}
     ' /dev/shm/accept.log || fail 'SQL errors, unexpected activity or missing Spring AI DDL'
-    d logs "$app" 2>&1 | awk '
-        /Successfully validated 24 migrations/ {flyway=1}
+    d logs "$app" 2>&1 | awk -v version="$flyway_version" '
+        index($0, "Successfully validated " version " migrations") {flyway=1}
         /Initializing PGVectorStore schema for table: vector_store/ {ai=1}
         /Loaded 1 bean definitions from .*offline.xml/ {xml=1}
         / ERROR |Exception|OutOfMemoryError|Discord digest for profile/ {bad=1}

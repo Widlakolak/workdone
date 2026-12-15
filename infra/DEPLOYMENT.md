@@ -267,17 +267,19 @@ Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
    obrazu. Przed powrotem do kopii sprzed V22 uzgadniam decyzje i dostawy
    zapisane po jej wykonaniu, aby nie wysłać ich drugi raz.
 
-## Odbiór dostawców i migracji do V24
+## Odbiór dostawców i migracji do V25
 
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
-wersję profilu oraz stan kolejki. Źródło działa na V18. Celem jest V24.
+wersję profilu oraz stan kolejki. Historyczny odbiór objął V18 → V24.
+Aktualny backend migruje do V25.
 V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
 i przypina je do rewizji ofert. V18 dodaje cache semantyczny, a V19 tabele
 budżetu AI. V20 dodaje cache oceny ogłoszeń, a V21 audyt zwolnienia blokad.
-V22 dodaje outbox rekomendacji Discord, V23 routing profili, a V24 rejestr
-interakcji. Podczas testów migracji dostawcy pozostają wyłączeni.
+V22 dodaje outbox rekomendacji Discord, V23 routing profili, V24 rejestr
+interakcji, a V25 trwałą deduplikację alertów e-mail. Podczas testów migracji
+dostawcy pozostają wyłączeni.
 Odrębny odbiór MVP obejmuje parser CV w wersji
 2, import ręczny, kwalifikację, kolejkę, powiadomienia i zużycie zasobów.
 Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,

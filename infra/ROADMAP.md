@@ -85,6 +85,8 @@ pominięć, wskazana kolejność integracji. Nie wymaga nowego panelu webowego.
   n8n jest opcjonalnym adapterem, jeśli upraszcza odczyt/obsługę poczty
   i jego koszt zasobów jest akceptowalny. Nie przenosić scoringu ani
   stanu biznesowego do workflow i nie uruchamiać n8n jako osobnego celu.
+  09B.9 dodaje trwałą deduplikację wiadomości Gmail i niepełnych leadów Indeed.
+  [Zakres i kontrakt zapisu](EMAIL-INGESTION.md#trwała-deduplikacja-09b9).
 - **09C — rozszerzenie według wyników.** Kolejne źródło dopiero po
   wykazaniu braku pokrycia. Odbiór każdego: realne poprawne odpowiedzi,
   test powtórnego pobrania, świeżość, brak istotnych regresji zasobów
