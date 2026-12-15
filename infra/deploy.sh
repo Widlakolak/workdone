@@ -71,7 +71,26 @@ unset owner_token config_environment
 case "$data_dir" in /*) ;; *) fail 'PostgreSQL data directory must be absolute' ;; esac
 case "$profile_dir" in /*) ;; *) fail 'Profile directory must be absolute' ;; esac
 [ -d "$data_dir" ] && [ -d "$profile_dir" ] || fail 'Create or locate both bind directories first'
-physical_data_dir=$(CDPATH= cd -P "$data_dir" && pwd) || fail 'Cannot access PostgreSQL directory'
+# A running PostgreSQL cluster may be owned by its container user (0700).
+# Resolve an inaccessible final directory only through its accessible parent;
+# never guess the target of an inaccessible symlink.
+resolve_data_directory() {
+    if (CDPATH= cd -P "$1" 2>/dev/null && pwd); then return 0; fi
+    path=$1
+    while [ "$path" != / ] && [ "${path%/}" != "$path" ]; do path=${path%/}; done
+    [ -d "$path" ] && [ ! -L "$path" ] || return 1
+    leaf=${path##*/}
+    case "$leaf" in ''|.|..) return 1 ;; esac
+    parent=$(CDPATH= cd -P "$(dirname "$path")" 2>/dev/null && pwd) || return 1
+    printf '%s/%s\n' "${parent%/}" "$leaf"
+}
+
+if physical_data_dir=$(CDPATH= cd -P "$data_dir" 2>/dev/null && pwd); then
+    host_data_access=true
+else
+    host_data_access=false
+    physical_data_dir=$(resolve_data_directory "$data_dir") || fail 'Cannot resolve PostgreSQL directory'
+fi
 physical_profile_dir=$(CDPATH= cd -P "$profile_dir" && pwd) || fail 'Cannot access profile directory'
 if [ "$physical_data_dir" = / ] || [ "$physical_profile_dir" = / ]; then
     fail 'Bind directories must be dedicated to WorkDone'
@@ -89,19 +108,6 @@ image_version=$(docker run --rm --pull never --network none --read-only --entryp
     "$db_image" --version 2>/dev/null) || fail 'Cannot read the PostgreSQL image version'
 image_major=$(printf '%s\n' "$image_version" | awk '{ split($3, version, "."); print version[1] }')
 case "$image_major" in ''|*[!0-9]*) fail 'Cannot identify the PostgreSQL image major version' ;; esac
-
-if [ -f "$data_dir/PG_VERSION" ] && [ ! -L "$data_dir/PG_VERSION" ]; then
-    [ "$mode" != --init-db ] || fail 'The selected directory already contains a PostgreSQL cluster'
-    data_major=$(cat "$data_dir/PG_VERSION") || fail 'Cannot read PG_VERSION'
-    [ "$data_major" = "$image_major" ] || fail 'PostgreSQL image major does not match PG_VERSION'
-else
-    [ "$mode" = --init-db ] || fail 'PG_VERSION is missing. For an empty directory, explicitly use --init-db'
-    for entry in "$data_dir"/* "$data_dir"/.[!.]* "$data_dir"/..?*; do
-        if [ -e "$entry" ] || [ -L "$entry" ]; then
-            fail 'Refusing to initialize a nonempty PostgreSQL directory'
-        fi
-    done
-fi
 
 assert_workdone_database() {
     labels=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}' \
@@ -125,11 +131,33 @@ fi
 
 database_id=$(compose "$@" ps -q postgres-workdone 2>/dev/null) || fail 'Cannot identify WorkDone PostgreSQL'
 if [ -n "$database_id" ]; then
-    running_data_dir=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' \
+    running_data_dir=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{if eq .Type "bind"}}{{.Source}}{{end}}{{end}}{{end}}' \
         "$database_id" 2>/dev/null) || fail 'Cannot inspect WorkDone PostgreSQL mount'
     [ -n "$running_data_dir" ] || fail 'WorkDone PostgreSQL data mount is missing'
-    running_data_dir=$(CDPATH= cd -P "$running_data_dir" && pwd) || fail 'Cannot resolve the running data directory'
+    running_data_dir=$(resolve_data_directory "$running_data_dir") || fail 'Cannot resolve the running data directory'
     [ "$physical_data_dir" = "$running_data_dir" ] || fail 'Configured data directory differs from the running WorkDone database'
+fi
+
+if [ "$host_data_access" = false ]; then
+    [ "$mode" != --init-db ] || fail 'Cannot verify an empty PostgreSQL directory without host access'
+    [ -n "$database_id" ] || fail 'Cannot read PG_VERSION without host access or a running WorkDone database'
+    assert_workdone_database "$database_id"
+    data_major=$(docker exec -u 0 "$database_id" sh -ec '
+        path=/var/lib/postgresql/data/PG_VERSION
+        [ -f "$path" ] && [ ! -L "$path" ] && cat "$path"
+    ' 2>/dev/null) || fail 'Cannot read PG_VERSION from the verified WorkDone database'
+    [ "$data_major" = "$image_major" ] || fail 'PostgreSQL image major does not match PG_VERSION'
+elif [ -f "$data_dir/PG_VERSION" ] && [ ! -L "$data_dir/PG_VERSION" ]; then
+    [ "$mode" != --init-db ] || fail 'The selected directory already contains a PostgreSQL cluster'
+    data_major=$(cat "$data_dir/PG_VERSION") || fail 'Cannot read PG_VERSION'
+    [ "$data_major" = "$image_major" ] || fail 'PostgreSQL image major does not match PG_VERSION'
+else
+    [ "$mode" = --init-db ] || fail 'PG_VERSION is missing. For an empty directory, explicitly use --init-db'
+    for entry in "$data_dir"/* "$data_dir"/.[!.]* "$data_dir"/..?*; do
+        if [ -e "$entry" ] || [ -L "$entry" ]; then
+            fail 'Refusing to initialize a nonempty PostgreSQL directory'
+        fi
+    done
 fi
 
 if [ "$mode" = --check ]; then
