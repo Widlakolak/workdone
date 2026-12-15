@@ -1,7 +1,7 @@
 # Alerty e-mail (09B)
 
-Pierwszy etap obejmuje wyłącznie lokalny parser polskiego szablonu Indeed Job
-Alert. Parser nie jest beanem Spring i nie uruchamia żadnego pobierania ani
+Pierwszy etap obejmuje lokalny parser polskiego szablonu Indeed Job
+Alert. Drugi dodaje ograniczony klient odczytu Gmail i ręczną próbę diagnostyczną. Parser nie jest beanem Spring i nie uruchamia żadnego pobierania ani
 zapisu. Zwraca niepełne dane do przeglądu, nie JobOfferRecord.
 
 - Wejście: adres nadawcy (donotreply@jobalert.indeed.com) i zdekodowana treść
@@ -22,6 +22,47 @@ zapisu. Zwraca niepełne dane do przeglądu, nie JobOfferRecord.
   ani czasu otrzymania e-maila za datę publikacji.
 
 Testy wykorzystują syntetyczne HTML i identyfikatory, bez prywatnej poczty.
+
+## Prywatna próba Gmail (09B.6/09B.7)
+
+Właściciel aplikacji potwierdził lokalnie odczyt etykiety, odświeżenie OAuth i
+rozpoznanie 5 rzeczywistych alertów Indeed (8 wystąpień ofert, 8 z firmą i
+lokalizacją). Nie jest to pomiar kompletności względem treści wszystkich
+wiadomości. Nie przechowujemy próbek ani identyfikatorów prywatnej poczty.
+
+Do prywatnego użytku wykorzystujemy klienta Google OAuth Personal Mode ze
+scope `gmail.readonly`. Plik `token-personal.json` z lokalnej jednorazowej
+autoryzacji musi pozostać poza checkoutem, logami i repozytorium. Personal
+Mode nie ma siedmiodniowego limitu tokenów testowych External; token nadal
+może zostać unieważniony. Etykieta nie jest ograniczeniem uprawnień Google.
+
+Ręczna próba na Windows, w katalogu `backend`:
+
+```powershell
+$env:WORKDONE_GMAIL_TOKEN_FILE = "$env:USERPROFILE\WorkDone-secrets\token-personal.json"
+.\gradlew.bat test --tests "*GmailReadOnlyClientTest" --tests "*IndeedJobAlertParserTest"
+.\gradlew.bat gmailIndeedProbe
+Remove-Item Env:WORKDONE_GMAIL_TOKEN_FILE
+```
+
+Próba nie startuje backendu ani bazy. Klient wymienia refresh token na access
+token w pamięci, ignoruje adres token_uri i stary access token w pliku.
+Używa istniejącego transportu WorkDone bez przekierowań i automatycznych
+ponowień. Odczytuje ograniczoną stronę (maks. 5 wiadomości) wyłącznie z
+etykiety `WorkDone/Oferty` i z filtrem nadawcy Indeed Job Alert, ponownie
+sprawdza etykietę i From, przetwarza jedną część HTML MIME bez nazwanych
+załączników. Nie wywołuje API załączników (odpowiedź Gmail FULL może jednak
+zawierać dane części MIME osadzone w odpowiedzi), nie śledzi linków, nie
+wysyła poczty, nie zmienia statusu wiadomości, nie korzysta z AI i nie
+zapisuje treści. Raport zawiera tylko zagregowane liczniki; nie deduplikuje
+ofert między wiadomościami i nie jest rekomendacją. Nie należy włączać
+logowania HTTP/wire; próba wyłącza standardowe loggery.
+
+Nadawca From i etykieta nie uwierzytelniają wiadomości. Użycie awaryjne,
+błędy OAuth, niepełny/nieobsługiwany szablon i autentyczność źródła należy
+rozwiązać przed aktywacją. Warunki Indeed ograniczają automatyczny dostęp
+do serwisu; ta próba nie nawiązuje do niego połączeń. Nie zakładamy zgody
+na masowy import, dalsze wykorzystanie lub przekazanie danych Gmail do AI.
 
 ## Kolejne etapy
 
