@@ -541,3 +541,66 @@ normalizuje treść. Do ponownego użycia są limity odpytywania, limit 4 MiB
 na odpowiedź i klient HTTP bez przekierowań (5 s na połączenie, 10 s na
 odpowiedź). Nie przekazuj do klienta adresu ani hosta z alertu. Przed
 włączeniem sprawdź zakres zgody, aktualność ogłoszenia i kompletność treści.
+
+## 09B.24 - lokalna próba Greenhouse
+
+17 grudnia 2026 porównano 162 leady z lokalnym eksportem UTF-8 z 09B.22.
+Źródło, ID, URL, firma i tytuł zgadzały się dla wszystkich rekordów.
+Z 117 pisowni nazw firm pozostało 115 po pominięciu wielkości liter.
+Różne nazwy prawne i marki pozostawiono osobno. To liczba nazw z alertów,
+która może obejmować pośredników. Z 71 nazw przy 89 leadach
+`PRELIMINARY_INTEREST` dla 8 aktywnych profili wybrano dwie firmy
+z publicznymi tablicami Greenhouse, po jednym leadzie na firmę.
+
+| Wynik próby | Liczba |
+| --- | ---: |
+| Sprawdzeni pracodawcy / dostępne tablice | 2 / 2 |
+| Publikacje z pełnym polem opisu według API | 38 + 28 = 66 |
+| Potwierdzone powiązania z leadem | 0 |
+| Niejednoznaczne pary przy zgodnej firmie i dokładnym tytule | 1 |
+| Leady badanych firm bez identycznego tytułu | 1 |
+
+### Jak przeprowadzono próbę
+
+Jednorazowo wywołano lokalnie `EmployerCareersProvider.fetchOffers`
+z produkcyjnym klientem HTTP, `EmployerBoardPollStore` i dwiema pozycjami
+[rejestru tablic](PROVIDERS.md). Dla każdej ustawiono `ats=GREENHOUSE`,
+`maxResults=50` i domyślny odstęp 120 minut. Włączono wyłącznie sprawdzone
+tablice na czas próby publicznego [GET list jobs](https://docs.greenhouse.io/job-board.html#list-jobs).
+Nie włączono cyklicznego pobierania. Przy powtórzeniu sprawdź dostęp i zasady
+retencji osobno dla każdej tablicy. Listę pracodawców, konfigurację i podgląd
+poszczególnych publikacji przechowuj poza historią Git.
+
+Oba żądania z `content=true` zakończyły się powodzeniem. Provider zwrócił
+wszystkie 66 pozycji bez odrzuceń i pominięć. Sprawdzono unikalność pary
+(tablica, ID) i URL. Każda pozycja miała tytuł, ID, URL oraz opis z pola
+`content` liczący po normalizacji przez `AtsListings` od 3140 do 11326
+znaków, poniżej limitu 24 000. Za pełny opis uznano treść udostępnioną
+przez ATS. Nie weryfikowano zgodności każdego opisu ze stroną firmy ani
+dalszej dostępności rekrutacji. Wynik dotyczy dwóch tablic w chwili próby.
+Lever i Ashby pozostały poza próbką.
+
+### Tożsamość i import ręczny
+
+Porównano kanoniczne URL ze wszystkimi 162 leadami. Nie było wspólnych
+adresów. Klucz publikacji Greenhouse obejmuje `greenhouse:{slug}` i ID.
+Żaden lead nie miał tej przestrzeni nazw. W bazie importu nie było ofert,
+aliasów URL, tożsamości dostawców ani ręcznych importów. Nie otrzymano
+potwierdzenia konkretnej pary od użytkownika. W jedynej parze o zgodnej
+firmie i tytule zgadzał się też kraj. Pozostawiono ją do weryfikacji.
+Nie otwierano adresów z alertów.
+
+Dla wybranego leadu sprawdzono lokalnie `ManualOfferRequest.fromText`
+z oryginalnym URL i bez opisu. Po normalizacji wynik to
+`DESCRIPTION_OR_STRUCTURED_DETAILS`. W istniejącym API
+`POST /api/admin/offers/import` taki wniosek tworzy lub zwraca szkic.
+Po potwierdzeniu publikacji przez użytkownika można zachować URL leadu,
+podać dozwolony opis i bieżącą wersję szkicu przy
+`POST /api/admin/offers/imports/{importId}/complete`.
+Sam URL ATS nie ustanawia aliasu dla adresu portalu.
+
+`ManualOfferImports` zapisuje ofertę osobno. `JdbcEmailAlertStore`
+sprawdza tożsamość przy imporcie alertu. Ukończenie szkicu nie zmienia
+istniejącego wiersza `email_alert_lead` ani nie zapisuje relacji lead-ATS.
+W próbie nie wysłano żądania zapisu szkicu ani oferty. W bazie zmieniły
+się jedynie okna odpytywania tablic.
