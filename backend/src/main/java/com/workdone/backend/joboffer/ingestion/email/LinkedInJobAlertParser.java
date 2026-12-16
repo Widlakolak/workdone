@@ -19,7 +19,7 @@ public final class LinkedInJobAlertParser {
             + "[data-test-id^=other-saved-jobs-job-card-]";
     private static final String TITLE = "a.text-md.leading-regular.text-color-brand[href]";
     private static final String METADATA = "p.text-system-gray-100.text-sm";
-    private static final Pattern PATH = Pattern.compile("/comm/jobs/view/([0-9]+)/?");
+    private static final Pattern PATH = Pattern.compile("/comm/jobs/view/([0-9]{1,255})/?");
     private static final int MAX_HTML_CHARS = 256 * 1024;
     private static final int MAX_LINKS = 100;
 

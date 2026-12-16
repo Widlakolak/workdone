@@ -83,6 +83,22 @@ class LinkedInJobAlertParserTest {
         }
     }
 
+    @Test
+    void accepts255DigitIdAndRejects256Digits() {
+        String id = "1".repeat(255);
+        String html = card("job-card", title(BASE + id, "Java"))
+                + card("job-card", title(BASE + id + "2", "QA"));
+        assertThat(parser.parse(SENDER, html)).containsExactly(lead(id, "Java", null, null));
+    }
+
+    @Test
+    void readsInnerTitleFromTableWrappedInAnotherAnchor() {
+        String html = card("job-card", "<a href='" + BASE + "8'><table><tr><td>"
+                + title(BASE + "2/?token=sample", "QA") + META.formatted("Firma · Kraków")
+                + "</td></tr></table></a>");
+        assertThat(parser.parse(SENDER, html)).containsExactly(lead("2", "QA", "Firma", "Kraków"));
+    }
+
     private static String card(String type, String body) {
         return "<div data-test-id='" + type + "'>" + body + "</div>";
     }
