@@ -1,5 +1,6 @@
 package com.workdone.backend.joboffer.ingestion.email;
 
+import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -14,6 +15,8 @@ import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.SynchronousQueue;
@@ -34,9 +37,11 @@ final class GmailImportScheduler {
     private final Path tokenFile;
     private final Path cursorFile;
     private final String mailbox;
+    private final Clock clock;
+    private Instant retryAt = Instant.MIN;
 
     GmailImportScheduler(@Qualifier("jobProviderRestClientBuilder") RestClient.Builder builder,
-                         JdbcEmailAlertStore store,
+                         JdbcEmailAlertStore store, Clock clock,
                          @Value("${workdone.gmail.sources}") String sources,
                          @Value("${workdone.gmail.token-file}") String token,
                          @Value("${workdone.gmail.import-cursor-file}") String cursor,
@@ -45,6 +50,7 @@ final class GmailImportScheduler {
             throw new IllegalArgumentException("Invalid Gmail import settings");
         }
         this.mailbox = mailbox;
+        this.clock = clock;
         tokenFile = Path.of(token);
         cursorFile = Path.of(cursor);
         parsers = Arrays.stream(sources.split(",", -1)).map(String::strip).distinct()
@@ -58,6 +64,7 @@ final class GmailImportScheduler {
     }
 
     void importSources() {
+        if (clock.instant().isBefore(retryAt)) return;
         for (var parser : parsers) {
             if (Thread.currentThread().isInterrupted()) return;
             String source = parser.providerNamespace();
@@ -66,6 +73,12 @@ final class GmailImportScheduler {
                 log.info("Gmail source={} {}", source, report);
             } catch (GmailReadOnlyClient.Failure e) {
                 log.warn("Gmail source={} code={} status={}", source, e.code(), e.httpStatus());
+                if (e.rateLimited()) {
+                    Instant now = clock.instant();
+                    long delay = ProviderCallExecutor.retryAfterSeconds(e.retryAfter(), now);
+                    retryAt = delay == Long.MAX_VALUE ? Instant.MAX : now.plusSeconds(delay);
+                    return;
+                }
             } catch (IOException | java.nio.channels.OverlappingFileLockException e) {
                 log.warn("Gmail source={} code=CURSOR_UNAVAILABLE", source);
             } catch (RuntimeException e) {

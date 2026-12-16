@@ -43,9 +43,14 @@ final class GmailImportPass {
         Path lockFile = cursor.resolveSibling(cursor.getFileName() + ".lock");
         try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Import cursor is in use");
-            var run = importer.run(parser, tokenFile, alias, readCursor(cursor, prefix));
-            saveCursor(cursor, prefix, run.cursor());
-            return run.report();
+            try {
+                var run = importer.run(parser, tokenFile, alias, readCursor(cursor, prefix));
+                saveCursor(cursor, prefix, run.cursor());
+                return run.report();
+            } catch (GmailReadOnlyClient.Failure e) {
+                if (e.savedTokenRejected()) saveCursor(cursor, prefix, Cursor.START);
+                throw e;
+            }
         }
     }
 

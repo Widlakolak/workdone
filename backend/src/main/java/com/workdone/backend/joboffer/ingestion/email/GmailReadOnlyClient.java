@@ -58,20 +58,25 @@ public final class GmailReadOnlyClient {
     public static final class Failure extends RuntimeException {
         private final Integer httpStatus;
         private final ResponseIssue responseIssue;
+        private final String retryAfter;
 
         private Failure(String code) {
-            this(code, null, null);
+            this(code, null, null, null);
         }
 
-        private Failure(String code, Integer httpStatus, ResponseIssue responseIssue) {
+        private Failure(String code, Integer httpStatus, ResponseIssue responseIssue, String retryAfter) {
             super(code);
             this.httpStatus = httpStatus;
             this.responseIssue = responseIssue;
+            this.retryAfter = retryAfter;
         }
 
         public String code() { return getMessage(); }
         public Integer httpStatus() { return httpStatus; }
         public ResponseIssue responseIssue() { return responseIssue; }
+        String retryAfter() { return retryAfter; }
+        boolean rateLimited() { return Integer.valueOf(429).equals(httpStatus); }
+        boolean savedTokenRejected() { return "SAVED_PAGE_TOKEN_REJECTED".equals(code()); }
 
         static Failure repeatedPageToken() { return new Failure("REPEATED_PAGE_TOKEN"); }
     }
@@ -130,10 +135,14 @@ public final class GmailReadOnlyClient {
         }
 
         Page list(int limit, String token) {
+            return list(limit, token, false);
+        }
+
+        Page list(int limit, String token, boolean resuming) {
             String continuation = token == null ? "" : "&pageToken=" + encode(checkedPageToken(token));
             JsonNode page = get(access, BASE + "/messages?labelIds=" + encode(label)
                     + "&q=" + encode(senderQuery) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken"
-                    + continuation, 32 * 1024, "LIST");
+                    + continuation, 32 * 1024, resuming && token != null ? "RESUME" : "LIST");
             JsonNode items = page.path("messages");
             if ((!items.isMissingNode() && !items.isArray()) || items.size() > limit) throw new Failure("INVALID_LIST");
             var ids = new HashSet<String>();
@@ -202,11 +211,19 @@ public final class GmailReadOnlyClient {
 
     private static JsonNode read(RestClient.RequestHeadersSpec<?> request, int maxBytes, String stage) {
         try {
-            JsonNode root = ProviderJson.read(request, maxBytes, (json, headers) -> json);
+            JsonNode root = ProviderJson.read(request, maxBytes, (json, headers) -> json, (outbound, response) -> {
+                if ("RESUME".equals(stage) && response.getStatusCode().value() == 400
+                        && rejectedPageToken(response.getBody().readNBytes(8193))) {
+                    throw new Failure("SAVED_PAGE_TOKEN_REJECTED", 400, null, null);
+                }
+            });
             if (!root.isObject()) throw RequestFailure.invalidResponse(ResponseIssue.INVALID_JSON_SHAPE);
             return root;
+        } catch (Failure e) {
+            throw e;
         } catch (RequestFailure e) {
-            throw new Failure(stage + "_" + e.type().name(), e.httpStatus(), e.responseIssue());
+            String operation = "RESUME".equals(stage) ? "LIST" : stage;
+            throw new Failure(operation + "_" + e.type().name(), e.httpStatus(), e.responseIssue(), e.retryAfter());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Failure(stage + "_INTERRUPTED");
@@ -215,6 +232,22 @@ public final class GmailReadOnlyClient {
         } catch (Exception e) {
             // HTTP and JSON exceptions may include private URLs, headers or message bodies.
             throw new Failure(stage + "_FAILED");
+        }
+    }
+
+    // A generic INVALID_ARGUMENT can also mean a bad query. Never retain the error body.
+    private static boolean rejectedPageToken(byte[] body) {
+        if (body.length > 8192) return false;
+        try {
+            var error = new ObjectMapper().readTree(body).path("error");
+            for (var detail : error.path("errors")) {
+                if ("pageToken".equals(detail.path("location").asText())) return true;
+            }
+            String message = error.path("message").asText().toLowerCase(java.util.Locale.ROOT);
+            return (message.contains("invalid") || message.contains("expired"))
+                    && (message.contains("pagetoken") || message.contains("page token") || message.contains("page_token"));
+        } catch (java.io.IOException ignored) {
+            return false;
         }
     }
 

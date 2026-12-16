@@ -205,8 +205,17 @@ Przy pierwszym odczycie kursora zapisanego dla stron po 5 ID import
 zaczyna od najnowszych wiadomości i pomija wyniki zapisane w V25.
 Kolejny zapis używa formatu kursora dla stron po 25 ID. Każde źródło
 przechodzi tę zmianę przy własnym uruchomieniu. Aby zacząć od najnowszych
-wiadomości wcześniej, np. po wygaśnięciu kursora lub w celu ponowienia
+wiadomości wcześniej, np. w celu ponowienia
 błędu pobrania, usuń kursor wybranego źródła przy zatrzymanym imporcie.
+
+Jeżeli pierwsze listowanie z zapisanym tokenem zwróci HTTP 400 wskazujące
+na odrzucenie `pageToken`, importer pod blokadą atomowo zapisze pozycję
+początkową tylko dla tego źródła. Kod `SAVED_PAGE_TOKEN_REJECTED` kończy
+przebieg źródła. Następny cykl lub wywołanie ręczne rozpocznie skan od
+najnowszych ID z pominięciem zatwierdzonych wiadomości V25. Rozpoznajemy
+`error.errors[].location=pageToken` lub komunikat o nieważnym albo wygasłym
+tokenie w odpowiedzi JSON do 8 KiB. Niejednoznaczne HTTP 400 i odrzucenie
+nowego tokenu drugiej strony pozostawiają poprzedni kursor.
 
 ```powershell
 # Indeed
@@ -363,9 +372,44 @@ prywatnych profili. Indeed dostarczył 29 leadów, LinkedIn 51, No Fluff Jobs
 
 Kontrola w PostgreSQL wykazała 0 znaków zastępczych i 0 badanych uszkodzonych
 sekwencji. Lokalizacja „Łódź, łódzkie” jest poprawnie zapisana w UTF-8.
-W eksporcie JSON uszkodzone znaki wystąpiły w 74 rekordach. Dokładna
-przyczyna na ścieżce eksportu pozostaje nieustalona. Podgląd tytułów
+W pierwotnym eksporcie JSON uszkodzone znaki wystąpiły w 74 rekordach.
+Podgląd tytułów
 nie zmienia klasyfikatora, scoringu ani danych historycznych.
+
+### Diagnostyka i eksport UTF-8 na Windows (09B.22)
+
+Klient Gmail dekoduje Base64URL i HTML według charset MIME (domyślnie
+UTF-8). Parser przekazuje tekst do zapisu JDBC. Podgląd czyta pola przez
+JDBC w transakcji tylko do odczytu i serializuje je przez Jackson do
+ciągu znaków. Test syntetyczny obejmuje `ąćęłńóśźż ĄĆĘŁŃÓŚŹŻ` i lokalizację
+`Łódź, łódzkie`. Diagnostyka historycznych danych zaczęła się od PostgreSQL,
+bez ponownego pobierania prywatnych wiadomości.
+
+Na sprawdzonym Windows surowe bajty stdout procesu `JavaExec` odczytane
+jako Windows-1250 dały poprawny JSON obu stron. Gradle interpretował je
+jako UTF-8, tworząc 212 znaków zastępczych U+FFFD. Odczyt bajtów UTF-8
+tego wyniku jako CP852 odtworzył dokładnie obie strony starego eksportu
+(m.in. sekwencje U+00B4 U+2510 U+017B). Uszkodzenie było już w wartościach
+po odczycie pliku jako UTF-8. Samo przestawienie terminala lub ponowny
+zapis starego JSON nie odzyska utraconych znaków. Zapis JSON `\u0141`
+po parsowaniu oznacza poprawne „Ł”. Transliteracja do „L” zmieniłaby dane.
+
+W PowerShell 7 z katalogu repozytorium ustaw wcześniej trzy zmienne
+`WORKDONE_GMAIL_DB_*` jak przy podglądzie i wstrzymaj import na czas
+stronicowania. Pomiń `-ProfilesFile`, aby użyć konfiguracji z bazy.
+
+```powershell
+.\infra\export-gmail-preview.ps1 -ProfilesFile "$HOME\workdone-profiles.json" -OutputName leads-utf8.json
+$pages = Get-Content -LiteralPath "$HOME\workdone-preview\leads-utf8.json" -Raw -Encoding utf8 | ConvertFrom-Json
+```
+
+Skrypt ustawia na czas eksportu `-Dstdout.encoding=UTF-8` dla JVM oraz
+`[Console]::OutputEncoding` dla PowerShell i zapisuje tablicę stron
+w UTF-8 bez BOM. Wymaga nowej nazwy pliku. Zachowaj go poza repozytorium.
+Porównano po źródle i ID wszystkie siedem pól leadu z PostgreSQL z wartościami
+odczytanymi z JSON. Stary plik miał 74 różne rekordy, a nowy 0 różnic
+na 162 leady z 8 profilami. Polskie litery występowały w 64 leadach.
+Nie zmieniano danych w bazie ani serializacji w aplikacji.
 
 ## Import w Spring Boot (09B.22)
 
@@ -379,10 +423,17 @@ etykiet, do 2 stron po 25 ID oraz łącznie do 5 prób FULL. Daje to najwyżej
 
 Klient używa `gmail.readonly`, etykiety `WorkDone/Oferty` i ponownie
 sprawdza nadawcę. Etykieta ogranicza zapytania aplikacji, zakres OAuth
-obejmuje całą skrzynkę. Błąd OAuth, listowania lub HTTP 401/403/429 kończy
-przebieg źródła bez przesuwania kursora. Pozostałe błędy pobrania treści
-wchodzą do limitu FULL i licznika `fetchErrors`. Nie ma pętli ponowień.
-Kolejne źródła mają własne przebiegi. Log zawiera nazwę źródła i liczniki
+obejmuje całą skrzynkę. HTTP 429 na dowolnym etapie kończy cykl całej
+skrzynki bez zmiany kursora bieżącego źródła. Spring pomija terminy przed
+upływem `Retry-After` (sekundy lub data HTTP). Bez poprawnego nagłówka
+próbuje przy następnym terminie. Termin jest przechowywany w pamięci
+procesu i nie przetrwa restartu. Wątek nie czeka. Inni dostawcy API
+działają niezależnie.
+
+Pozostałe błędy OAuth, HTTP 401/403 i błędy listowania kończą przebieg
+jednego źródła. Kursor pozostaje bez zmian poza opisanym wyżej odrzuceniem
+zapisanego tokenu. Inne błędy pobrania treści wchodzą do limitu FULL
+i licznika `fetchErrors`. Log zawiera nazwę źródła i liczniki
 lub kod błędu. Nie włączaj śledzenia HTTP ani logowania nagłówków i treści.
 
 Zasady kursora i zapisu są wspólne z importem ręcznym. Jedna skrzynka

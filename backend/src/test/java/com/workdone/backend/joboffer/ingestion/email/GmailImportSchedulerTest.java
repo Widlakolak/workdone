@@ -55,6 +55,7 @@ class GmailImportSchedulerTest {
             return withBadRequest().createResponse(request);
         });
         context.withBean("jobProviderRestClientBuilder", RestClient.Builder.class, () -> builder)
+                .withBean(java.time.Clock.class, java.time.Clock::systemUTC)
                 .withBean(JdbcEmailAlertStore.class, () -> mock(JdbcEmailAlertStore.class))
                 .withPropertyValues("workdone.gmail.enabled=true", "workdone.gmail.sources=indeed",
                         "workdone.gmail.mailbox-key=fixture", "workdone.gmail.token-file=" + token,

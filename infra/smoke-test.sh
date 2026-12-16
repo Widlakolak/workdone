@@ -142,17 +142,35 @@ SPRING_PROFILES_ACTIVE=offer-ai-experiment WORKDONE_OFFER_AI_MAX_ATTEMPTS=10 \
     base_compose config --format json > "$scratch/base.json" 2>/dev/null || fail 'cannot render production Compose'
 base_compose -f "$infra/docker-compose.proxy.yml" config --format json > "$scratch/proxy.json" 2>/dev/null \
     || fail 'cannot render optional proxy override'
+WORKDONE_GMAIL_HOST_TOKEN_FILE="$scratch/credentials.json" WORKDONE_GMAIL_HOST_CURSOR_DIR="$scratch/cursors" \
+    WORKDONE_GMAIL_MAILBOX_KEY=fixture WORKDONE_GMAIL_SOURCES=linkedin,indeed \
+    base_compose -f "$infra/docker-compose.gmail.yml" config --format json > "$scratch/gmail.json" 2>/dev/null \
+    || fail 'cannot render optional Gmail override'
 compose config --format json > "$scratch/isolated.json" 2>/dev/null || fail 'cannot render isolated fixture'
 python3 - "$scratch" <<'PY'
 import json
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 fixture = Path(sys.argv[1])
 base, proxy, isolated = (json.loads((fixture / (name + ".json")).read_text())
                          for name in ("base", "proxy", "isolated"))
 database, backend = "postgres-workdone", "backend-workdone"
 assert set(base["services"]) == {database, backend}
+gmail = json.loads((fixture / "gmail.json").read_text())
+assert set(gmail["services"]) == set(base["services"])
+app = gmail["services"][backend]
+assert app["read_only"]
+assert not any("GMAIL" in key for key in base["services"][backend]["environment"])
+assert app["environment"]["WORKDONE_GMAIL_ENABLED"] == "true"
+assert app["environment"]["WORKDONE_GMAIL_SOURCES"] == "linkedin,indeed"
+mounts = {v["target"]: v for v in app["volumes"]}
+assert len(mounts) == len(base["services"][backend]["volumes"]) + 2
+token = mounts[app["environment"]["WORKDONE_GMAIL_TOKEN_FILE"]]
+cursor = mounts[str(PurePosixPath(app["environment"]["WORKDONE_GMAIL_IMPORT_CURSOR_FILE"]).parent)]
+assert token["read_only"] and not cursor.get("read_only", False)
+assert token["source"] == str(fixture / "credentials.json") and cursor["source"] == str(fixture / "cursors")
+assert all(v["type"] == "bind" and not v.get("bind", {}).get("create_host_path", False) for v in (token, cursor))
 for variant in (base, proxy, isolated):
     db, app = (variant["services"][name] for name in (database, backend))
     assert not db.get("ports") and not app.get("ports")

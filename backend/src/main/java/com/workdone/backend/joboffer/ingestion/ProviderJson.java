@@ -55,21 +55,31 @@ public final class ProviderJson {
 
     public static <T> Page<T> jobs(RestClient.RequestHeadersSpec<?> request, Class<T> type, String totalField,
                                   int maxBytes) throws Exception {
-        return read(request, maxBytes, RESPONSE, (root, headers) -> decodeJobs(root, type, totalField));
+        return read(request, maxBytes, RESPONSE, (root, headers) -> decodeJobs(root, type, totalField), null);
     }
 
     public static <T> T read(RestClient.RequestHeadersSpec<?> request, int maxBytes,
                              BiFunction<JsonNode, HttpHeaders, T> decode) throws Exception {
-        return read(request, maxBytes, RESPONSE.with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS), decode);
+        return read(request, maxBytes, decode, null);
+    }
+
+    public static <T> T read(RestClient.RequestHeadersSpec<?> request, int maxBytes,
+                             BiFunction<JsonNode, HttpHeaders, T> decode,
+                             RestClient.ResponseSpec.ErrorHandler onError) throws Exception {
+        return read(request, maxBytes, RESPONSE.with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS), decode, onError);
     }
 
     private static <T> T read(RestClient.RequestHeadersSpec<?> request, int maxBytes, ObjectReader reader,
-                              BiFunction<JsonNode, HttpHeaders, T> decode) throws Exception {
+                              BiFunction<JsonNode, HttpHeaders, T> decode,
+                              RestClient.ResponseSpec.ErrorHandler onError) throws Exception {
         if (maxBytes < 1 || maxBytes > MAX_BYTES) throw new IllegalArgumentException("Invalid provider response limit");
         var task = new FutureTask<>(() -> request.accept(MediaType.APPLICATION_JSON)
                 .exchange((outbound, response) -> {
                     int status = response.getStatusCode().value();
-                    if (status != 200) throw RequestFailure.http(status, response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+                    if (status != 200) {
+                        if (onError != null) onError.handle(outbound, response);
+                        throw RequestFailure.http(status, response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+                    }
                     MediaType media = response.getHeaders().getContentType();
                     if (media == null || !(MediaType.APPLICATION_JSON.includes(media)
                             || "application".equals(media.getType()) && media.getSubtype().endsWith("+json"))) {

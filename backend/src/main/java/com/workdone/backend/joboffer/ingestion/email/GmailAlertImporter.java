@@ -47,7 +47,7 @@ final class GmailAlertImporter {
         var visited = new HashSet<String>();
         visited.add(pageToken);
         while (true) {
-            var page = mailbox.list(PAGE_SIZE, pageToken);
+            var page = mailbox.list(PAGE_SIZE, pageToken, counts.pages == 0);
             counts.pages++;
             String next = GmailReadOnlyClient.checkedPageToken(page.nextToken());
             if (next != null && !visited.add(next)) throw Failure.repeatedPageToken();
@@ -71,7 +71,7 @@ final class GmailAlertImporter {
                 try {
                     alert = mailbox.readAlert(page.ids().get(i));
                 } catch (Failure e) {
-                    if (Thread.currentThread().isInterrupted() || Integer.valueOf(429).equals(e.httpStatus())
+                    if (Thread.currentThread().isInterrupted() || e.rateLimited()
                             || Integer.valueOf(401).equals(e.httpStatus()) || Integer.valueOf(403).equals(e.httpStatus())) {
                         throw e;
                     }
