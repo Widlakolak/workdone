@@ -68,13 +68,13 @@ public final class GmailAlertImport {
                 System.out.println(importOnce(importer, parser, tokenFile, alias, cursorFile));
             }
         } catch (GmailReadOnlyClient.Failure e) {
-            fail("gmailErrors");
+            fail(gmailErrorReport(e));
         } catch (DataAccessException | TransactionException | FlywayException e) {
-            fail("databaseErrors");
+            fail("databaseErrors=1");
         } catch (IOException e) {
-            fail("cursorErrors");
+            fail("cursorErrors=1");
         } catch (RuntimeException e) {
-            fail("setupErrors");
+            fail("setupErrors=1");
         }
     }
 
@@ -156,8 +156,14 @@ public final class GmailAlertImport {
         return value;
     }
 
-    private static void fail(String counter) {
-        System.err.println(counter + "=1");
+    static String gmailErrorReport(GmailReadOnlyClient.Failure failure) {
+        String report = "gmailErrors=1" + System.lineSeparator() + "gmailErrorCode=" + failure.code();
+        return failure.httpStatus() == null ? report
+                : report + System.lineSeparator() + "gmailHttpStatus=" + failure.httpStatus();
+    }
+
+    private static void fail(String report) {
+        System.err.println(report);
         System.exit(1);
     }
 

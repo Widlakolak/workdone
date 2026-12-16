@@ -158,9 +158,29 @@ Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.linkedin" -Erro
 Raport zawiera zagregowane liczniki. `fetchErrors` i `rejected` dotyczą
 pozycji bez wpisu końcowego, dostępnych do ponowienia przy kolejnym skanie.
 `parsed`, `noLeads` i `unsupportedMime` liczą nowo zatwierdzone wyniki.
-Błąd odczytu listy, zapisu do bazy albo obsługi kursora kończy polecenie
-kodem 1 i licznikiem błędów. Wcześniej zatwierdzone wiadomości pozostają
+Błąd otwarcia skrzynki, odczytu listy, zapisu do bazy albo obsługi kursora
+kończy polecenie kodem 1 i licznikiem błędów. Wcześniej zatwierdzone wiadomości pozostają
 w bazie. Leady zostają w stanie `UNVERIFIED_INCOMPLETE`.
+
+Przy `gmailErrors=1` odczytaj ze standardowego wyjścia błędów pole
+`gmailErrorCode` i ewentualne `gmailHttpStatus` dla błędnej odpowiedzi HTTP.
+
+- `INVALID_TOKEN_FILE`, `UNEXPECTED_TOKEN_SCOPE`, `REFRESH_*` i kody
+  walidacji odpowiedzi OAuth, takie jak `INVALID_REFRESH_RESPONSE`,
+  wskazują etap odczytu poświadczeń lub odświeżenia tokena.
+- `LABEL_NOT_FOUND`, `AMBIGUOUS_LABEL` i `INVALID_LABEL_ID` wskazują problem
+  z etykietą. `INVALID_PAGE_TOKEN` i `REPEATED_PAGE_TOKEN` wskazują problem
+  z paginacją. Błąd odczytu lokalnego kursora nadal daje `cursorErrors=1`.
+- `REFRESH_HTTP_4XX` z `gmailHttpStatus=400` oznacza odmowę na etapie
+  odświeżania tokena, a `LIST_RATE_LIMITED` z `gmailHttpStatus=429` oznacza
+  limit żądań przy odczycie listy. `LABELS_INVALID_RESPONSE` i
+  `LIST_INVALID_RESPONSE` wskazują etap, na którym odpowiedź nie przeszła
+  walidacji. `INVALID_LABELS` i `INVALID_LIST` oznaczają niepoprawną strukturę
+  danych etykiet lub listy.
+
+Do zgłoszenia diagnostycznego wystarczą liczniki, kod przyczyny i status HTTP,
+jeśli wystąpił. Kod przyczyny nie zawiera danych wiadomości, adresów e-mail,
+tokenów, treści odpowiedzi ani pełnych URL.
 
 Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
 Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
