@@ -1,5 +1,6 @@
 package com.workdone.backend.joboffer.matching;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.configuration.ConfigurationJson;
 import com.workdone.backend.configuration.ConfigurationStore;
 import com.workdone.backend.configuration.JdbcConfigurationStore;
@@ -18,6 +19,7 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
@@ -121,6 +123,16 @@ class GmailLeadPreviewPostgresTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_lead WHERE state = 'UNVERIFIED_INCOMPLETE'",
                     Integer.class)).isEqualTo(4);
             assertThat(store.active()).isEqualTo(activation);
+
+            String polish = "ąćęłńóśźż ĄĆĘŁŃÓŚŹŻ Łódź, łódzkie";
+            jdbc.update("UPDATE email_alert_lead SET location=? WHERE provider_namespace='linkedin'", polish);
+            var preview = GmailLeadPreview.read(source, GmailLeadPreview.Filters.parse("--source", "linkedin"));
+            var mapper = new ObjectMapper();
+            var outputFile = directory.resolve("preview.json");
+            Files.writeString(outputFile, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(preview),
+                    StandardCharsets.UTF_8);
+            var outputJson = mapper.readTree(Files.readString(outputFile, StandardCharsets.UTF_8));
+            assertThat(outputJson.findValue("location").textValue()).isEqualTo(polish);
         } finally {
             admin.execute("DROP DATABASE " + database);
         }

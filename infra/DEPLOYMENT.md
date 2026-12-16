@@ -143,6 +143,10 @@ sh infra/deploy.sh --check
 sh infra/deploy.sh
 ```
 
+Opcjonalny [import Gmail](EMAIL-INGESTION.md#odbiór-na-qnap) wymaga
+`WORKDONE_USE_GMAIL=true` przy każdym wywołaniu skryptu, również z
+`--check` i `--backend-only`. Domyślnie plik Compose dla Gmaila jest pomijany.
+
 Jeśli korzystasz z proxy, wpisz `WORKDONE_PROXY_NETWORK` i ustaw
 `WORKDONE_USE_PROXY=true` przy każdym wywołaniu skryptu. Ścieżki można
 nadpisać przez `WORKDONE_PROJECT_DIR` i `WORKDONE_ENV_FILE`. `--check`

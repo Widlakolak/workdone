@@ -10,6 +10,7 @@ touch "$scratch/env"
 printf 'synthetic image archive\n' > "$scratch/image.tar.gz"
 export PATH="$scratch/bin:$PATH" FIXTURE_DIRECTORY="$scratch"
 export WORKDONE_PROJECT_DIR="$infra" WORKDONE_ENV_FILE="$scratch/env" WORKDONE_USE_PROXY=false
+unset WORKDONE_USE_GMAIL
 export COMPOSE_REMOVE_ORPHANS=true
 image=ghcr.io/widlakolak/workdone/backend
 commit=0123456789abcdef0123456789abcdef01234567
@@ -31,6 +32,10 @@ case "$1" in
         [ "$4" = --project-directory ] && [ "$6" = --env-file ] && [ "$8" = -f ]
         [ "$9" = "$5/docker-compose.yml" ]
         shift 9
+        if [ "${WORKDONE_USE_GMAIL:-false}" = true ]; then
+            [ "$1" = -f ] && [ "$2" = "$WORKDONE_PROJECT_DIR/docker-compose.gmail.yml" ] || exit 88
+            shift 2
+        fi
         case "$*" in
             'config --quiet') ;;
             'ps -q postgres-workdone') printf '%s' "${FIXTURE_DATABASE_RUNNING:-}" ;;
@@ -42,6 +47,14 @@ WORKDONE_OWNER_TOKEN=synthetic-owner-for-release-check
 WORKDONE_BACKEND_IMAGE=$FIXTURE_BACKEND_IMAGE
 WORKDONE_POSTGRES_IMAGE=$FIXTURE_DATABASE_IMAGE
 ENV
+                if [ "${WORKDONE_USE_GMAIL:-false}" = true ]; then
+                    cat <<ENV
+WORKDONE_GMAIL_HOST_TOKEN_FILE=$FIXTURE_DIRECTORY/credential.json
+WORKDONE_GMAIL_HOST_CURSOR_DIR=${FIXTURE_CURSOR_DIR:-$FIXTURE_DIRECTORY/cursors}
+WORKDONE_GMAIL_MAILBOX_KEY=fixture
+WORKDONE_GMAIL_SOURCES=${FIXTURE_SOURCES-indeed,linkedin,nofluffjobs,justjoinit}
+ENV
+                fi
                 ;;
             *) exit 88 ;;
         esac
@@ -90,6 +103,19 @@ for candidate in "$image:latest" "$image:sha-$commit" "$image@$digest"; do
     FIXTURE_BACKEND_IMAGE="$candidate" FIXTURE_DATABASE_IMAGE="pgvector/pgvector@$digest" \
         sh "$infra/deploy.sh" --check >/dev/null
 done
+(
+    export WORKDONE_USE_GMAIL=true FIXTURE_BACKEND_IMAGE="$image:latest" FIXTURE_DATABASE_IMAGE="pgvector/pgvector@$digest"
+    if sh "$infra/deploy.sh" --check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'Prepare Gmail credentials' "$scratch/failure"
+    mkdir "$scratch/cursors"
+    touch "$scratch/credential.json"
+    sh "$infra/deploy.sh" --check >/dev/null
+    FIXTURE_SOURCES=linkedin sh "$infra/deploy.sh" --check >/dev/null
+    if FIXTURE_SOURCES=unknown sh "$infra/deploy.sh" --check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'Invalid Gmail sources' "$scratch/failure"
+    if FIXTURE_CURSOR_DIR="$scratch/profile" sh "$infra/deploy.sh" --check > "$scratch/failure" 2>&1; then exit 1; fi
+    grep -q 'Gmail cursors overlap' "$scratch/failure"
+)
 if FIXTURE_BACKEND_IMAGE="$image:unreviewed" FIXTURE_DATABASE_IMAGE="pgvector/pgvector@$digest" \
         sh "$infra/deploy.sh" --check > "$scratch/failure" 2>&1; then
     exit 1

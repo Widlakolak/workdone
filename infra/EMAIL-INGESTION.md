@@ -205,8 +205,17 @@ Przy pierwszym odczycie kursora zapisanego dla stron po 5 ID import
 zaczyna od najnowszych wiadomości i pomija wyniki zapisane w V25.
 Kolejny zapis używa formatu kursora dla stron po 25 ID. Każde źródło
 przechodzi tę zmianę przy własnym uruchomieniu. Aby zacząć od najnowszych
-wiadomości wcześniej, np. po wygaśnięciu kursora lub w celu ponowienia
+wiadomości wcześniej, np. w celu ponowienia
 błędu pobrania, usuń kursor wybranego źródła przy zatrzymanym imporcie.
+
+Jeżeli pierwsze listowanie z zapisanym tokenem zwróci HTTP 400 wskazujące
+na odrzucenie `pageToken`, importer pod blokadą atomowo zapisze pozycję
+początkową tylko dla tego źródła. Kod `SAVED_PAGE_TOKEN_REJECTED` kończy
+przebieg źródła. Następny cykl lub wywołanie ręczne rozpocznie skan od
+najnowszych ID z pominięciem zatwierdzonych wiadomości V25. Rozpoznajemy
+`error.errors[].location=pageToken` lub komunikat o nieważnym albo wygasłym
+tokenie w odpowiedzi JSON do 8 KiB. Niejednoznaczne HTTP 400 i odrzucenie
+nowego tokenu drugiej strony pozostawiają poprzedni kursor.
 
 ```powershell
 # Indeed
@@ -258,7 +267,7 @@ Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wy
 Test wszystkich czterech źródeł z atrapą Gmaila tworzy i usuwa własną bazę na tym samym lokalnym
 serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 `backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
-pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
+prywatnego pliku OAuth. Dla samego `GmailAlertImportPostgresTest` port można zmienić przez `WORKDONE_GMAIL_TEST_PORT` (domyślnie 55439). Po zakończeniu pracy można zatrzymać kontener poleceniem
 `docker stop workdone-gmail-import-db` i wznowić go poleceniem
 `docker start workdone-gmail-import-db`.
 
@@ -353,15 +362,131 @@ gotowym lokalnym kontenerze testowym (port `55439` lub `GMAIL_PREVIEW_TEST_PORT`
 .\gradlew.bat gmailIndeedPostgresTest --tests '*GmailLeadPreviewPostgresTest'
 ```
 
-## Kolejne etapy
+## Odbiór rzeczywistych leadów (09B.21)
 
-1. Zweryfikować warunki korzystania z alertów oraz zakres Google OAuth.
-   Odczyt z dedykowanej etykiety, bez zmian statusu przeczytania, bez
-   załączników i bez dostępu do zbędnych wiadomości na poziomie aplikacji.
-   Etykieta nie ogranicza sama w sobie uprawnień tokena OAuth.
-2. Prywatna próba odczytu ograniczonej liczby rzeczywistych alertów,
-   raport rozpoznanych/nieobsługiwanych wiadomości bez ich treści i sekretów.
-3. Odbiór przed włączeniem produkcyjnym.
+Zakończono przegląd 162/162 leadów z 61 wiadomości dla 8 aktywnych
+prywatnych profili. Indeed dostarczył 29 leadów, LinkedIn 51, No Fluff Jobs
+45, a Just Join IT 37. Wynik przeglądu to 89 `PRELIMINARY_INTEREST`,
+64 `NEEDS_INFORMATION` i 9 `OTHER`. Nie znaleziono powtórzonych ID w obrębie
+źródeł ani powtórzonych URL-i.
 
-Gmail połączony z ChatGPT nie zapewnia tokena działającej aplikacji.
-Nie zapisujemy prywatnych wiadomości ani tokenów w repozytorium lub logach.
+Kontrola w PostgreSQL wykazała 0 znaków zastępczych i 0 badanych uszkodzonych
+sekwencji. Lokalizacja „Łódź, łódzkie” jest poprawnie zapisana w UTF-8.
+W pierwotnym eksporcie JSON uszkodzone znaki wystąpiły w 74 rekordach.
+Podgląd tytułów
+nie zmienia klasyfikatora, scoringu ani danych historycznych.
+
+### Diagnostyka i eksport UTF-8 na Windows (09B.22)
+
+Klient Gmail dekoduje Base64URL i HTML według charset MIME (domyślnie
+UTF-8). Parser przekazuje tekst do zapisu JDBC. Podgląd czyta pola przez
+JDBC w transakcji tylko do odczytu i serializuje je przez Jackson do
+ciągu znaków. Test syntetyczny obejmuje `ąćęłńóśźż ĄĆĘŁŃÓŚŹŻ` i lokalizację
+`Łódź, łódzkie`. Diagnostyka historycznych danych zaczęła się od PostgreSQL,
+bez ponownego pobierania prywatnych wiadomości.
+
+Na sprawdzonym Windows surowe bajty stdout procesu `JavaExec` odczytane
+jako Windows-1250 dały poprawny JSON obu stron. Gradle interpretował je
+jako UTF-8, tworząc 212 znaków zastępczych U+FFFD. Odczyt bajtów UTF-8
+tego wyniku jako CP852 odtworzył dokładnie obie strony starego eksportu
+(m.in. sekwencje U+00B4 U+2510 U+017B). Uszkodzenie było już w wartościach
+po odczycie pliku jako UTF-8. Samo przestawienie terminala lub ponowny
+zapis starego JSON nie odzyska utraconych znaków. Zapis JSON `\u0141`
+po parsowaniu oznacza poprawne „Ł”. Transliteracja do „L” zmieniłaby dane.
+
+W PowerShell 7 z katalogu repozytorium ustaw wcześniej trzy zmienne
+`WORKDONE_GMAIL_DB_*` jak przy podglądzie i wstrzymaj import na czas
+stronicowania. Pomiń `-ProfilesFile`, aby użyć konfiguracji z bazy.
+
+```powershell
+.\infra\export-gmail-preview.ps1 -ProfilesFile "$HOME\workdone-profiles.json" -OutputName leads-utf8.json
+$pages = Get-Content -LiteralPath "$HOME\workdone-preview\leads-utf8.json" -Raw -Encoding utf8 | ConvertFrom-Json
+```
+
+Skrypt ustawia na czas eksportu `-Dstdout.encoding=UTF-8` dla JVM oraz
+`[Console]::OutputEncoding` dla PowerShell i zapisuje tablicę stron
+w UTF-8 bez BOM. Wymaga nowej nazwy pliku. Zachowaj go poza repozytorium.
+Porównano po źródle i ID wszystkie siedem pól leadu z PostgreSQL z wartościami
+odczytanymi z JSON. Stary plik miał 74 różne rekordy, a nowy 0 różnic
+na 162 leady z 8 profilami. Polskie litery występowały w 64 leadach.
+Nie zmieniano danych w bazie ani serializacji w aplikacji.
+
+## Import w Spring Boot (09B.22)
+
+Domyślnie `WORKDONE_GMAIL_ENABLED=false`. Po włączeniu poza profilem `test`
+Spring uruchamia zadanie co dwie godziny o minucie 15 w strefie harmonogramu
+(Europe/Warsaw). Można ustawić `WORKDONE_GMAIL_CRON`. Jeden wątek obsługuje
+kolejno źródła z `WORKDONE_GMAIL_SOURCES`. Kolejny termin w trakcie pracy
+jest pomijany. Na źródło przypada jedno odświeżenie OAuth, jeden odczyt
+etykiet, do 2 stron po 25 ID oraz łącznie do 5 prób FULL. Daje to najwyżej
+36 żądań w cyklu dla czterech źródeł.
+
+Klient używa `gmail.readonly`, etykiety `WorkDone/Oferty` i ponownie
+sprawdza nadawcę. Etykieta ogranicza zapytania aplikacji, zakres OAuth
+obejmuje całą skrzynkę. HTTP 429 na dowolnym etapie kończy cykl całej
+skrzynki bez zmiany kursora bieżącego źródła. Spring pomija terminy przed
+upływem `Retry-After` (sekundy lub data HTTP). Bez poprawnego nagłówka
+próbuje przy następnym terminie. Termin jest przechowywany w pamięci
+procesu i nie przetrwa restartu. Wątek nie czeka. Inni dostawcy API
+działają niezależnie.
+
+Pozostałe błędy OAuth, HTTP 401/403 i błędy listowania kończą przebieg
+jednego źródła. Kursor pozostaje bez zmian poza opisanym wyżej odrzuceniem
+zapisanego tokenu. Inne błędy pobrania treści wchodzą do limitu FULL
+i licznika `fetchErrors`. Log zawiera nazwę źródła i liczniki
+lub kod błędu. Nie włączaj śledzenia HTTP ani logowania nagłówków i treści.
+
+Zasady kursora i zapisu są wspólne z importem ręcznym. Jedna skrzynka
+w instalacji wymaga stałego aliasu i jednego trwałego katalogu na lokalnym
+systemie plików z blokadami i atomową zamianą plików. Wszystkie procesy
+dla tej skrzynki muszą współdzielić tę samą bazową ścieżkę kursora.
+Plik `.lock` może pozostać po zwolnieniu blokady. Po restarcie V25 pozwala
+pominąć zatwierdzone wiadomości nawet po przerwaniu zapisu kursora.
+Import zapisuje wyniki w `email_alert_message` i leady w `email_alert_lead`
+ze stanem `UNVERIFIED_INCOMPLETE`. Zachowuje kontrolę tożsamości ofert.
+Nie pobiera opisów, nie kieruje leadów do scoringu ani powiadomień.
+Uzupełnianie treści z zatwierdzonych źródeł i integracji pracodawców
+pozostaje osobnym etapem.
+
+### Odbiór na QNAP
+
+1. Przed włączeniem potwierdź warunki użycia alertów i zakres autoryzacji.
+   Przygotuj poza repozytorium prywatny plik OAuth jak w próbie Gmail
+   oraz osobny trwały katalog na kursory. Trzymaj oba poza PGDATA i profilami.
+   UID/GID 10001:10001 musi móc odczytać plik i zapisywać w katalogu.
+   Nie umieszczaj poświadczeń w katalogu kursorów. Skopiuj
+   `docker-compose.gmail.yml` obok bazowego Compose i zaktualizowanego
+   `deploy.sh`. W prywatnym pliku środowiska ustaw np.
+
+   ```dotenv
+   WORKDONE_GMAIL_HOST_TOKEN_FILE=/share/WorkDone/private/token-personal.json
+   WORKDONE_GMAIL_HOST_CURSOR_DIR=/share/WorkDone/gmail-cursors
+   WORKDONE_GMAIL_MAILBOX_KEY=alerts
+   WORKDONE_GMAIL_SOURCES=indeed,linkedin,nofluffjobs,justjoinit
+   ```
+
+2. Zacznij od jednego źródła, następnie dodawaj wybrane nazwy po przecinku
+   bez spacji. Zachowaj ustawienia proxy, jeśli go używasz. W powłoce ustaw
+   `export WORKDONE_USE_GMAIL=true` przed każdym użyciem skryptu.
+   Uruchom `sh infra/deploy.sh --check`. Dopiero w zatwierdzonym oknie
+   wdrożenia użyj `sh infra/deploy.sh --backend-only` zgodnie z
+   [instrukcją](DEPLOYMENT.md). Bez przełącznika nie są wymagane dodatkowe
+   pliki ani katalogi. Nakładka ustawia flagę Spring i ścieżki w kontenerze.
+3. Sprawdź health i montowania backendu. Root i `/run/secrets/gmail.json`
+   mają być tylko do odczytu, `/var/lib/workdone-gmail` do zapisu.
+   Po cyklu sprawdź liczniki dla wybranych źródeł i działanie pozostałych
+   dostawców. W bazie porównaj przed i po cyklu wyłącznie agregaty.
+
+   ```sql
+   SELECT outcome, count(*) FROM email_alert_message GROUP BY outcome;
+   SELECT provider_namespace, state, count(*),
+          count(*) FILTER (WHERE position(chr(65533) in concat(title, company, location)) > 0) AS replacement_rows
+   FROM email_alert_lead GROUP BY provider_namespace, state;
+   ```
+
+4. Po osiągnięciu limitu sprawdź obecność kursora bez wypisywania zawartości.
+   Przy uzgodnionym restarcie backendu potwierdź kontynuację. Po zakończeniu
+   skanu przy niezmienionej etykiecie oczekuj wzrostu `alreadyProcessed`
+   względem pierwszego przebiegu, bez nowych duplikatów. Nie kopiuj danych
+   poczty do raportu. Aby wyłączyć import, usuń przełącznik z powłoki
+   i odtwórz backend bez nakładki. Zachowaj bazę i katalog kursorów.

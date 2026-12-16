@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
-/** One manually invoked import pass. The store owns completion and lead deduplication. */
+/** One bounded import pass. The store owns completion and lead deduplication. */
 final class GmailAlertImporter {
     static final int PAGE_SIZE = 25;
     private static final int MAX_PAGES = 2;
@@ -47,7 +47,7 @@ final class GmailAlertImporter {
         var visited = new HashSet<String>();
         visited.add(pageToken);
         while (true) {
-            var page = mailbox.list(PAGE_SIZE, pageToken);
+            var page = mailbox.list(PAGE_SIZE, pageToken, counts.pages == 0);
             counts.pages++;
             String next = GmailReadOnlyClient.checkedPageToken(page.nextToken());
             if (next != null && !visited.add(next)) throw Failure.repeatedPageToken();
@@ -71,7 +71,10 @@ final class GmailAlertImporter {
                 try {
                     alert = mailbox.readAlert(page.ids().get(i));
                 } catch (Failure e) {
-                    if (Thread.currentThread().isInterrupted()) throw e;
+                    if (Thread.currentThread().isInterrupted() || e.rateLimited()
+                            || Integer.valueOf(401).equals(e.httpStatus()) || Integer.valueOf(403).equals(e.httpStatus())) {
+                        throw e;
+                    }
                     counts.fetchErrors++;
                     deferred.add(key.messageIdSha256());
                     continue;

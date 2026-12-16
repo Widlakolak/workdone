@@ -32,6 +32,12 @@ case "${WORKDONE_USE_PROXY:-false}" in
     *) fail 'WORKDONE_USE_PROXY must be true or false' ;;
 esac
 
+case "${WORKDONE_USE_GMAIL:-false}" in
+    true) set -- "$@" -f "$project_dir/docker-compose.gmail.yml" ;;
+    false) ;;
+    *) fail 'WORKDONE_USE_GMAIL must be true or false' ;;
+esac
+
 compose() {
     COMPOSE_REMOVE_ORPHANS=false docker compose "$@"
 }
@@ -66,6 +72,15 @@ if [ "${WORKDONE_USE_PROXY:-false}" = true ]; then
     proxy_network=$(setting WORKDONE_PROXY_NETWORK) || fail 'Ambiguous reverse proxy network'
     docker network inspect "$proxy_network" >/dev/null 2>&1 || fail 'The configured reverse proxy network is unavailable'
 fi
+if [ "${WORKDONE_USE_GMAIL:-false}" = true ]; then
+    credentials=$(setting WORKDONE_GMAIL_HOST_TOKEN_FILE) || fail 'Ambiguous Gmail credentials path'
+    cursors=$(setting WORKDONE_GMAIL_HOST_CURSOR_DIR) || fail 'Ambiguous Gmail cursor path'
+    case "$credentials" in /*) ;; *) fail 'Gmail credentials path must be absolute' ;; esac
+    case "$cursors" in /*) ;; *) fail 'Gmail cursor path must be absolute' ;; esac
+    [ -f "$credentials" ] && [ -d "$cursors" ] || fail 'Prepare Gmail credentials and cursor directory first'
+    printf '%s\n' "$(setting WORKDONE_GMAIL_MAILBOX_KEY)" | grep -Eq '^[A-Za-z0-9_-]{1,64}$' || fail 'Invalid Gmail mailbox key'
+    printf '%s\n' "$(setting WORKDONE_GMAIL_SOURCES)" | grep -Eq '^(indeed|linkedin|nofluffjobs|justjoinit)(,(indeed|linkedin|nofluffjobs|justjoinit))*$' || fail 'Invalid Gmail sources'
+fi
 unset owner_token config_environment
 
 case "$data_dir" in /*) ;; *) fail 'PostgreSQL data directory must be absolute' ;; esac
@@ -97,6 +112,19 @@ if [ "$physical_data_dir" = / ] || [ "$physical_profile_dir" = / ]; then
 fi
 case "$physical_profile_dir/" in "$physical_data_dir/"*) fail 'Profile directory overlaps PostgreSQL data' ;; esac
 case "$physical_data_dir/" in "$physical_profile_dir/"*) fail 'PostgreSQL data overlaps the profile directory' ;; esac
+
+if [ "${WORKDONE_USE_GMAIL:-false}" = true ]; then
+    [ ! -L "$credentials" ] || fail 'Use a regular Gmail credential file'
+    secret_dir=$(CDPATH= cd -P "$(dirname "$credentials")" && pwd) || fail 'Cannot resolve Gmail credential directory'
+    cursor_dir=$(CDPATH= cd -P "$cursors" && pwd) || fail 'Cannot resolve Gmail cursor directory'
+    [ "$cursor_dir" != / ] || fail 'Use a dedicated Gmail cursor directory'
+    for existing in "$physical_data_dir" "$physical_profile_dir"; do
+        case "$cursor_dir/" in "$existing/"*) fail 'Gmail cursors overlap another bind' ;; esac
+        case "$existing/" in "$cursor_dir/"*) fail 'Gmail cursors overlap another bind' ;; esac
+        case "$secret_dir/" in "$existing/"*) fail 'Keep Gmail credentials outside other binds' ;; esac
+    done
+    case "$secret_dir/" in "$cursor_dir/"*) fail 'Keep Gmail credentials outside the writable bind' ;; esac
+fi
 
 printf '%s\n' "$backend_image" | grep -Eq \
     '^ghcr\.io/widlakolak/workdone/backend(:latest|:sha-[0-9a-f]{40}|@sha256:[0-9a-f]{64})$' \
