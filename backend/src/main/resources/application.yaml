@@ -167,6 +167,13 @@ workdone:
     archive-threshold: 40.0
     semantic-threshold: 70.0
     must-have-keywords: [ "java", "spring boot", "sql" ]
+  gmail:
+    enabled: ${WORKDONE_GMAIL_ENABLED:false}
+    sources: "${WORKDONE_GMAIL_SOURCES:}"
+    mailbox-key: "${WORKDONE_GMAIL_MAILBOX_KEY:}"
+    token-file: "${WORKDONE_GMAIL_TOKEN_FILE:}"
+    import-cursor-file: "${WORKDONE_GMAIL_IMPORT_CURSOR_FILE:}"
+    cron: "${WORKDONE_GMAIL_CRON:0 15 */2 * * *}"
   scheduling:
     ingestion-cron: "${WORKDONE_INGESTION_CRON:0 0 */2 * * *}"
     digest-cron: "${WORKDONE_DIGEST_CRON:0 0 18 * * *}"

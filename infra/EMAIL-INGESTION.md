@@ -258,7 +258,7 @@ Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wy
 Test wszystkich czterech źródeł z atrapą Gmaila tworzy i usuwa własną bazę na tym samym lokalnym
 serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 `backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
-pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
+prywatnego pliku OAuth. Dla samego `GmailAlertImportPostgresTest` port można zmienić przez `WORKDONE_GMAIL_TEST_PORT` (domyślnie 55439). Po zakończeniu pracy można zatrzymać kontener poleceniem
 `docker stop workdone-gmail-import-db` i wznowić go poleceniem
 `docker start workdone-gmail-import-db`.
 
@@ -353,15 +353,89 @@ gotowym lokalnym kontenerze testowym (port `55439` lub `GMAIL_PREVIEW_TEST_PORT`
 .\gradlew.bat gmailIndeedPostgresTest --tests '*GmailLeadPreviewPostgresTest'
 ```
 
-## Kolejne etapy
+## Odbiór rzeczywistych leadów (09B.21)
 
-1. Zweryfikować warunki korzystania z alertów oraz zakres Google OAuth.
-   Odczyt z dedykowanej etykiety, bez zmian statusu przeczytania, bez
-   załączników i bez dostępu do zbędnych wiadomości na poziomie aplikacji.
-   Etykieta nie ogranicza sama w sobie uprawnień tokena OAuth.
-2. Prywatna próba odczytu ograniczonej liczby rzeczywistych alertów,
-   raport rozpoznanych/nieobsługiwanych wiadomości bez ich treści i sekretów.
-3. Odbiór przed włączeniem produkcyjnym.
+Zakończono przegląd 162/162 leadów z 61 wiadomości dla 8 aktywnych
+prywatnych profili. Indeed dostarczył 29 leadów, LinkedIn 51, No Fluff Jobs
+45, a Just Join IT 37. Wynik przeglądu to 89 `PRELIMINARY_INTEREST`,
+64 `NEEDS_INFORMATION` i 9 `OTHER`. Nie znaleziono powtórzonych ID w obrębie
+źródeł ani powtórzonych URL-i.
 
-Gmail połączony z ChatGPT nie zapewnia tokena działającej aplikacji.
-Nie zapisujemy prywatnych wiadomości ani tokenów w repozytorium lub logach.
+Kontrola w PostgreSQL wykazała 0 znaków zastępczych i 0 badanych uszkodzonych
+sekwencji. Lokalizacja „Łódź, łódzkie” jest poprawnie zapisana w UTF-8.
+W eksporcie JSON uszkodzone znaki wystąpiły w 74 rekordach. Dokładna
+przyczyna na ścieżce eksportu pozostaje nieustalona. Podgląd tytułów
+nie zmienia klasyfikatora, scoringu ani danych historycznych.
+
+## Import w Spring Boot (09B.22)
+
+Domyślnie `WORKDONE_GMAIL_ENABLED=false`. Po włączeniu poza profilem `test`
+Spring uruchamia zadanie co dwie godziny o minucie 15 w strefie harmonogramu
+(Europe/Warsaw). Można ustawić `WORKDONE_GMAIL_CRON`. Jeden wątek obsługuje
+kolejno źródła z `WORKDONE_GMAIL_SOURCES`. Kolejny termin w trakcie pracy
+jest pomijany. Na źródło przypada jedno odświeżenie OAuth, jeden odczyt
+etykiet, do 2 stron po 25 ID oraz łącznie do 5 prób FULL. Daje to najwyżej
+36 żądań w cyklu dla czterech źródeł.
+
+Klient używa `gmail.readonly`, etykiety `WorkDone/Oferty` i ponownie
+sprawdza nadawcę. Etykieta ogranicza zapytania aplikacji, zakres OAuth
+obejmuje całą skrzynkę. Błąd OAuth, listowania lub HTTP 401/403/429 kończy
+przebieg źródła bez przesuwania kursora. Pozostałe błędy pobrania treści
+wchodzą do limitu FULL i licznika `fetchErrors`. Nie ma pętli ponowień.
+Kolejne źródła mają własne przebiegi. Log zawiera nazwę źródła i liczniki
+lub kod błędu. Nie włączaj śledzenia HTTP ani logowania nagłówków i treści.
+
+Zasady kursora i zapisu są wspólne z importem ręcznym. Jedna skrzynka
+w instalacji wymaga stałego aliasu i jednego trwałego katalogu na lokalnym
+systemie plików z blokadami i atomową zamianą plików. Wszystkie procesy
+dla tej skrzynki muszą współdzielić tę samą bazową ścieżkę kursora.
+Plik `.lock` może pozostać po zwolnieniu blokady. Po restarcie V25 pozwala
+pominąć zatwierdzone wiadomości nawet po przerwaniu zapisu kursora.
+Import zapisuje wyniki w `email_alert_message` i leady w `email_alert_lead`
+ze stanem `UNVERIFIED_INCOMPLETE`. Zachowuje kontrolę tożsamości ofert.
+Nie pobiera opisów, nie kieruje leadów do scoringu ani powiadomień.
+Uzupełnianie treści z zatwierdzonych źródeł i integracji pracodawców
+pozostaje osobnym etapem.
+
+### Odbiór na QNAP
+
+1. Przed włączeniem potwierdź warunki użycia alertów i zakres autoryzacji.
+   Przygotuj poza repozytorium prywatny plik OAuth jak w próbie Gmail
+   oraz osobny trwały katalog na kursory. Trzymaj oba poza PGDATA i profilami.
+   UID/GID 10001:10001 musi móc odczytać plik i zapisywać w katalogu.
+   Nie umieszczaj poświadczeń w katalogu kursorów. Skopiuj
+   `docker-compose.gmail.yml` obok bazowego Compose i zaktualizowanego
+   `deploy.sh`. W prywatnym pliku środowiska ustaw np.
+
+   ```dotenv
+   WORKDONE_GMAIL_HOST_TOKEN_FILE=/share/WorkDone/private/token-personal.json
+   WORKDONE_GMAIL_HOST_CURSOR_DIR=/share/WorkDone/gmail-cursors
+   WORKDONE_GMAIL_MAILBOX_KEY=alerts
+   WORKDONE_GMAIL_SOURCES=indeed,linkedin,nofluffjobs,justjoinit
+   ```
+
+2. Zacznij od jednego źródła, następnie dodawaj wybrane nazwy po przecinku
+   bez spacji. Zachowaj ustawienia proxy, jeśli go używasz. W powłoce ustaw
+   `export WORKDONE_USE_GMAIL=true` przed każdym użyciem skryptu.
+   Uruchom `sh infra/deploy.sh --check`. Dopiero w zatwierdzonym oknie
+   wdrożenia użyj `sh infra/deploy.sh --backend-only` zgodnie z
+   [instrukcją](DEPLOYMENT.md). Bez przełącznika nie są wymagane dodatkowe
+   pliki ani katalogi. Nakładka ustawia flagę Spring i ścieżki w kontenerze.
+3. Sprawdź health i montowania backendu. Root i `/run/secrets/gmail.json`
+   mają być tylko do odczytu, `/var/lib/workdone-gmail` do zapisu.
+   Po cyklu sprawdź liczniki dla wybranych źródeł i działanie pozostałych
+   dostawców. W bazie porównaj przed i po cyklu wyłącznie agregaty.
+
+   ```sql
+   SELECT outcome, count(*) FROM email_alert_message GROUP BY outcome;
+   SELECT provider_namespace, state, count(*),
+          count(*) FILTER (WHERE position(chr(65533) in concat(title, company, location)) > 0) AS replacement_rows
+   FROM email_alert_lead GROUP BY provider_namespace, state;
+   ```
+
+4. Po osiągnięciu limitu sprawdź obecność kursora bez wypisywania zawartości.
+   Przy uzgodnionym restarcie backendu potwierdź kontynuację. Po zakończeniu
+   skanu przy niezmienionej etykiecie oczekuj wzrostu `alreadyProcessed`
+   względem pierwszego przebiegu, bez nowych duplikatów. Nie kopiuj danych
+   poczty do raportu. Aby wyłączyć import, usuń przełącznik z powłoki
+   i odtwórz backend bez nakładki. Zachowaj bazę i katalog kursorów.

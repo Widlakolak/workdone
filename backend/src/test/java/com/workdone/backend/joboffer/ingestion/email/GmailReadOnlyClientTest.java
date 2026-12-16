@@ -154,7 +154,7 @@ class GmailReadOnlyClientTest {
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
 
-        assertThatThrownBy(() -> GmailAlertImport.importOnce(importer, parser, tokenFile(SCOPE), "synthetic", cursor))
+        assertThatThrownBy(() -> GmailImportPass.importOnce(importer, parser, tokenFile(SCOPE), "synthetic", cursor))
                 .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
                         failure -> assertReport(failure, "LIST_INVALID_RESPONSE", 204, "EMPTY_BODY"));
         assertThat(Files.readString(linkedInCursor)).isEqualTo(cursorContents);

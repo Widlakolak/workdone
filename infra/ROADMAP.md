@@ -83,6 +83,11 @@ pominięć, wskazana kolejność integracji. Nie wymaga nowego panelu webowego.
   stanu biznesowego do workflow i nie uruchamiać n8n jako osobnego celu.
   09B.9 dodaje trwałą deduplikację wiadomości Gmail i niepełnych leadów Indeed.
   [Zakres i kontrakt zapisu](EMAIL-INGESTION.md#trwała-deduplikacja-09b9).
+  09B.21 zamknięty. Odebrano 162 leady z 61 wiadomości dla 8 profili.
+  09B.22 dodaje opcjonalny import czterech źródeł w Spring Boot.
+  [Odbiór na QNAP](EMAIL-INGESTION.md#odbiór-na-qnap) pozostaje do wykonania.
+  Kolejny etap obejmie uzupełnianie treści z zatwierdzonych źródeł
+  i istniejących integracji pracodawców przed oceną ofert.
 - **09C — rozszerzenie według wyników.** Kolejne źródło dopiero po
   wykazaniu braku pokrycia. Odbiór każdego: realne poprawne odpowiedzi,
   test powtórnego pobrania, świeżość, brak istotnych regresji zasobów

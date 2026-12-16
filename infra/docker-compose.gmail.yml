@@ -1,0 +1,21 @@
+services:
+  backend-workdone:
+    environment:
+      WORKDONE_GMAIL_ENABLED: "true"
+      WORKDONE_GMAIL_SOURCES: ${WORKDONE_GMAIL_SOURCES:?Select Gmail sources}
+      WORKDONE_GMAIL_MAILBOX_KEY: ${WORKDONE_GMAIL_MAILBOX_KEY:?Set a stable mailbox alias}
+      WORKDONE_GMAIL_TOKEN_FILE: /run/secrets/gmail.json
+      WORKDONE_GMAIL_IMPORT_CURSOR_FILE: /var/lib/workdone-gmail/cursor
+      WORKDONE_GMAIL_CRON: "${WORKDONE_GMAIL_CRON:-0 15 */2 * * *}"
+    volumes:
+      - type: bind
+        source: ${WORKDONE_GMAIL_HOST_TOKEN_FILE:?Set Gmail credential file}
+        target: /run/secrets/gmail.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${WORKDONE_GMAIL_HOST_CURSOR_DIR:?Set Gmail cursor directory}
+        target: /var/lib/workdone-gmail
+        bind:
+          create_host_path: false

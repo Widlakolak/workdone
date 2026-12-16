@@ -101,6 +101,46 @@ class GmailAlertImportPostgresTest {
     }
 
     @Test
+    void isolatesOAuthNetworkAndBodyRateLimitFailuresAndStoresUtf8() throws IOException {
+        gmail.expect(requestTo("https://oauth2.googleapis.com/token")).andRespond(withBadRequest());
+        gmail.expect(requestTo("https://oauth2.googleapis.com/token")).andRespond(withException(new IOException()));
+        expectMailbox();
+        listFor(NO_FLUFF_JOBS, null, null, "limited", "skip");
+        gmail.expect(requestTo(messageUrl("limited"))).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        expectMailbox();
+        listFor(LINKEDIN, null, null, "utf8");
+        body("utf8", LINKEDIN_SENDER, "text/html", LINKEDIN_HTML.replace("Warsaw", "Łódź, łódzkie"));
+
+        var scheduler = new GmailImportScheduler(builder, alerts, "indeed,justjoinit,nofluffjobs,linkedin",
+                tokenFile.toString(), cursorFile.toString(), MAILBOX);
+        scheduler.importSources();
+        gmail.verify();
+        assertThat(jdbc.queryForObject("SELECT location FROM email_alert_lead WHERE state='UNVERIFIED_INCOMPLETE'",
+                String.class)).isEqualTo("Łódź, łódzkie");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_message", Integer.class)).isOne();
+    }
+
+    @Test
+    void skipsLockedSourceAndResumesFromDiskOnNewScheduler() throws IOException {
+        Files.writeString(cursorFile, MAILBOX + ":" + INDEED.version() + "\nv2\nresume");
+        try (var channel = java.nio.channels.FileChannel.open(temp.resolve("cursor.lock"),
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+             var lock = channel.lock()) {
+            new GmailImportScheduler(builder, alerts, "indeed", tokenFile.toString(), cursorFile.toString(), MAILBOX)
+                    .importSources();
+            gmail.verify();
+        }
+        openMailbox();
+        list("resume", null, "resumed");
+        body("resumed", SENDER, "text/html", HTML);
+        new GmailImportScheduler(builder, alerts, "indeed", tokenFile.toString(), cursorFile.toString(), MAILBOX)
+                .importSources();
+        gmail.verify();
+        assertThat(cursorFile).doesNotExist();
+        assertThat(alerts.findProcessed(key("resumed"))).isPresent();
+    }
+
+    @Test
     void importsTerminalOutcomesAndSkipsAllBodiesOnReplay() throws IOException {
         openMailbox();
         list(null, null, "parsed", "empty", "plain");
@@ -479,13 +519,17 @@ class GmailAlertImportPostgresTest {
 
     private GmailAlertImporter.Report run(EmailAlertParser parser) throws IOException {
         var importer = new GmailAlertImporter(new GmailReadOnlyClient(builder.build()), alerts);
-        var report = GmailAlertImport.importOnce(importer, parser, tokenFile, MAILBOX, cursorFile);
+        var report = GmailImportPass.importOnce(importer, parser, tokenFile, MAILBOX, cursorFile);
         gmail.verify();
         return report;
     }
 
     private void openMailbox() {
         gmail.reset();
+        expectMailbox();
+    }
+
+    private void expectMailbox() {
         gmail.expect(requestTo("https://oauth2.googleapis.com/token")).andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess("""
                         {"access_token":"fixture","token_type":"Bearer"}
@@ -546,6 +590,8 @@ class GmailAlertImportPostgresTest {
     }
 
     private static DriverManagerDataSource source(String db) {
-        return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:55439/" + db, "postgres", "fixture");
+        String port = System.getenv().getOrDefault("WORKDONE_GMAIL_TEST_PORT", "55439");
+        return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:" + Integer.parseInt(port) + "/" + db,
+                "postgres", "fixture");
     }
 }

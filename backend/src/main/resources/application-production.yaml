@@ -26,6 +26,7 @@ workdone:
 logging:
   level:
     root: WARN
+    com.workdone.backend.joboffer.ingestion.email.GmailImportScheduler: INFO
     com.workdone.backend.ingestion: WARN
     com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator: INFO
     org.apache.pdfbox: "OFF"

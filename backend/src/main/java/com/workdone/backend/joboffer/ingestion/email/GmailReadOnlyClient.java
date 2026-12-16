@@ -28,7 +28,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** Read-only Gmail access for explicitly invoked, bounded local tools. */
+/** Read-only Gmail access for bounded probes and imports. */
 public final class GmailReadOnlyClient {
     private static final String BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
     private static final URI TOKEN_ENDPOINT = URI.create("https://oauth2.googleapis.com/token");
