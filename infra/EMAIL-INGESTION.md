@@ -301,16 +301,53 @@ obejmowały ten sam zbiór leadów.
 - `OTHER` oznacza rozpoznaną inną rolę lub wyłączenie widoczne w tytule.
   Lead pozostaje dostępny do ręcznego przeglądu.
 - `NEEDS_INFORMATION` obejmuje m.in. niejednoznaczne tytuły i brak
-  włączonych profili w aktywnej konfiguracji lokalnej bazy.
+  włączonych profili w wybranej konfiguracji.
 
-Podgląd używa rewizji przypiętych do aktywnej konfiguracji w tej bazie.
+Bez pliku podgląd używa rewizji przypiętych do aktywnej konfiguracji
+w tej bazie (`configurationSource: DATABASE`).
 Jeśli baza zawiera tylko wyniki importu, wszystkie leady trafią do
 `NEEDS_INFORMATION`. Tytuł może dać wstępny sygnał zainteresowania, a
 opis, wymagania, wynagrodzenie i warunki współpracy pozostają do sprawdzenia.
 Podgląd działa bez OAuth, migracji, oceny punktowej, AI i powiadomień.
 
+### Prywatne profile podglądu
+
+Zapisz poniższy JSON w UTF-8 poza repozytorium, np. jako
+`$HOME\workdone-profiles.json`. Każdy klucz w `profiles` to `SearchProfile.Key`,
+a wartość to `SearchProfile.Settings`. Możesz zostawić tylko wybrane wpisy.
+Priorytet jest wymagany przez model, ale nie wpływa na grupowanie ani
+kolejność. Dla wyłączonego `OTHER_INCOME` wartość `LOW` jest techniczna.
+
+```json
+{
+  "profiles": {
+    "JAVA_BACKEND": {"schemaVersion":1,"displayName":"JAVA_BACKEND","enabled":true,"priority":"HIGH","roles":["JAVA_BACKEND"]},
+    "INTEGRATION_AUTOMATION": {"schemaVersion":1,"displayName":"INTEGRATION_AUTOMATION","enabled":true,"priority":"HIGH","roles":["INTEGRATION_AUTOMATION"]},
+    "TECHNICAL_SUPPORT": {"schemaVersion":1,"displayName":"TECHNICAL_SUPPORT","enabled":true,"priority":"HIGH","roles":["TECHNICAL_SUPPORT"]},
+    "FREELANCE_DEVELOPER": {"schemaVersion":1,"displayName":"FREELANCE_DEVELOPER","enabled":true,"priority":"HIGH","roles":["FREELANCE_DEVELOPER"]},
+    "FULL_STACK": {"schemaVersion":1,"displayName":"FULL_STACK","enabled":true,"priority":"MEDIUM","roles":["FULL_STACK"]},
+    "QA_TESTING": {"schemaVersion":1,"displayName":"QA_TESTING","enabled":true,"priority":"MEDIUM","roles":["QA_TESTING"]},
+    "DATA_ANALYST": {"schemaVersion":1,"displayName":"DATA_ANALYST","enabled":true,"priority":"MEDIUM","roles":["DATA_ANALYST"]},
+    "AI_TRAINING_EVALUATION": {"schemaVersion":1,"displayName":"AI_TRAINING_EVALUATION","enabled":true,"priority":"LOW","roles":["AI_TRAINING_EVALUATION"]},
+    "OTHER_INCOME": {"schemaVersion":1,"displayName":"OTHER_INCOME","enabled":false,"priority":"LOW","roles":["OTHER_INCOME"]}
+  }
+}
+```
+
+```powershell
+.\gradlew.bat -q gmailLeadPreview --args="--profiles-file `"$HOME\workdone-profiles.json`" --limit 20"
+```
+
+W trybie `configurationSource: FILE` raport ma `configurationRevision: null`.
+Podgląd czyta z bazy tylko leady. Używa wyłącznie włączonych profili z pliku,
+bez dziedziczenia globalnych ustawień bazy i bez zapisywania konfiguracji.
+Opcjonalne `preferences` i `criteria` podlegają walidacji modelu `Preferences`.
+Przykład nie dodaje kryteriów kwalifikacji. Jeśli wszystkie profile są
+wyłączone, każdy lead trafia do `NEEDS_INFORMATION`. Pusta mapa, błędny
+JSON lub niedostępny plik przerywają podgląd bez przejścia na ustawienia bazy.
+
 Test podglądu tworzy osobną bazę z danymi syntetycznymi. Uruchom go przy
-gotowym lokalnym kontenerze.
+gotowym lokalnym kontenerze testowym (port `55439` lub `GMAIL_PREVIEW_TEST_PORT`).
 
 ```powershell
 .\gradlew.bat gmailIndeedPostgresTest --tests '*GmailLeadPreviewPostgresTest'
