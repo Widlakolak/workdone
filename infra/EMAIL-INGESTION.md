@@ -121,12 +121,12 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
-## Ręczny import Gmail na Windows (09B.13, 09B.15)
+## Ręczny import Gmail na Windows (09B.13, 09B.15, 09B.17)
 
-`gmailIndeedImport` i `gmailLinkedInImport` zapisują wyniki przez
+`gmailIndeedImport`, `gmailLinkedInImport` i `gmailNoFluffJobsImport` zapisują wyniki przez
 `JdbcEmailAlertStore.complete()`. Wybór źródła ustala listę dozwolonych
 nadawców, parser i jego wersję oraz `provider_namespace` leadów
-(`indeed` albo `linkedin`). Oba polecenia korzystają z tej samej etykiety
+(`indeed`, `linkedin` lub `nofluffjobs`). Wszystkie trzy polecenia korzystają z tej samej etykiety
 `WorkDone/Oferty`, obsługi MIME, zakresu Gmail i transportu. Nadawca jest
 sprawdzany ponownie po pobraniu wiadomości. `gmailIndeedProbe` pozostaje
 sondą odczytu Indeed.
@@ -152,13 +152,15 @@ $env:WORKDONE_GMAIL_DB_USER = 'postgres'
 $env:WORKDONE_GMAIL_DB_PASSWORD = 'fixture'
 .\gradlew.bat -q gmailIndeedImport
 .\gradlew.bat -q gmailLinkedInImport
+.\gradlew.bat -q gmailNoFluffJobsImport
 ```
 
 Używaj dotychczasowego aliasu i ścieżki kursora dla tej samej pary skrzynki
 i bazy. Indeed wznawia pracę z istniejącego pliku wskazanego przez
-`WORKDONE_GMAIL_IMPORT_CURSOR_FILE`. LinkedIn dopisuje `.linkedin` do tej
-ścieżki i używa własnego pliku blokady. W przykładzie jego kursor to
-`indeed-local.cursor.linkedin`. Katalog plików musi już istnieć. Trzymaj
+`WORKDONE_GMAIL_IMPORT_CURSOR_FILE`. LinkedIn dopisuje `.linkedin`, a No Fluff Jobs
+`.nofluffjobs`. W przykładzie są to pliki `indeed-local.cursor.linkedin`
+i `indeed-local.cursor.nofluffjobs`. Każde źródło ma własny plik blokady.
+Katalog plików musi już istnieć. Trzymaj
 pliki kursora i plik OAuth poza repozytorium i logami.
 
 Jedno wywołanie pobiera do 2 stron po maksymalnie 25 ID (`maxResults=25`),
@@ -187,6 +189,8 @@ błędu pobrania, usuń kursor wybranego źródła przy zatrzymanym imporcie.
 Remove-Item -LiteralPath $env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE -ErrorAction SilentlyContinue
 # LinkedIn
 Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.linkedin" -ErrorAction SilentlyContinue
+# No Fluff Jobs
+Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.nofluffjobs" -ErrorAction SilentlyContinue
 ```
 
 Raport zawiera zagregowane liczniki. `fetchErrors` i `rejected` dotyczą
@@ -225,7 +229,7 @@ stałych kodów i numerycznego statusu HTTP.
 Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
 Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
 
-Test obu źródeł z syntetycznym Gmailem tworzy i usuwa własną bazę na tym samym lokalnym
+Test wszystkich trzech źródeł z atrapą Gmaila tworzy i usuwa własną bazę na tym samym lokalnym
 serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 `backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
 pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
