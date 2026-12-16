@@ -33,16 +33,22 @@ import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Explicit local entry point, kept out of the application runtime. */
-public final class GmailIndeedImport {
+public final class GmailAlertImport {
     private static final String DATABASE = "workdone_gmail_import";
 
-    private GmailIndeedImport() {}
+    private GmailAlertImport() {}
 
     public static void main(String[] args) {
         try {
             ((LoggerContext) LoggerFactory.getILoggerFactory()).getLoggerList()
                     .forEach(logger -> logger.setLevel(Level.OFF));
             LogManager.getLogManager().reset();
+            if (args.length != 1) throw new IllegalArgumentException();
+            EmailAlertParser parser = switch (args[0]) {
+                case "indeed" -> new IndeedJobAlertParser();
+                case "linkedin" -> new LinkedInJobAlertParser();
+                default -> throw new IllegalArgumentException();
+            };
             var tokenFile = Path.of(required("WORKDONE_GMAIL_TOKEN_FILE"));
             var cursorFile = Path.of(required("WORKDONE_GMAIL_IMPORT_CURSOR_FILE"));
             String alias = required("WORKDONE_GMAIL_MAILBOX_KEY");
@@ -57,9 +63,9 @@ public final class GmailIndeedImport {
 
             try (var context = openContext(source)) {
                 var http = context.getBean("jobProviderRestClientBuilder", RestClient.Builder.class).build();
-                var importer = new GmailIndeedImporter(new GmailReadOnlyClient(http),
+                var importer = new GmailAlertImporter(new GmailReadOnlyClient(http),
                         context.getBean(JdbcEmailAlertStore.class));
-                System.out.println(importOnce(importer, tokenFile, alias, cursorFile));
+                System.out.println(importOnce(importer, parser, tokenFile, alias, cursorFile));
             }
         } catch (GmailReadOnlyClient.Failure e) {
             fail("gmailErrors");
@@ -98,14 +104,19 @@ public final class GmailIndeedImport {
         }
     }
 
-    static GmailIndeedImporter.Report importOnce(GmailIndeedImporter importer, Path tokenFile, String alias,
-                                                  Path cursorFile) throws IOException {
+    static GmailAlertImporter.Report importOnce(GmailAlertImporter importer, EmailAlertParser parser,
+                                                Path tokenFile, String alias, Path cursorFile) throws IOException {
         Path cursor = cursorFile.toAbsolutePath().normalize();
+        String prefix = alias + ":" + parser.version() + "\n";
+        // Keep the path and contents already used by the Indeed command.
+        if (!"indeed".equals(parser.providerNamespace())) {
+            cursor = cursor.resolveSibling(cursor.getFileName() + "." + parser.providerNamespace());
+            prefix = parser.providerNamespace() + ":" + prefix;
+        }
         Path lockFile = cursor.resolveSibling(cursor.getFileName() + ".lock");
         try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Import cursor is in use");
-            String prefix = alias + ":" + IndeedJobAlertParser.VERSION + "\n";
-            var run = importer.run(tokenFile, alias, readCursor(cursor, prefix));
+            var run = importer.run(parser, tokenFile, alias, readCursor(cursor, prefix));
             saveCursor(cursor, prefix, run.nextPageToken());
             return run.report();
         }
@@ -114,7 +125,7 @@ public final class GmailIndeedImport {
     private static String readCursor(Path cursor, String prefix) throws IOException {
         try (var input = Files.newInputStream(cursor)) {
             String contents = new String(input.readNBytes(prefix.length() + 2049), StandardCharsets.UTF_8);
-            if (!contents.startsWith(prefix)) throw new IOException("Cursor mailbox or parser version differs");
+            if (!contents.startsWith(prefix)) throw new IOException("Cursor source, mailbox or parser version differs");
             try {
                 return GmailReadOnlyClient.checkedPageToken(contents.substring(prefix.length()));
             } catch (GmailReadOnlyClient.Failure e) {

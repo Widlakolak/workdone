@@ -173,15 +173,18 @@ tasks.register<JavaExec>("gmailIndeedProbe") {
     mainClass = "com.workdone.backend.joboffer.ingestion.email.GmailIndeedProbe"
 }
 
-tasks.register<JavaExec>("gmailIndeedImport") {
-    description = "Manually imports bounded Gmail/Indeed alerts into the isolated local V25 database"
-    group = "verification"
-    classpath = sourceSets.test.get().runtimeClasspath
-    mainClass = "com.workdone.backend.joboffer.ingestion.email.GmailIndeedImport"
+mapOf("gmailIndeedImport" to "indeed", "gmailLinkedInImport" to "linkedin").forEach { (taskName, portal) ->
+    tasks.register<JavaExec>(taskName) {
+        description = "Manually imports bounded Gmail alerts from $portal into the isolated local V25 database"
+        group = "verification"
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass = "com.workdone.backend.joboffer.ingestion.email.GmailAlertImport"
+        args(portal)
+    }
 }
 
 tasks.register<Test>("gmailIndeedPostgresTest") {
-    description = "Verifies Gmail/Indeed import with a Gmail stub and a disposable local PostgreSQL database"
+    description = "Verifies Indeed and LinkedIn imports with a Gmail stub and a disposable local PostgreSQL database"
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath

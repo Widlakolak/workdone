@@ -28,14 +28,14 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.UUID;
 
-import static com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.Outcome.*;
+import static com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Outcome.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 @Tag("gmail-postgres")
-class GmailIndeedImportPostgresTest {
+class GmailAlertImportPostgresTest {
     private static final String DATABASE = "gmail_import_" + UUID.randomUUID().toString().replace("-", "");
     private static final JdbcTemplate ADMIN = new JdbcTemplate(source("postgres"));
     private static final String GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -45,6 +45,17 @@ class GmailIndeedImportPostgresTest {
     private static final String HTML = """
             <h2><a class="strong-text-link" href="https://pl.indeed.com/viewjob?jk=0123456789abcdef">Java</a></h2>
             """;
+    private static final String LINKEDIN_JOB = "1234567890123456";
+    private static final String LINKEDIN_SENDER = "jobs-noreply@linkedin.com";
+    private static final String LINKEDIN_HTML = """
+            <div data-test-id="job-card">
+              <a class="text-md leading-regular text-color-brand"
+                 href="https://www.linkedin.com/comm/jobs/view/%s?trackingId=fixture">Java Engineer</a>
+              <p class="text-system-gray-100 text-sm">Example Co · Warsaw</p>
+            </div>
+            """.formatted(LINKEDIN_JOB);
+    private static final EmailAlertParser INDEED = new IndeedJobAlertParser();
+    private static final EmailAlertParser LINKEDIN = new LinkedInJobAlertParser();
 
     private static AnnotationConfigApplicationContext database;
     private static JdbcTemplate jdbc;
@@ -63,8 +74,8 @@ class GmailIndeedImportPostgresTest {
         ADMIN.execute("CREATE DATABASE " + DATABASE);
         databaseCreated = true;
         var source = source(DATABASE);
-        GmailIndeedImport.prepareDatabase(source);
-        database = GmailIndeedImport.openContext(source);
+        GmailAlertImport.prepareDatabase(source);
+        database = GmailAlertImport.openContext(source);
         jdbc = database.getBean(JdbcTemplate.class);
         alerts = database.getBean(JdbcEmailAlertStore.class);
     }
@@ -93,7 +104,7 @@ class GmailIndeedImportPostgresTest {
         body("empty", SENDER, "text/html", "<p>Other template</p>");
         body("plain", SENDER, "text/plain", "Unstructured alert");
 
-        assertThat(run()).isEqualTo(new GmailIndeedImporter.Report(1, 3, 0, 3, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0));
+        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 0, 3, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0));
         assertThat(alerts.findProcessed(key("parsed")).orElseThrow().outcome()).isEqualTo(PARSED);
         assertThat(alerts.findProcessed(key("empty")).orElseThrow().outcome()).isEqualTo(NO_LEADS);
         assertThat(alerts.findProcessed(key("plain")).orElseThrow().outcome()).isEqualTo(UNSUPPORTED_MIME);
@@ -102,7 +113,89 @@ class GmailIndeedImportPostgresTest {
 
         openMailbox();
         list(null, null, "parsed", "empty", "plain");
-        assertThat(run()).isEqualTo(new GmailIndeedImporter.Report(1, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+    }
+
+    @Test
+    void importsLinkedInAndPreservesLegacyIndeedRowsWithTheSameExternalId() throws IOException {
+        var legacy = MessageKey.forGmail(MAILBOX, "legacy-indeed", 1);
+        jdbc.update("""
+                INSERT INTO email_alert_message
+                    (mailbox_key, message_id_sha256, parser_version, outcome, lead_count, inserted_count,
+                     duplicate_count, existing_offer_count, conflict_count)
+                VALUES (?, ?, 1, 'PARSED', 1, 1, 0, 0, 0)
+                """, MAILBOX, legacy.messageIdSha256());
+        jdbc.update("""
+                INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title)
+                VALUES ('indeed', ?, ?, 'Legacy Indeed lead')
+                """, LINKEDIN_JOB, "https://pl.indeed.com/viewjob?jk=" + LINKEDIN_JOB);
+        String legacyLeadQuery = "SELECT * FROM email_alert_lead WHERE provider_namespace='indeed'";
+        String legacyMessageQuery = "SELECT * FROM email_alert_message WHERE message_id_sha256=?";
+        var legacyLead = jdbc.queryForMap(legacyLeadQuery);
+        var legacyMessage = jdbc.queryForMap(legacyMessageQuery, legacy.messageIdSha256());
+
+        openMailbox();
+        listFor(LINKEDIN, null, null, "linkedin-first", "linkedin-repeat", "wrong-indeed", "lookalike");
+        body("linkedin-first", "LinkedIn Jobs <JOBS-NOREPLY@LINKEDIN.COM>", "text/html", LINKEDIN_HTML);
+        body("linkedin-repeat", "jobalerts-noreply@linkedin.com", "text/html", LINKEDIN_HTML);
+        body("wrong-indeed", SENDER, "text/html", LINKEDIN_HTML);
+        body("lookalike", "LinkedIn Jobs <jobs-noreply@lınkedın.com>", "text/html", LINKEDIN_HTML);
+        assertThat(run(LINKEDIN)).isEqualTo(new GmailAlertImporter.Report(1, 4, 0, 4, 0, 2, 2, 0, 0, 2, 1, 1, 0, 0, 0, 0));
+        assertThat(jdbc.queryForMap("""
+                SELECT external_id, canonical_url, title, company, location, state
+                FROM email_alert_lead WHERE provider_namespace='linkedin'
+                """)).containsEntry("external_id", LINKEDIN_JOB)
+                .containsEntry("canonical_url", "https://www.linkedin.com/jobs/view/" + LINKEDIN_JOB)
+                .containsEntry("title", "Java Engineer").containsEntry("company", "Example Co")
+                .containsEntry("location", "Warsaw").containsEntry("state", "UNVERIFIED_INCOMPLETE");
+        assertThat(alerts.findProcessed(key(LINKEDIN, "wrong-indeed"))).isEmpty();
+        assertThat(alerts.findProcessed(key(LINKEDIN, "lookalike"))).isEmpty();
+
+        openMailbox();
+        listFor(LINKEDIN, null, null, "linkedin-first", "linkedin-repeat");
+        var replay = run(LINKEDIN);
+        assertThat(replay.alreadyProcessed()).isEqualTo(2);
+        assertThat(replay.bodyFetches()).isZero();
+
+        openMailbox();
+        list(null, null, "legacy-indeed", "wrong-linkedin");
+        body("wrong-linkedin", LINKEDIN_SENDER, "text/html", HTML);
+        var indeed = run();
+        assertThat(indeed.alreadyProcessed()).isOne();
+        assertThat(indeed.bodyFetches()).isOne();
+        assertThat(indeed.rejected()).isOne();
+        assertThat(alerts.findProcessed(key("wrong-linkedin"))).isEmpty();
+        assertThat(jdbc.queryForMap(legacyLeadQuery)).isEqualTo(legacyLead);
+        assertThat(jdbc.queryForMap(legacyMessageQuery, legacy.messageIdSha256())).isEqualTo(legacyMessage);
+    }
+
+    @Test
+    void resumesLinkedInAndLegacyIndeedFromIndependentCursors() throws IOException {
+        var linkedInCursor = temp.resolve("cursor.linkedin");
+        var legacyCursor = MAILBOX + ":1\nindeed-page";
+        Files.writeString(cursorFile, legacyCursor);
+
+        openMailbox();
+        listFor(LINKEDIN, null, "linkedin-page", "li-1", "li-2", "li-3", "li-4", "li-5");
+        for (int i = 1; i <= 5; i++) body("li-" + i, LINKEDIN_SENDER, "text/html", LINKEDIN_HTML);
+        var linkedIn = run(LINKEDIN);
+        assertThat(linkedIn.bodyFetches()).isEqualTo(5);
+        assertThat(linkedIn.bodyLimitReached()).isOne();
+        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":1\nlinkedin-page");
+        assertThat(Files.readString(cursorFile)).isEqualTo(legacyCursor);
+
+        openMailbox();
+        list("indeed-page", null, "indeed-older");
+        body("indeed-older", SENDER, "text/html", HTML);
+        assertThat(run().inserted()).isOne();
+        assertThat(cursorFile).doesNotExist();
+        assertThat(linkedInCursor).exists();
+
+        openMailbox();
+        listFor(LINKEDIN, "linkedin-page", null, "linkedin-older");
+        body("linkedin-older", LINKEDIN_SENDER, "text/html", LINKEDIN_HTML);
+        assertThat(run(LINKEDIN).duplicates()).isOne();
+        assertThat(linkedInCursor).doesNotExist();
     }
 
     @Test
@@ -110,7 +203,7 @@ class GmailIndeedImportPostgresTest {
         openMailbox();
         String page = null;
         var empty = new IndeedJobAlertParser().parseCompleted(SENDER, "<p>Empty</p>").orElseThrow();
-        for (int i = 0; i < GmailIndeedImporter.MAX_PAGES; i++) {
+        for (int i = 0; i < GmailAlertImporter.MAX_PAGES; i++) {
             String id = "processed-" + i;
             String next = "page&offset=" + (i + 1);
             alerts.complete(key(id), empty);
@@ -201,9 +294,13 @@ class GmailIndeedImportPostgresTest {
         assertThat(alerts.findProcessed(key("retry"))).isPresent();
     }
 
-    private GmailIndeedImporter.Report run() throws IOException {
-        var importer = new GmailIndeedImporter(new GmailReadOnlyClient(builder.build()), alerts);
-        var report = GmailIndeedImport.importOnce(importer, tokenFile, MAILBOX, cursorFile);
+    private GmailAlertImporter.Report run() throws IOException {
+        return run(INDEED);
+    }
+
+    private GmailAlertImporter.Report run(EmailAlertParser parser) throws IOException {
+        var importer = new GmailAlertImporter(new GmailReadOnlyClient(builder.build()), alerts);
+        var report = GmailAlertImport.importOnce(importer, parser, tokenFile, MAILBOX, cursorFile);
         gmail.verify();
         return report;
     }
@@ -220,7 +317,14 @@ class GmailIndeedImportPostgresTest {
     }
 
     private void list(String token, String next, String... ids) {
-        String url = GMAIL + "/messages?labelIds=Label_fixture&q=from%3Adonotreply%40jobalert.indeed.com"
+        listFor(INDEED, token, next, ids);
+    }
+
+    private void listFor(EmailAlertParser parser, String token, String next, String... ids) {
+        String senderQuery = parser == LINKEDIN
+                ? "from:jobs-noreply@linkedin.com OR from:jobalerts-noreply@linkedin.com"
+                : "from:donotreply@jobalert.indeed.com";
+        String url = GMAIL + "/messages?labelIds=Label_fixture&q=" + URLEncoder.encode(senderQuery, StandardCharsets.UTF_8)
                 + "&maxResults=5&fields=messages%28id%29%2CnextPageToken";
         if (token != null) url += "&pageToken=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
         var page = json.createObjectNode();
@@ -248,7 +352,11 @@ class GmailIndeedImportPostgresTest {
 
     private static String messageUrl(String id) { return GMAIL + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload"; }
 
-    private static MessageKey key(String id) { return MessageKey.forGmail(MAILBOX, id, IndeedJobAlertParser.VERSION); }
+    private static MessageKey key(String id) { return key(INDEED, id); }
+
+    private static MessageKey key(EmailAlertParser parser, String id) {
+        return MessageKey.forGmail(MAILBOX, id, parser.version());
+    }
 
     private static DriverManagerDataSource source(String db) {
         return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:55439/" + db, "postgres", "fixture");
