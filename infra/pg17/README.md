@@ -9,7 +9,7 @@ PG15.4/V18 z archiwum i scoring LEGACY z gotowych wektorów.
 Po wykluczeniu aktywnych zależności biznesowych od wyszukiwania jego jakość
 będzie oceniana osobno w 07C.1B. Produkcja od 15.12.2026 działa na
 PG17.10/V24 z `be75e31`. [Raport 07C.2 — GO](07C2-results.md).
-07C.3 pozostaje otwarty. [Bieżące wdrożenie](../DEPLOYMENT.md)
+[07C.3 odebrano warunkowo](07C3-results.md). [Bieżące wdrożenie](../DEPLOYMENT.md)
 
 ## Zgodność
 
@@ -405,7 +405,7 @@ Użyto [przypiętych obrazów](07C1A.md).
 
 ### Stabilizacja i odbiór produkcji (07C.3)
 
-**W toku od 15.12.2026.** [Lista kontroli i stan początkowy](07C2-results.md).
+**[Odbiór warunkowy 16.12.2026](07C3-results.md).** [Lista kontroli i stan początkowy](07C2-results.md).
 Porównaj z punktem zamrożenia przyrosty ofert, rewizji, stanów, scoringu,
 cache, sald AI, lease, outbox i interakcji. Obserwuj co najmniej 24 h,
 pełne cykle pobierania, rzeczywiste nowe dostawy, health, opóźnienia, błędy,

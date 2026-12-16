@@ -7,17 +7,13 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
 ## 07C.3–07C.4 — domknięcie infrastruktury
 
-- 07C.3: obserwacja produkcji przez co najmniej 24 h, automatyczne skany,
-  rzeczywiste nowe dostawy (jeżeli pojawi się kwalifikująca oferta),
-  uzgodnienie przyrostów danych, błędy i zasoby. Zweryfikowana kopia PG17
-  na QNAP i zachowanie dotychczasowych materiałów migracji.
-  [Lista kontroli](pg17/07C2-results.md#07c3--stabilizacja-otwarte).
-- 07C.4: naprawić `deploy.sh --check` na QNAP bez osłabiania praw PGDATA,
-  zachować sprawdzenie wersji, obrazu, mountu i wyłącznego dostępu;
-  przestawić domyślną regresję na faktycznie używane PG17/V24 po zaliczeniu
-  stabilizacji. PG15 pozostawić jako opcjonalny test zgodności, dopóki
-  ma uzasadnienie. Jeżeli istniejące kopie lokalne nie są odświeżane,
-  zapewnić prosty, sprawdzalny backup na QNAP bez dodatkowych usług.
+- 07C.3 odebrano warunkowo 16.12.2026 po 46 h i próbie odtworzenia PG17.
+  Brak ofert INSTANT pozostawia dostawę Discord bez weryfikacji.
+  [Wyniki i ograniczenia](pg17/07C3-results.md).
+- 07C.4 - [odbiór na QNAP](pg17/07C3-results.md#odbiór-07c4-na-qnap)
+  zakończony 16.12.2026 (PASS). Potwierdzono odczyt `PG_VERSION` przez
+  kontener bez zmiany praw PGDATA. Zachowano lokalne kopie. Konfiguracja
+  CI przewiduje domyślnie PG17 i opcjonalną regresję PG15.
 - Nie przenosić teraz katalogów PGDATA, nie dodawać osobnego monitoringu,
   orkiestratora ani infrastruktury kopii poza QNAP. Ta ostatnia nie jest
   wymaganiem właściciela; lokalne kopie nie chronią przed utratą całego NAS.

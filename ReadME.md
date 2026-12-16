@@ -9,8 +9,8 @@ Od 15.12.2026 WorkDone działa na QNAP TS-451 z PostgreSQL 17.10,
 pgvector 0.8.2, Flyway V24 i backendem `be75e31`. Tryb LEGACY i dotychczasowe
 źródła zachowano, dispatcher Discord jest włączony. [Raport przełączenia 07C.2](infra/pg17/07C2-results.md)
 potwierdza integralność danych, start i odpowiedź Status w Discordzie.
-Stabilizacja 07C.3 (automatyczne skany, rzeczywiste nowe dostawy i zasoby)
-trwa; odbiór jakości HNSW pozostaje odłożony. Domyślne CI nadal używa PG15.
+[07C.3 odebrano warunkowo](infra/pg17/07C3-results.md). Dostawa Discord
+czeka na ofertę INSTANT. Odbiór jakości HNSW pozostaje odłożony.
 
 [Instrukcja wdrożenia WorkDone na QNAP](infra/DEPLOYMENT.md) obejmuje
 przygotowanie konfiguracji, zgodność PGDATA, kopię zapasową, przełączenie i
@@ -81,10 +81,10 @@ bash ./gradlew --no-daemon test bootJar postgresFixtures
 
 `test` używa H2 i atrap. Połączenia z dostawcami są dostępne w osobnym
 zadaniu opt-in `liveTest`. CI buduje jeden obraz. Pull requesty, push do
-`main` i harmonogram sprawdzają PostgreSQL 15.4 z pgvector 0.5.1.
+`main` i harmonogram sprawdzają PostgreSQL 17.10 z pgvector 0.8.2.
 Każdy build w CI obejmuje [testy budżetu, cache i administracji AI](infra/PERSISTENCE.md#lokalny-test-budżetu)
-na izolowanym PostgreSQL 15.4. Zakres regresji Compose zależy od zmian. W GitHub Actions opcja
-`postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 17
+na izolowanym PostgreSQL 17.10. Zakres regresji Compose zależy od zmian. W GitHub Actions opcja
+`postgres` w `Run workflow` pozwala ręcznie wybrać pełną regresję na 15.4, 17
 albo na obu wersjach. Ręczne uruchomienia służą weryfikacji. [Tryby i reguły CI](infra/PERSISTENCE.md#testy)
 
 Aby powtórzyć test kontenerów, najpierw zbuduj JAR. Następnie z katalogu
@@ -493,12 +493,10 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   [Raport PG17/V24 i odbioru Discord](infra/pg17/07C2-results.md).
   Stary PGDATA i kopie zachowane. Po wznowieniu zapisów obowiązuje
   [odzyskiwanie na PG17](infra/pg17/README.md#rollback), nie prosty downgrade.
-- [ ] **07C.3 - Stabilizacja i odbiór produkcji.** Co najmniej 24 h,
-  automatyczne skany, nowe dostawy, zasoby, uzgodnienie zapisów i kopia PG17 na QNAP.
-  [Lista kontroli](infra/pg17/07C2-results.md#07c3--stabilizacja-otwarte).
-- [ ] **07C.4 - Minimum infrastruktury.** Naprawa `deploy.sh --check` bez
-  zmiany praw PGDATA, domyślne CI PG17 po stabilizacji i lokalny backup,
-  jeśli obecna procedura nie wystarcza. Bez dodatkowych usług ani kopii poza QNAP.
+- **07C.3 - [Odbiór warunkowy](infra/pg17/07C3-results.md).** 46 h pracy,
+  23 ukończone cykle i odtworzona kopia PG17. Brak ofert INSTANT.
+- [x] **07C.4 - [Odbiór `deploy.sh --check` na QNAP](infra/pg17/07C3-results.md#odbiór-07c4-na-qnap).**
+  PASS 16.12.2026. Wynik dotyczy kontroli produkcyjnej. CI ma domyślnie PG17 i opcjonalnie PG15.
 
 ### Następne etapy — znalezienie pracy
 

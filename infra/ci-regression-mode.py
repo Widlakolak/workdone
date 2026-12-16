@@ -71,8 +71,8 @@ def select_mode(event_name, event, head):
 
 def postgres_versions(event_name, event):
     if event_name != "workflow_dispatch":
-        return ["15.4"]
-    selected = event.get("inputs", {}).get("postgres", "15.4")
+        return ["17"]
+    selected = event.get("inputs", {}).get("postgres", "17")
     if selected == "both":
         return ["15.4", "17"]
     if selected == "17-legacy-cache":

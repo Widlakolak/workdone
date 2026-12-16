@@ -34,8 +34,11 @@ image=${1:?Usage: smoke-test.sh [--mode standard|full|legacy-cache] LOCAL_BACKEN
 infra=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 project=workdone-smoke-$$
-database_image=${2:-ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7}
-vector_version=${3:-0.5.1}
+database_image=${2:-pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966}
+case "$database_image" in
+    ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7) vector_version=${3:-0.5.1} ;;
+    *) vector_version=${3:-0.8.2} ;;
+esac
 [ "$mode" != legacy-cache ] || [ "$vector_version" = 0.8.2 ] || fail 'LEGACY cache requires the PostgreSQL 17 fixture'
 owner_token=synthetic-owner-for-stage-02c-smoke
 password=synthetic-db-password-for-02c

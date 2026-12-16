@@ -9,7 +9,7 @@ on:
       postgres:
         description: Bazy do regresji lub celowana lokalna inferencja LEGACY na PG17
         type: choice
-        default: '15.4'
+        default: '17'
         options: ['15.4', '17', both, '17-legacy-cache']
   schedule:
     - cron: '23 4 * * 1'
@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 15
     services:
       budget-db:
-        image: ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+        image: pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
         env:
           POSTGRES_PASSWORD: fixture
         ports:
@@ -58,7 +58,7 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: gradle
-      - name: Run default and PostgreSQL 15.4 integration tests and package backend and probes
+      - name: Run default and PostgreSQL 17 integration tests and package backend and probes
         working-directory: backend
         run: bash ./gradlew --no-daemon test aiBudgetPostgresTest notificationPostgresTest gmailIndeedPostgresTest bootJar postgresFixtures
       - name: Validate deployment scripts and regression selection
@@ -138,7 +138,7 @@ jobs:
           WORKDONE_POSTGRES_FIXTURES_JAR: ${{ runner.temp }}/workdone-build/workdone-postgres-fixtures.jar
         run: sh infra/smoke-test.sh --mode "$REGRESSION_MODE" workdone-ci:smoke "$POSTGRES_IMAGE" "$PGVECTOR_VERSION"
       - name: Verify the logical PostgreSQL 15.4 to 17 rehearsal
-        if: matrix.postgres == '17' && github.event.inputs.postgres != '17-legacy-cache'
+        if: matrix.postgres == '17' && needs.build.outputs.mode == 'full' && github.event.inputs.postgres != '17-legacy-cache'
         run: sh infra/test/pg17-rehearsal.sh workdone-ci:smoke pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
 
   test:
