@@ -19,6 +19,20 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 class GmailLeadPreviewTest {
     @Test
+    void contentBlockDependsOnlyOnTheSourceAndFailsClosed() {
+        var reasons = Map.of("indeed", "INDEED_ACCESS_UNCONFIRMED",
+                "linkedin", "LINKEDIN_AUTOMATION_RESTRICTED",
+                "nofluffjobs", "NOFLUFFJOBS_SYSTEMATIC_EXTRACTION_RESTRICTED",
+                "justjoinit", "JUSTJOINIT_PERMISSION_UNCONFIRMED",
+                "indeed.example", "UNSUPPORTED_SOURCE");
+        reasons.forEach((source, expected) -> {
+            var lead = new GmailLeadPreview.Lead(source, "123", "http://127.0.0.1/", "Title", null, null,
+                    "UNVERIFIED_INCOMPLETE");
+            assertThat(lead.contentBlock().name()).isEqualTo(expected);
+        });
+    }
+
+    @Test
     void rejectsInvalidPrivateFilesWithoutFallingBack(@TempDir Path directory) throws IOException {
         var path = directory.resolve("profiles.json");
         for (var invalid : List.of(directory, path, Path.of("../AGENTS.md"))) {

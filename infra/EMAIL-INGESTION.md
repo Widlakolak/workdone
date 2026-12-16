@@ -490,3 +490,54 @@ pozostaje osobnym etapem.
    względem pierwszego przebiegu, bez nowych duplikatów. Nie kopiuj danych
    poczty do raportu. Aby wyłączyć import, usuń przełącznik z powłoki
    i odtwórz backend bez nakładki. Zachowaj bazę i katalog kursorów.
+
+## 09B.23 - dostęp do pełnych opisów
+
+Z katalogu `backend`, z tymi samymi zmiennymi `WORKDONE_GMAIL_DB_*` co dla
+podglądu leadów, uruchom:
+
+```powershell
+.\gradlew.bat --offline --no-daemon -q gmailLeadPreview --args="--content-summary"
+```
+
+Polecenie liczy wszystkie wiersze `UNVERIFIED_INCOMPLETE` w transakcji tylko
+do odczytu. Zwraca wyłącznie liczby według przyczyny. Nie przyjmuje filtrów,
+nie potrzebuje profili, nie uruchamia aplikacji ani nie otwiera adresów z poczty.
+Zwykły podgląd pokazuje tę samą przyczynę w `lead.contentBlock` obok stanu.
+Pole `reason` nadal dotyczy oceny tytułu. Przyczyna wynika z poniższej oceny
+dostępu dla źródła, nie z próby pobrania konkretnego ogłoszenia. Nie zapisujemy
+jej w bazie. Nieznane źródła trafiają do `UNSUPPORTED_SOURCE`.
+
+| Źródło i klucz | Wzorzec URL | Dlaczego wstrzymujemy pobieranie |
+| --- | --- | --- |
+| Indeed, 16 znaków hex | `https://pl.indeed.com/viewjob?jk={id}` | [Warunki Indeed](https://pl.indeed.com/legal) ograniczają automatyczny dostęp. Nie potwierdzono uprawnień do pobierania opisów po jk przez [API partnera](https://docs.indeed.com/). |
+| LinkedIn, liczbowy ID | `https://www.linkedin.com/jobs/view/{id}` | [Ograniczenia automatyzacji](https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions). [Job Posting API](https://learn.microsoft.com/en-us/linkedin/talent/job-postings/api/overview) służy partnerom do publikacji. Nie potwierdzono uprawnienia do odczytu cudzych ogłoszeń. |
+| No Fluff Jobs, slug | `https://nofluffjobs.com/pl/job/{slug}` | [Regulamin, s. 7, ust. 8-9](https://nofluffjobs.com/static/No_Fluff_Jobs_Terms_and_Conditions.pdf#page=7) ogranicza systematyczne pobieranie nawet pojedynczych ogłoszeń. |
+| Just Join IT, slug | `https://justjoin.it/job-offer/{slug}` | [Regulamin użytkownika, pkt 11.3](https://s3.eu-west-1.amazonaws.com/public.justjoin.com/regulations/jjit-users-terms-of-service/Regulamin_justjoin_it_20261104#page=8) wymaga wyraźnej pisemnej zgody na automatyczne pobieranie. |
+
+### Integracja z pipeline
+
+`OfferIngestionOrchestrator` pobiera wyniki `JobProvider` przez
+`fetchPlanned` lub `discover`. Mapery tworzą `JobOfferRecord`, a po
+`OfferEnricher.withSimilarityHint` metoda `JdbcOfferStore.observe` rozpoznaje
+URL, aliasy i identyfikator w przestrzeni dostawcy. `JdbcEmailAlertStore`
+sprawdza tożsamość już przy imporcie. Zgodność identyfikatora nie dowodzi
+kompletności opisu. Przykładowo Jooble mapuje do `rawDescription` fragment
+`snippet`. Podgląd nie wywołuje zapisu ani późniejszego `claimPending`.
+
+Dla wszystkich czterech źródeł potrzebny jest potwierdzony związek między
+kluczem portalu a tablicą pracodawcy i ID konkretnej publikacji w ATS.
+Wiersz V25 nie zawiera takiego powiązania. Firma, tytuł i lokalizacja nie
+wystarczają do przypisania opisu. Identyfikator i URL alertu trzeba zachować
+oddzielnie od tożsamości publikacji ATS.
+
+Po uzyskaniu takiego powiązania i potwierdzeniu zakresu użycia tablicy
+warto zacząć od [Greenhouse](https://developers.greenhouse.io/job-board.html)
+z `content=true`. Istnieją też mapery [Lever](https://github.com/lever/postings-api)
+i [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api).
+`EmployerCareersProvider` korzysta z rejestru tablic z `accessConfirmed`,
+`EmployerBoardClient` buduje URL ze stałych adresów ATS, a `AtsListings`
+normalizuje treść. Do ponownego użycia są limity odpytywania, limit 4 MiB
+na odpowiedź i klient HTTP bez przekierowań (5 s na połączenie, 10 s na
+odpowiedź). Nie przekazuj do klienta adresu ani hosta z alertu. Przed
+włączeniem sprawdź zakres zgody, aktualność ogłoszenia i kompletność treści.
