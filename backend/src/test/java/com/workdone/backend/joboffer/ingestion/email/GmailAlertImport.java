@@ -52,6 +52,7 @@ public final class GmailAlertImport {
                 case "indeed" -> new IndeedJobAlertParser();
                 case "linkedin" -> new LinkedInJobAlertParser();
                 case "nofluffjobs" -> new NoFluffJobsAlertParser();
+                case "justjoinit" -> new JustJoinItAlertParser();
                 default -> throw new IllegalArgumentException();
             };
             var tokenFile = Path.of(required("WORKDONE_GMAIL_TOKEN_FILE"));
