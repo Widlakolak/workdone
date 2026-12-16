@@ -1,5 +1,6 @@
 package com.workdone.backend.joboffer.matching;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.configuration.ConfigurationException;
@@ -16,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
@@ -32,6 +34,7 @@ import java.util.Set;
 /** Explicit local entry point outside the application runtime. */
 public final class GmailLeadPreview {
     private static final String USAGE = """
+            gmailLeadPreview --content-summary
             gmailLeadPreview [--source SOURCE] [--title TEXT] [--company TEXT] [--location TEXT]
                              [--external-id ID] [--url TEXT] [--limit 1..100] [--offset N]
                              [--profiles-file FILE]
@@ -45,8 +48,9 @@ public final class GmailLeadPreview {
             return;
         }
         try {
-            var filters = Filters.parse(args);
-            var page = read(LocalGmailDatabase.fromEnvironment(), filters);
+            var page = args.length == 1 && "--content-summary".equals(args[0])
+                    ? contentSummary(LocalGmailDatabase.fromEnvironment())
+                    : preview(Filters.parse(args));
             System.out.println(new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(page));
         } catch (IllegalArgumentException e) {
             fail("Invalid preview options, external profiles file or local database environment.\n" + USAGE);
@@ -57,13 +61,21 @@ public final class GmailLeadPreview {
         }
     }
 
+    private static Page preview(Filters filters) {
+        return read(LocalGmailDatabase.fromEnvironment(), filters);
+    }
+
     static Page read(DataSource source, Filters filters) {
+        return readOnly(source, status -> readPage(new JdbcTemplate(source), filters));
+    }
+
+    private static <T> T readOnly(DataSource source, TransactionCallback<T> action) {
         var manager = new JdbcTransactionManager(source);
         manager.setEnforceReadOnly(true);
         var transaction = new TransactionTemplate(manager);
         transaction.setReadOnly(true);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-        return transaction.execute(status -> readPage(new JdbcTemplate(source), filters));
+        return transaction.execute(action);
     }
 
     private static Page readPage(JdbcTemplate jdbc, Filters filters) {
@@ -145,7 +157,43 @@ public final class GmailLeadPreview {
         System.exit(1);
     }
 
-    record Lead(String source, String externalId, String url, String title, String company, String location, String state) {}
+    // Local access assessment only. Never infer an ATS posting from a title or a portal ID.
+    enum ContentBlock {
+        INDEED_ACCESS_UNCONFIRMED, LINKEDIN_AUTOMATION_RESTRICTED,
+        NOFLUFFJOBS_SYSTEMATIC_EXTRACTION_RESTRICTED, JUSTJOINIT_PERMISSION_UNCONFIRMED,
+        UNSUPPORTED_SOURCE;
+
+        static ContentBlock forSource(String source) {
+            return switch (source) {
+                case "indeed" -> INDEED_ACCESS_UNCONFIRMED;
+                case "linkedin" -> LINKEDIN_AUTOMATION_RESTRICTED;
+                case "nofluffjobs" -> NOFLUFFJOBS_SYSTEMATIC_EXTRACTION_RESTRICTED;
+                case "justjoinit" -> JUSTJOINIT_PERMISSION_UNCONFIRMED;
+                default -> UNSUPPORTED_SOURCE;
+            };
+        }
+    }
+
+    static Map<ContentBlock, Long> contentSummary(DataSource source) {
+        return readOnly(source, status -> {
+            var counts = new EnumMap<ContentBlock, Long>(ContentBlock.class);
+            new JdbcTemplate(source).query("""
+                    SELECT provider_namespace, count(*) FROM email_alert_lead
+                    WHERE state = 'UNVERIFIED_INCOMPLETE'
+                    GROUP BY provider_namespace
+                    """, rs -> {
+                counts.merge(ContentBlock.forSource(rs.getString(1)), rs.getLong(2), Long::sum);
+            });
+            return counts;
+        });
+    }
+
+    record Lead(String source, String externalId, String url, String title, String company, String location, String state) {
+        @JsonProperty
+        ContentBlock contentBlock() {
+            return ContentBlock.forSource(source);
+        }
+    }
     record Entry(Lead lead, List<MatchingVocabulary.Role> roles, List<SearchProfile.Key> matchingProfiles,
                  LeadProfilePreview.Reason reason) {}
     record Page(String configurationSource, Integer configurationRevision, List<SearchProfile.Key> enabledProfiles, int limit, long offset,
