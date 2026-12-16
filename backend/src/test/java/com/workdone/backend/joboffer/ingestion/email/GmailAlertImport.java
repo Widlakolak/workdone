@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.util.RestClientConfig;
+import com.workdone.backend.joboffer.ingestion.email.GmailAlertImporter.Cursor;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
 import org.flywaydb.core.Flyway;
@@ -25,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.logging.LogManager;
 
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
@@ -35,6 +37,8 @@ import static java.nio.file.StandardOpenOption.WRITE;
 /** Explicit local entry point, kept out of the application runtime. */
 public final class GmailAlertImport {
     private static final String DATABASE = "workdone_gmail_import";
+    private static final String CURSOR_VERSION = "v2\n";
+    private static final int MAX_CURSOR_BYTES = CURSOR_VERSION.length() + 2048 + 1 + GmailAlertImporter.PAGE_SIZE * 65;
 
     private GmailAlertImport() {}
 
@@ -108,7 +112,7 @@ public final class GmailAlertImport {
                                                 Path tokenFile, String alias, Path cursorFile) throws IOException {
         Path cursor = cursorFile.toAbsolutePath().normalize();
         String prefix = alias + ":" + parser.version() + "\n";
-        // Keep the path and contents already used by the Indeed command.
+        // Keep the paths and identity prefixes already used by both commands.
         if (!"indeed".equals(parser.providerNamespace())) {
             cursor = cursor.resolveSibling(cursor.getFileName() + "." + parser.providerNamespace());
             prefix = parser.providerNamespace() + ":" + prefix;
@@ -117,33 +121,54 @@ public final class GmailAlertImport {
         try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Import cursor is in use");
             var run = importer.run(parser, tokenFile, alias, readCursor(cursor, prefix));
-            saveCursor(cursor, prefix, run.nextPageToken());
+            saveCursor(cursor, prefix, run.cursor());
             return run.report();
         }
     }
 
-    private static String readCursor(Path cursor, String prefix) throws IOException {
+    private static Cursor readCursor(Path cursor, String prefix) throws IOException {
         try (var input = Files.newInputStream(cursor)) {
-            String contents = new String(input.readNBytes(prefix.length() + 2049), StandardCharsets.UTF_8);
+            int limit = prefix.length() + MAX_CURSOR_BYTES;
+            byte[] data = input.readNBytes(limit + 1);
+            if (data.length > limit) throw new IOException("Invalid import cursor");
+            String contents = new String(data, StandardCharsets.UTF_8);
             if (!contents.startsWith(prefix)) throw new IOException("Cursor source, mailbox or parser version differs");
+            String payload = contents.substring(prefix.length());
             try {
-                return GmailReadOnlyClient.checkedPageToken(contents.substring(prefix.length()));
+                if (!payload.startsWith(CURSOR_VERSION)) {
+                    GmailReadOnlyClient.checkedPageToken(payload);
+                    // Legacy tokens came from maxResults=5. Start with a new 25-ID listing.
+                    return Cursor.START;
+                }
+                String[] fields = payload.substring(CURSOR_VERSION.length()).split("\n", -1);
+                String token = fields[0].isEmpty() ? null : GmailReadOnlyClient.checkedPageToken(fields[0]);
+                if (fields.length > GmailAlertImporter.PAGE_SIZE + 1) throw new IOException("Invalid import cursor");
+                var deferred = new HashSet<String>();
+                for (int i = 1; i < fields.length; i++) {
+                    if (!fields[i].matches("[0-9a-f]{64}") || !deferred.add(fields[i])) {
+                        throw new IOException("Invalid import cursor");
+                    }
+                }
+                return new Cursor(token, deferred);
             } catch (GmailReadOnlyClient.Failure e) {
                 throw new IOException("Invalid import cursor");
             }
         } catch (NoSuchFileException e) {
-            return null;
+            return Cursor.START;
         }
     }
 
-    private static void saveCursor(Path cursor, String prefix, String token) throws IOException {
-        if (token == null) {
+    private static void saveCursor(Path cursor, String prefix, Cursor next) throws IOException {
+        if (next == null) {
             Files.deleteIfExists(cursor);
             return;
         }
+        var contents = new StringBuilder(prefix).append(CURSOR_VERSION);
+        if (next.pageToken() != null) contents.append(next.pageToken());
+        next.deferredIds().stream().sorted().forEach(id -> contents.append('\n').append(id));
         Path temporary = Files.createTempFile(cursor.getParent(), ".gmail-cursor-", ".tmp");
         try {
-            Files.writeString(temporary, prefix + token);
+            Files.writeString(temporary, contents);
             Files.move(temporary, cursor, ATOMIC_MOVE, REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(temporary);

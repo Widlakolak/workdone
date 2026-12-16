@@ -8,17 +8,28 @@ import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.MessageKey;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 
 /** One manually invoked import pass. The store owns completion and lead deduplication. */
 final class GmailAlertImporter {
-    static final int MAX_PAGES = 10;
+    static final int PAGE_SIZE = 25;
+    private static final int MAX_PAGES = 2;
+    private static final int MAX_BODY_FETCHES = 5;
 
     record Report(int pages, int idsChecked, int alreadyProcessed, int bodyFetches, int fetchErrors,
                   int rejected, int parsed, int unsupportedMime, int noLeads, int leadOccurrences,
                   int inserted, int duplicates, int existingOffers, int conflicts,
                   int scanLimitReached, int bodyLimitReached) {}
 
-    record Run(Report report, String nextPageToken) {}
+    record Cursor(String pageToken, Set<String> deferredIds) {
+        static final Cursor START = new Cursor(null, Set.of());
+
+        Cursor {
+            deferredIds = Set.copyOf(deferredIds);
+        }
+    }
+
+    record Run(Report report, Cursor cursor) {}
 
     private final GmailReadOnlyClient gmail;
     private final JdbcEmailAlertStore store;
@@ -28,46 +39,55 @@ final class GmailAlertImporter {
         this.store = store;
     }
 
-    Run run(EmailAlertParser parser, Path tokenFile, String mailboxKey, String pageToken) {
+    Run run(EmailAlertParser parser, Path tokenFile, String mailboxKey, Cursor cursor) {
         var counts = new Counts();
         var mailbox = gmail.open(tokenFile, parser);
+        String pageToken = cursor.pageToken();
+        var deferred = new HashSet<>(cursor.deferredIds());
         var visited = new HashSet<String>();
         visited.add(pageToken);
         while (true) {
-            var page = mailbox.list(GmailReadOnlyClient.MAX_MESSAGES, pageToken);
+            var page = mailbox.list(PAGE_SIZE, pageToken);
             counts.pages++;
             String next = GmailReadOnlyClient.checkedPageToken(page.nextToken());
             if (next != null && !visited.add(next)) throw Failure.repeatedPageToken();
 
-            for (String id : page.ids()) {
-                var key = MessageKey.forGmail(mailboxKey, id, parser.version());
+            var keys = page.ids().stream().map(id -> MessageKey.forGmail(mailboxKey, id, parser.version())).toList();
+            deferred.retainAll(keys.stream().map(MessageKey::messageIdSha256).toList());
+            for (int i = 0; i < keys.size(); i++) {
+                var key = keys.get(i);
                 counts.idsChecked++;
                 if (store.findProcessed(key).isPresent()) {
                     counts.alreadyProcessed++;
                     continue;
                 }
-                if (counts.bodyFetches == GmailReadOnlyClient.MAX_MESSAGES) {
-                    // Replay this page on resume. Completed IDs are skipped, even after a partial page.
-                    return counts.finish(pageToken, false, true);
+                if (deferred.contains(key.messageIdSha256())) continue;
+                if (counts.bodyFetches == MAX_BODY_FETCHES) {
+                    // Replay the page and skip V25 completions and attempts deferred during this scan.
+                    return counts.finish(new Cursor(pageToken, deferred), false, true);
                 }
                 counts.bodyFetches++;
                 Optional<CompletedAlert> alert;
                 try {
-                    alert = mailbox.readAlert(id);
+                    alert = mailbox.readAlert(page.ids().get(i));
                 } catch (Failure e) {
                     if (Thread.currentThread().isInterrupted()) throw e;
                     counts.fetchErrors++;
+                    deferred.add(key.messageIdSha256());
                     continue;
                 }
-                if (alert.isEmpty()) counts.rejected++;
-                else counts.complete(store.complete(key, alert.get()));
+                if (alert.isEmpty()) {
+                    counts.rejected++;
+                    deferred.add(key.messageIdSha256());
+                } else counts.complete(store.complete(key, alert.get()));
             }
 
             if (next == null) return counts.finish(null, false, false);
             boolean scanLimit = counts.pages == MAX_PAGES;
-            boolean bodyLimit = counts.bodyFetches == GmailReadOnlyClient.MAX_MESSAGES;
-            if (scanLimit || bodyLimit) return counts.finish(next, scanLimit, bodyLimit);
+            boolean bodyLimit = counts.bodyFetches == MAX_BODY_FETCHES;
+            if (scanLimit || bodyLimit) return counts.finish(new Cursor(next, Set.of()), scanLimit, bodyLimit);
             pageToken = next;
+            deferred.clear();
         }
     }
 
@@ -93,7 +113,7 @@ final class GmailAlertImporter {
             conflicts += result.conflictCount();
         }
 
-        private Run finish(String next, boolean scanLimit, boolean bodyLimit) {
+        private Run finish(Cursor next, boolean scanLimit, boolean bodyLimit) {
             return new Run(new Report(pages, idsChecked, alreadyProcessed, bodyFetches, fetchErrors, rejected, parsed,
                     unsupportedMime, noLeads, leadOccurrences, inserted, duplicates, existingOffers, conflicts,
                     scanLimit ? 1 : 0, bodyLimit ? 1 : 0), next);

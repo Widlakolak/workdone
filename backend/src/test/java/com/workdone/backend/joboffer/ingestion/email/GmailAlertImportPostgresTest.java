@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Outcome.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -170,10 +171,11 @@ class GmailAlertImportPostgresTest {
     }
 
     @Test
-    void resumesLinkedInAndLegacyIndeedFromIndependentCursors() throws IOException {
+    void restartsLegacyCursorsIndependentlyAndResumesWithNewPageSize() throws IOException {
         var linkedInCursor = temp.resolve("cursor.linkedin");
         var legacyCursor = MAILBOX + ":1\nindeed-page";
         Files.writeString(cursorFile, legacyCursor);
+        Files.writeString(linkedInCursor, "linkedin:" + MAILBOX + ":1\nold-linkedin-page");
 
         openMailbox();
         listFor(LINKEDIN, null, "linkedin-page", "li-1", "li-2", "li-3", "li-4", "li-5");
@@ -181,13 +183,17 @@ class GmailAlertImportPostgresTest {
         var linkedIn = run(LINKEDIN);
         assertThat(linkedIn.bodyFetches()).isEqualTo(5);
         assertThat(linkedIn.bodyLimitReached()).isOne();
-        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":1\nlinkedin-page");
+        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":1\nv2\nlinkedin-page");
         assertThat(Files.readString(cursorFile)).isEqualTo(legacyCursor);
 
         openMailbox();
-        list("indeed-page", null, "indeed-older");
+        var empty = INDEED.parseCompleted(SENDER, "<p>Empty</p>").orElseThrow();
+        alerts.complete(key("previously-imported"), empty);
+        list(null, null, "previously-imported", "indeed-older");
         body("indeed-older", SENDER, "text/html", HTML);
-        assertThat(run().inserted()).isOne();
+        var indeed = run();
+        assertThat(indeed.alreadyProcessed()).isOne();
+        assertThat(indeed.inserted()).isOne();
         assertThat(cursorFile).doesNotExist();
         assertThat(linkedInCursor).exists();
 
@@ -203,17 +209,18 @@ class GmailAlertImportPostgresTest {
         openMailbox();
         String page = null;
         var empty = new IndeedJobAlertParser().parseCompleted(SENDER, "<p>Empty</p>").orElseThrow();
-        for (int i = 0; i < GmailAlertImporter.MAX_PAGES; i++) {
-            String id = "processed-" + i;
+        for (int i = 0; i < 2; i++) {
+            String[] ids = messageIds("processed-" + i + "-", 25);
             String next = "page&offset=" + (i + 1);
-            alerts.complete(key(id), empty);
-            list(page, next, id);
+            for (String id : ids) alerts.complete(key(id), empty);
+            list(page, next, ids);
             page = next;
         }
 
         var first = run();
-        assertThat(first.pages()).isEqualTo(10);
-        assertThat(first.alreadyProcessed()).isEqualTo(10);
+        assertThat(first.pages()).isEqualTo(2);
+        assertThat(first.idsChecked()).isEqualTo(50);
+        assertThat(first.alreadyProcessed()).isEqualTo(50);
         assertThat(first.bodyFetches()).isZero();
         assertThat(first.scanLimitReached()).isOne();
         assertThat(cursorFile).exists();
@@ -274,6 +281,41 @@ class GmailAlertImportPostgresTest {
     }
 
     @Test
+    void resumesTenIdFirstPageAfterFiveUnsuccessfulFetches() throws IOException {
+        String[] ids = messageIds("alert-", 10);
+        openMailbox();
+        list(null, null, ids);
+        for (int i = 0; i < 3; i++) {
+            gmail.expect(requestTo(messageUrl(ids[i]))).andExpect(method(HttpMethod.GET))
+                    .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        }
+        for (int i = 3; i < 5; i++) body(ids[i], "other@example.test", "text/html", HTML);
+
+        var first = run();
+        assertThat(first.pages()).isOne();
+        assertThat(first.bodyFetches()).isEqualTo(5);
+        assertThat(first.fetchErrors()).isEqualTo(3);
+        assertThat(first.rejected()).isEqualTo(2);
+        assertThat(first.bodyLimitReached()).isOne();
+        assertThat(cursorFile).exists();
+
+        // A message moved ahead of the deferred IDs when the first page was listed again.
+        openMailbox();
+        list(null, null, ids[9], ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8]);
+        body(ids[9], SENDER, "text/html", HTML);
+        for (int i = 5; i < 9; i++) body(ids[i], SENDER, "text/html", HTML);
+
+        var second = run();
+        assertThat(second.idsChecked()).isEqualTo(10);
+        assertThat(second.bodyFetches()).isEqualTo(5);
+        assertThat(second.inserted()).isOne();
+        assertThat(second.duplicates()).isEqualTo(4);
+        assertThat(second.bodyLimitReached()).isZero();
+        assertThat(cursorFile).doesNotExist();
+        for (int i = 0; i < 5; i++) assertThat(alerts.findProcessed(key(ids[i]))).isEmpty();
+    }
+
+    @Test
     void rollsBackLeadAndMessageOnCompletionFailureThenRetries() throws IOException {
         jdbc.execute("ALTER TABLE email_alert_message ADD CONSTRAINT fixture_fail CHECK (mailbox_key <> 'fixture-inbox')");
         try {
@@ -325,7 +367,7 @@ class GmailAlertImportPostgresTest {
                 ? "from:jobs-noreply@linkedin.com OR from:jobalerts-noreply@linkedin.com"
                 : "from:donotreply@jobalert.indeed.com";
         String url = GMAIL + "/messages?labelIds=Label_fixture&q=" + URLEncoder.encode(senderQuery, StandardCharsets.UTF_8)
-                + "&maxResults=5&fields=messages%28id%29%2CnextPageToken";
+                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken";
         if (token != null) url += "&pageToken=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
         var page = json.createObjectNode();
         var messages = page.putArray("messages");
@@ -351,6 +393,10 @@ class GmailAlertImportPostgresTest {
     }
 
     private static String messageUrl(String id) { return GMAIL + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload"; }
+
+    private static String[] messageIds(String prefix, int count) {
+        return IntStream.range(0, count).mapToObj(index -> prefix + index).toArray(String[]::new);
+    }
 
     private static MessageKey key(String id) { return key(INDEED, id); }
 

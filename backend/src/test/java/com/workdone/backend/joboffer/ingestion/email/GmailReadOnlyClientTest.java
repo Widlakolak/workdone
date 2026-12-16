@@ -143,12 +143,12 @@ class GmailReadOnlyClientTest {
         var importer = new GmailAlertImporter(client, store);
         var cursor = temp.resolve("cursor");
         var linkedInCursor = temp.resolve("cursor.linkedin");
-        String cursorContents = "linkedin:synthetic:" + parser.version() + "\nprivate-page-token";
+        String cursorContents = "linkedin:synthetic:" + parser.version() + "\nv2\nprivate-page-token";
         Files.writeString(linkedInCursor, cursorContents);
         expectRefresh();
         get(LABELS_URL, LABELS);
         server.expect(requestTo(BASE + "/messages?labelIds=Label_1&q=from%3Ajobs-noreply%40linkedin.com"
-                        + "+OR+from%3Ajobalerts-noreply%40linkedin.com&maxResults=5"
+                        + "+OR+from%3Ajobalerts-noreply%40linkedin.com&maxResults=25"
                         + "&fields=messages%28id%29%2CnextPageToken&pageToken=private-page-token"))
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
@@ -227,11 +227,13 @@ class GmailReadOnlyClientTest {
     void reportsRepeatedPageTokenWithoutExposingItsValue() throws Exception {
         expectRefresh();
         get(LABELS_URL, LABELS);
-        get(LIST_URL, "{\"nextPageToken\":\"private-page-token\"}");
-        get(LIST_URL + "&pageToken=private-page-token", "{\"nextPageToken\":\"private-page-token\"}");
+        String listUrl = LIST_URL.replace("maxResults=5", "maxResults=25");
+        get(listUrl, "{\"nextPageToken\":\"private-page-token\"}");
+        get(listUrl + "&pageToken=private-page-token", "{\"nextPageToken\":\"private-page-token\"}");
         var importer = new GmailAlertImporter(client, mock(JdbcEmailAlertStore.class));
 
-        assertThatThrownBy(() -> importer.run(new IndeedJobAlertParser(), tokenFile(SCOPE), "synthetic", null))
+        assertThatThrownBy(() -> importer.run(new IndeedJobAlertParser(), tokenFile(SCOPE), "synthetic",
+                GmailAlertImporter.Cursor.START))
                 .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
                         failure -> assertReport(failure, "REPEATED_PAGE_TOKEN", null));
         server.verify();
