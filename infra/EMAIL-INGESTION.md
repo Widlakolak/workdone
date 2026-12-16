@@ -35,6 +35,28 @@ ID i buduje adres `https://www.linkedin.com/jobs/view/{id}`. Stosuje
 takie same limity oraz zasady obsługi powtórzeń i konfliktów jak parser Indeed.
 Parser działa lokalnie na przekazanej treści HTML.
 
+## Parser No Fluff Jobs (09B.16)
+
+`NoFluffJobsAlertParser` przetwarza lokalnie zdekodowany HTML od
+`notifications@nofluffjobs.com`. Karta to link zawierający
+`h1.posting-content__title`. Dwa sąsiednie wiersze `div` ze `span`,
+bezpośrednio po `div.salary-tech-container`, dostarczają firmy i lokalizacji.
+Brakujące lub niejednoznaczne wartości pozostają nieznane. Wynagrodzenie
+wyznacza pozycję metadanych w karcie i nie trafia do leada.
+
+Parser sprawdza adres HTTPS `mail-link.nofluffjobs.com/click/{segment1}/{segment2}/{segment3}`
+i lokalnie dekoduje `segment2` z URL-safe Base64 do UTF-8. Akceptuje cel
+HTTPS o dokładnym hoście `nofluffjobs.com` i ścieżce `/pl/job/{slug}`.
+Zwraca `https://nofluffjobs.com/pl/job/{slug}` bez parametrów i fragmentu.
+W przestrzeni `nofluffjobs` slug jest kluczem ścieżki zgodnym z `OfferIdentity`.
+Zmiana sluga zmienia klucz, więc parser nie zakłada trwałego ID portalu.
+
+Obowiązują limity 256 Ki jednostek UTF-16 na HTML, 100 kart na wiadomość,
+8192 znaków na link, 2000 bajtów na zdekodowany adres i 255 znaków na slug.
+Powtórzenia tej samej karty są scalane, a sprzeczne karty o tym samym
+slugu są pomijane. Testy używają wyłącznie syntetycznych kart i linków.
+Parser nie wykonuje żądań sieciowych ani nie jest podłączony do importu Gmail.
+
 ## Prywatna próba Gmail (09B.6/09B.7)
 
 Właściciel aplikacji potwierdził lokalnie odczyt etykiety, odświeżenie OAuth i
@@ -218,8 +240,8 @@ pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
    Etykieta nie ogranicza sama w sobie uprawnień tokena OAuth.
 2. Prywatna próba odczytu ograniczonej liczby rzeczywistych alertów,
    raport rozpoznanych/nieobsługiwanych wiadomości bez ich treści i sekretów.
-3. Odbiór przed włączeniem produkcyjnym. Kolejne parsery Just Join IT
-   i No Fluff Jobs po sprawdzeniu ich formatów i warunków.
+3. Odbiór przed włączeniem produkcyjnym. Parser Just Join IT po sprawdzeniu
+   formatu i warunków korzystania.
 
 Gmail połączony z ChatGPT nie zapewnia tokena działającej aplikacji.
 Nie zapisujemy prywatnych wiadomości ani tokenów w repozytorium lub logach.
