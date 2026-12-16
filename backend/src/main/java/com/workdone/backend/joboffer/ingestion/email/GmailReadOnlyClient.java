@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
+import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure.ResponseIssue;
 import com.workdone.backend.joboffer.ingestion.ProviderJson;
 import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
 import org.springframework.http.MediaType;
@@ -56,18 +57,21 @@ public final class GmailReadOnlyClient {
 
     public static final class Failure extends RuntimeException {
         private final Integer httpStatus;
+        private final ResponseIssue responseIssue;
 
         private Failure(String code) {
-            this(code, null);
+            this(code, null, null);
         }
 
-        private Failure(String code, Integer httpStatus) {
+        private Failure(String code, Integer httpStatus, ResponseIssue responseIssue) {
             super(code);
             this.httpStatus = httpStatus;
+            this.responseIssue = responseIssue;
         }
 
         public String code() { return getMessage(); }
         public Integer httpStatus() { return httpStatus; }
+        public ResponseIssue responseIssue() { return responseIssue; }
 
         static Failure repeatedPageToken() { return new Failure("REPEATED_PAGE_TOKEN"); }
     }
@@ -199,12 +203,10 @@ public final class GmailReadOnlyClient {
     private static JsonNode read(RestClient.RequestHeadersSpec<?> request, int maxBytes, String stage) {
         try {
             JsonNode root = ProviderJson.read(request, maxBytes, (json, headers) -> json);
-            if (!root.isObject()) throw new Failure(stage + "_INVALID_RESPONSE");
+            if (!root.isObject()) throw RequestFailure.invalidResponse(ResponseIssue.INVALID_JSON_SHAPE);
             return root;
-        } catch (Failure e) {
-            throw e;
         } catch (RequestFailure e) {
-            throw new Failure(stage + "_" + e.type().name(), e.httpStatus());
+            throw new Failure(stage + "_" + e.type().name(), e.httpStatus(), e.responseIssue());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Failure(stage + "_INTERRUPTED");

@@ -157,9 +157,11 @@ public final class GmailAlertImport {
     }
 
     static String gmailErrorReport(GmailReadOnlyClient.Failure failure) {
-        String report = "gmailErrors=1" + System.lineSeparator() + "gmailErrorCode=" + failure.code();
-        return failure.httpStatus() == null ? report
-                : report + System.lineSeparator() + "gmailHttpStatus=" + failure.httpStatus();
+        String newline = System.lineSeparator();
+        String report = "gmailErrors=1" + newline + "gmailErrorCode=" + failure.code();
+        if (failure.httpStatus() != null) report += newline + "gmailHttpStatus=" + failure.httpStatus();
+        if (failure.responseIssue() != null) report += newline + "gmailResponseIssue=" + failure.responseIssue().name();
+        return report;
     }
 
     private static void fail(String report) {
