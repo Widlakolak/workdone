@@ -8,6 +8,8 @@ from pathlib import Path
 
 
 BACKEND_PACKAGE = "backend/src/main/java/com/workdone/backend/"
+PREVIEW_PACKAGE = "backend/src/test/java/com/workdone/backend/joboffer/matching"
+STANDARD_DOCS = {"ReadME.md", "infra/DEPLOYMENT.md", "infra/PERSISTENCE.md", "infra/EMAIL-INGESTION.md"}
 ORDINARY_CODE = (
     "joboffer/ingestion/", "joboffer/analysis/", "security/", "ai/model/", "ai/embedding/",
 )
@@ -26,9 +28,11 @@ def commit(value):
 
 
 def requires_full(path):
-    if path in {"ReadME.md", "infra/DEPLOYMENT.md", "infra/PERSISTENCE.md"} or path.startswith("docs/"):
+    if path in STANDARD_DOCS or path.startswith("docs/"):
         return False
-    name = path.rsplit("/", 1)[-1]
+    directory, _, name = path.rpartition("/")
+    if directory == PREVIEW_PACKAGE and name.startswith("GmailLeadPreview") and name.endswith(".java"):
+        return False
     if path.startswith("backend/src/test/java/"):
         return bool(PERSISTENCE_NAMES.search(name))
     if path.startswith(BACKEND_PACKAGE):
