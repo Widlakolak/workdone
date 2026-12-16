@@ -1,0 +1,155 @@
+package com.workdone.backend.joboffer.ingestion.email;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.LoggerContext;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.workdone.backend.common.util.RestClientConfig;
+import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
+import com.workdone.backend.joboffer.storage.JdbcOfferStore;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.web.client.RestClient;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.logging.LogManager;
+
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.WRITE;
+
+/** Explicit local entry point, kept out of the application runtime. */
+public final class GmailIndeedImport {
+    private static final String DATABASE = "workdone_gmail_import";
+
+    private GmailIndeedImport() {}
+
+    public static void main(String[] args) {
+        try {
+            ((LoggerContext) LoggerFactory.getILoggerFactory()).getLoggerList()
+                    .forEach(logger -> logger.setLevel(Level.OFF));
+            LogManager.getLogManager().reset();
+            var tokenFile = Path.of(required("WORKDONE_GMAIL_TOKEN_FILE"));
+            var cursorFile = Path.of(required("WORKDONE_GMAIL_IMPORT_CURSOR_FILE"));
+            String alias = required("WORKDONE_GMAIL_MAILBOX_KEY");
+            if (!alias.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException();
+
+            int port = Integer.parseInt(required("WORKDONE_GMAIL_DB_PORT"));
+            if (port < 1 || port > 65535) throw new IllegalArgumentException();
+            var source = new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:" + port + "/" + DATABASE
+                    + "?connectTimeout=5&socketTimeout=30", required("WORKDONE_GMAIL_DB_USER"),
+                    required("WORKDONE_GMAIL_DB_PASSWORD"));
+            prepareDatabase(source);
+
+            try (var context = openContext(source)) {
+                var http = context.getBean("jobProviderRestClientBuilder", RestClient.Builder.class).build();
+                var importer = new GmailIndeedImporter(new GmailReadOnlyClient(http),
+                        context.getBean(JdbcEmailAlertStore.class));
+                System.out.println(importOnce(importer, tokenFile, alias, cursorFile));
+            }
+        } catch (GmailReadOnlyClient.Failure e) {
+            fail("gmailErrors");
+        } catch (DataAccessException | TransactionException | FlywayException e) {
+            fail("databaseErrors");
+        } catch (IOException e) {
+            fail("cursorErrors");
+        } catch (RuntimeException e) {
+            fail("setupErrors");
+        }
+    }
+
+    static void prepareDatabase(DataSource source) {
+        var flyway = Flyway.configure().dataSource(source).target("25").load();
+        if (flyway.info().current() == null) flyway.migrate();
+        var current = flyway.info().current();
+        if (current == null || current.getVersion() == null || !"25".equals(current.getVersion().getVersion())) {
+            throw new FlywayException("The local import database requires Flyway V25");
+        }
+        flyway.validate();
+    }
+
+    static AnnotationConfigApplicationContext openContext(DataSource source) {
+        var context = new AnnotationConfigApplicationContext();
+        try {
+            var jdbc = new JdbcTemplate(source);
+            context.registerBean(JdbcTemplate.class, () -> jdbc);
+            context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(source));
+            context.registerBean(JdbcOfferStore.class, () -> new JdbcOfferStore(jdbc, new ObjectMapper(), null));
+            context.register(Transactions.class, JdbcEmailAlertStore.class, RestClientConfig.class);
+            context.refresh();
+            return context;
+        } catch (RuntimeException e) {
+            context.close();
+            throw e;
+        }
+    }
+
+    static GmailIndeedImporter.Report importOnce(GmailIndeedImporter importer, Path tokenFile, String alias,
+                                                  Path cursorFile) throws IOException {
+        Path cursor = cursorFile.toAbsolutePath().normalize();
+        Path lockFile = cursor.resolveSibling(cursor.getFileName() + ".lock");
+        try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
+            if (lock == null) throw new IOException("Import cursor is in use");
+            String prefix = alias + ":" + IndeedJobAlertParser.VERSION + "\n";
+            var run = importer.run(tokenFile, alias, readCursor(cursor, prefix));
+            saveCursor(cursor, prefix, run.nextPageToken());
+            return run.report();
+        }
+    }
+
+    private static String readCursor(Path cursor, String prefix) throws IOException {
+        try (var input = Files.newInputStream(cursor)) {
+            String contents = new String(input.readNBytes(prefix.length() + 2049), StandardCharsets.UTF_8);
+            if (!contents.startsWith(prefix)) throw new IOException("Cursor mailbox or parser version differs");
+            try {
+                return GmailReadOnlyClient.checkedPageToken(contents.substring(prefix.length()));
+            } catch (GmailReadOnlyClient.Failure e) {
+                throw new IOException("Invalid import cursor");
+            }
+        } catch (NoSuchFileException e) {
+            return null;
+        }
+    }
+
+    private static void saveCursor(Path cursor, String prefix, String token) throws IOException {
+        if (token == null) {
+            Files.deleteIfExists(cursor);
+            return;
+        }
+        Path temporary = Files.createTempFile(cursor.getParent(), ".gmail-cursor-", ".tmp");
+        try {
+            Files.writeString(temporary, prefix + token);
+            Files.move(temporary, cursor, ATOMIC_MOVE, REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static String required(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) throw new IllegalArgumentException();
+        return value;
+    }
+
+    private static void fail(String counter) {
+        System.err.println(counter + "=1");
+        System.exit(1);
+    }
+
+    @EnableTransactionManagement(proxyTargetClass = true)
+    static class Transactions {}
+}

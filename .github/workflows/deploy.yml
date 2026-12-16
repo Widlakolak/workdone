@@ -58,9 +58,9 @@ jobs:
           java-version: '21'
           distribution: temurin
           cache: gradle
-      - name: Run default and PostgreSQL 15.4 AI and notification tests and package backend and probes
+      - name: Run default and PostgreSQL 15.4 integration tests and package backend and probes
         working-directory: backend
-        run: bash ./gradlew --no-daemon test aiBudgetPostgresTest notificationPostgresTest bootJar postgresFixtures
+        run: bash ./gradlew --no-daemon test aiBudgetPostgresTest notificationPostgresTest gmailIndeedPostgresTest bootJar postgresFixtures
       - name: Validate deployment scripts and regression selection
         run: |
           sh -n infra/deploy.sh

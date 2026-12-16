@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.joboffer.ingestion.ProviderJson;
+import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.CompletedAlert;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -21,16 +22,18 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
-/** Explicit, bounded diagnostic only. No Spring bean, scheduler, storage or outbound job-site calls. */
+/** Read-only Gmail access for explicitly invoked, bounded local tools. */
 public final class GmailReadOnlyClient {
     private static final String BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
     private static final URI TOKEN_ENDPOINT = URI.create("https://oauth2.googleapis.com/token");
     private static final String SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
     private static final String LABEL = "WorkDone/Oferty";
     private static final String SENDER = "donotreply@jobalert.indeed.com";
-    private static final int MAX_MESSAGES = 5;
+    static final int MAX_MESSAGES = 5;
+    private static final Pattern PAGE_TOKEN = Pattern.compile("[!-~]{1,2048}");
     private static final int MAX_TOKEN_FILE = 16 * 1024;
     private static final int MAX_HTML_CHARS = 256 * 1024;
     private static final int MAX_HTML_DATA = 1400000;
@@ -52,50 +55,87 @@ public final class GmailReadOnlyClient {
                          boolean moreMessages) {}
 
     public static final class Failure extends RuntimeException {
-        private Failure(String category) { super(category); }
+        Failure(String category) { super(category); }
     }
 
     public Report probe(Path tokenFile, int limit) {
         if (limit < 1 || limit > MAX_MESSAGES) throw new Failure("INVALID_LIMIT");
+        var mailbox = open(tokenFile);
+        var page = mailbox.list(limit, null);
+        int rejected = 0, unsupportedMime = 0, noLeads = 0, recognized = 0, leads = 0, complete = 0;
+        for (String id : page.ids()) {
+            var alert = mailbox.readAlert(id);
+            if (alert.isEmpty()) {
+                rejected++;
+                continue;
+            }
+            switch (alert.get().outcome()) {
+                case UNSUPPORTED_MIME -> unsupportedMime++;
+                case NO_LEADS -> noLeads++;
+                case PARSED -> {
+                    recognized++;
+                    var parsed = alert.get().leads();
+                    leads += parsed.size();
+                    complete += (int) parsed.stream().filter(l -> l.company() != null && l.location() != null).count();
+                }
+            }
+        }
+        return new Report(page.ids().size(), rejected, unsupportedMime, noLeads, recognized, leads, complete,
+                page.nextToken() != null);
+    }
+
+    Mailbox open(Path tokenFile) {
         String access = refresh(readCredentials(tokenFile));
         String label = findLabel(get(access, BASE + "/labels?fields=labels%28id%2Cname%29", 512 * 1024, "LABELS"));
-        JsonNode page = get(access, BASE + "/messages?labelIds=" + encode(label)
-                + "&q=" + encode("from:" + SENDER) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken", 32 * 1024, "LIST");
-        JsonNode items = page.path("messages");
-        if ((!items.isMissingNode() && !items.isArray()) || items.size() > limit) throw new Failure("INVALID_LIST");
-        var ids = new HashSet<String>();
-        var ordered = new ArrayList<String>();
-        for (JsonNode item : items) {
-            String id = checkedId(item.path("id"));
-            if (!ids.add(id)) throw new Failure("DUPLICATE_MESSAGE_ID");
-            ordered.add(id);
+        return new Mailbox(access, label);
+    }
+
+    record Page(List<String> ids, String nextToken) {}
+
+    static String checkedPageToken(String token) {
+        if (token != null && !PAGE_TOKEN.matcher(token).matches()) throw new Failure("INVALID_PAGE_TOKEN");
+        return token;
+    }
+
+    final class Mailbox {
+        private final String access;
+        private final String label;
+
+        private Mailbox(String access, String label) {
+            this.access = access;
+            this.label = label;
         }
-        int rejected = 0, unsupportedMime = 0, noLeads = 0, recognized = 0, leads = 0, complete = 0;
-        for (String id : ordered) {
+
+        Page list(int limit, String token) {
+            String continuation = token == null ? "" : "&pageToken=" + encode(checkedPageToken(token));
+            JsonNode page = get(access, BASE + "/messages?labelIds=" + encode(label)
+                    + "&q=" + encode("from:" + SENDER) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken"
+                    + continuation, 32 * 1024, "LIST");
+            JsonNode items = page.path("messages");
+            if ((!items.isMissingNode() && !items.isArray()) || items.size() > limit) throw new Failure("INVALID_LIST");
+            var ids = new HashSet<String>();
+            var ordered = new ArrayList<String>();
+            for (JsonNode item : items) {
+                String id = checkedId(item.path("id"));
+                if (!ids.add(id)) throw new Failure("DUPLICATE_MESSAGE_ID");
+                ordered.add(id);
+            }
+            String next = page.path("nextPageToken").isTextual() ? page.path("nextPageToken").textValue() : null;
+            return new Page(List.copyOf(ordered), next == null || next.isBlank() ? null : next);
+        }
+
+        Optional<CompletedAlert> readAlert(String id) {
+            if (!ID.matcher(id).matches()) throw new Failure("INVALID_ID");
             JsonNode message = get(access, BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload", MAX_MESSAGE_RESPONSE, "MESSAGE");
             JsonNode payload = message.path("payload");
             if (!id.equals(message.path("id").asText()) || !containsLabel(message.path("labelIds"), label)
                     || !isSender(payload)) {
-                rejected++;
-                continue;
+                return Optional.empty();
             }
             var html = new ArrayList<String>();
             collectHtml(payload, html, 0);
-            if (html.size() != 1 || html.getFirst() == null) {
-                unsupportedMime++;
-                continue;
-            }
-            var parsed = parser.parse(SENDER, html.getFirst());
-            if (parsed.isEmpty()) {
-                noLeads++;
-                continue;
-            }
-            recognized++;
-            leads += parsed.size();
-            complete += (int) parsed.stream().filter(l -> l.company() != null && l.location() != null).count();
+            return parser.parseCompleted(SENDER, html.size() == 1 ? html.getFirst() : null);
         }
-        return new Report(ordered.size(), rejected, unsupportedMime, noLeads, recognized, leads, complete,
-                page.path("nextPageToken").isTextual() && !page.path("nextPageToken").asText().isBlank());
     }
 
     private static JsonNode readCredentials(Path path) {

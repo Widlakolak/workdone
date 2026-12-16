@@ -82,7 +82,7 @@ fun Test.isolateRuntime() {
 }
 
 tasks.test {
-    useJUnitPlatform { excludeTags("live", "ai-postgres", "notification-postgres") }
+    useJUnitPlatform { excludeTags("live", "ai-postgres", "notification-postgres", "gmail-postgres") }
     isolateRuntime()
 }
 
@@ -171,4 +171,21 @@ tasks.register<JavaExec>("gmailIndeedProbe") {
     group = "verification"
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "com.workdone.backend.joboffer.ingestion.email.GmailIndeedProbe"
+}
+
+tasks.register<JavaExec>("gmailIndeedImport") {
+    description = "Manually imports bounded Gmail/Indeed alerts into the isolated local V25 database"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.ingestion.email.GmailIndeedImport"
+}
+
+tasks.register<Test>("gmailIndeedPostgresTest") {
+    description = "Verifies Gmail/Indeed import with a Gmail stub and a disposable local PostgreSQL database"
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("gmail-postgres") }
+    isolateRuntime()
+    outputs.upToDateWhen { false }
 }
