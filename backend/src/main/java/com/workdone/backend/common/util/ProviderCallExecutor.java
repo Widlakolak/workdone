@@ -3,6 +3,7 @@ package com.workdone.backend.common.util;
 import com.workdone.backend.common.util.ProviderRunMetrics.Row;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientResponseException;
@@ -237,27 +238,41 @@ public class ProviderCallExecutor {
     }
 
     public static final class RequestFailure extends RuntimeException {
+        public enum ResponseIssue {
+            EMPTY_BODY,
+            INVALID_JSON,
+            INVALID_JSON_SHAPE
+        }
+
         private final ProviderErrorType type;
         private final String retryAfter;
         private final Integer httpStatus;
+        private final ResponseIssue responseIssue;
 
         public RequestFailure(ProviderErrorType type) {
-            this(type, null, null);
+            this(type, null, null, null);
         }
 
-        private RequestFailure(ProviderErrorType type, String retryAfter, Integer httpStatus) {
+        private RequestFailure(ProviderErrorType type, String retryAfter, Integer httpStatus, ResponseIssue responseIssue) {
             super(type.name());
             this.type = type;
             this.retryAfter = retryAfter;
             this.httpStatus = httpStatus;
+            this.responseIssue = responseIssue;
         }
 
         public ProviderErrorType type() { return type; }
         public String retryAfter() { return retryAfter; }
         public Integer httpStatus() { return httpStatus; }
+        public ResponseIssue responseIssue() { return responseIssue; }
 
         public static RequestFailure http(int status, String retryAfter) {
-            return new RequestFailure(httpType(status), retryAfter, status);
+            var issue = status == HttpStatus.NO_CONTENT.value() ? ResponseIssue.EMPTY_BODY : null;
+            return new RequestFailure(httpType(status), retryAfter, status, issue);
+        }
+
+        public static RequestFailure invalidResponse(ResponseIssue issue) {
+            return new RequestFailure(INVALID_RESPONSE, null, null, issue);
         }
     }
 

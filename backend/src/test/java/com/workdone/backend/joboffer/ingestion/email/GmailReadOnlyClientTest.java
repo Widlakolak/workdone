@@ -2,9 +2,16 @@ package com.workdone.backend.joboffer.ingestion.email;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
+import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
+import com.workdone.backend.common.util.RestClientConfig;
+import com.workdone.backend.joboffer.ingestion.ProviderJson;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -12,6 +19,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
@@ -127,6 +137,81 @@ class GmailReadOnlyClientTest {
     }
 
     @Test
+    void abortsLinkedInImportOnNoContentWithoutChangingCursorOrWritingData() throws Exception {
+        var parser = new LinkedInJobAlertParser();
+        var store = mock(JdbcEmailAlertStore.class);
+        var importer = new GmailAlertImporter(client, store);
+        var cursor = temp.resolve("cursor");
+        var linkedInCursor = temp.resolve("cursor.linkedin");
+        String cursorContents = "linkedin:synthetic:" + parser.version() + "\nprivate-page-token";
+        Files.writeString(linkedInCursor, cursorContents);
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        server.expect(requestTo(BASE + "/messages?labelIds=Label_1&q=from%3Ajobs-noreply%40linkedin.com"
+                        + "+OR+from%3Ajobalerts-noreply%40linkedin.com&maxResults=5"
+                        + "&fields=messages%28id%29%2CnextPageToken&pageToken=private-page-token"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        assertThatThrownBy(() -> GmailAlertImport.importOnce(importer, parser, tokenFile(SCOPE), "synthetic", cursor))
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "LIST_INVALID_RESPONSE", 204, "EMPTY_BODY"));
+        assertThat(Files.readString(linkedInCursor)).isEqualTo(cursorContents);
+        verifyNoInteractions(store);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"200,", "204,204"})
+    void productionTransportDistinguishesEmptyOkResponseFromNoContent(int status, Integer reportedStatus) throws Exception {
+        var local = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        local.createContext("/messages", exchange -> {
+            try (exchange) {
+                if (status == 200) exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, -1);
+            }
+        });
+        local.start();
+        try (var context = new AnnotationConfigApplicationContext(RestClientConfig.class)) {
+            var http = context.getBean("jobProviderRestClientBuilder", RestClient.Builder.class).build();
+            var url = URI.create("http://127.0.0.1:" + local.getAddress().getPort() + "/messages");
+
+            assertThatThrownBy(() -> ProviderJson.read(http.get().uri(url), 1024, (json, headers) -> json))
+                    .isInstanceOfSatisfying(RequestFailure.class, failure -> {
+                        assertThat(failure.httpStatus()).isEqualTo(reportedStatus);
+                        assertThat(failure.responseIssue()).isEqualTo(RequestFailure.ResponseIssue.EMPTY_BODY);
+                    });
+        } finally {
+            local.stop(0);
+        }
+    }
+
+    @Test
+    void reportsEmptySuccessfulJsonBody() throws Exception {
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(LIST_URL, "");
+
+        assertThatThrownBy(() -> client.probe(tokenFile(SCOPE), 5))
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "LIST_INVALID_RESPONSE", null, "EMPTY_BODY"));
+        server.verify();
+    }
+
+    @Test
+    void acceptsValidEmptyListResponse() throws Exception {
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(LIST_URL, "{}");
+
+        var report = client.probe(tokenFile(SCOPE), 5);
+        assertThat(report.messages()).isZero();
+        assertThat(report.moreMessages()).isFalse();
+        server.verify();
+    }
+
+    @Test
     void reportsInvalidJsonAsResponseValidationFailure() throws Exception {
         expectRefresh();
         get(LABELS_URL, LABELS);
@@ -134,7 +219,7 @@ class GmailReadOnlyClientTest {
 
         assertThatThrownBy(() -> client.probe(tokenFile(SCOPE), 5))
                 .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
-                        failure -> assertReport(failure, "LIST_INVALID_RESPONSE", null));
+                        failure -> assertReport(failure, "LIST_INVALID_RESPONSE", null, "INVALID_JSON"));
         server.verify();
     }
 
@@ -153,10 +238,15 @@ class GmailReadOnlyClientTest {
     }
 
     private static void assertReport(GmailReadOnlyClient.Failure failure, String code, Integer status) {
+        assertReport(failure, code, status, null);
+    }
+
+    private static void assertReport(GmailReadOnlyClient.Failure failure, String code, Integer status, String issue) {
         String newline = System.lineSeparator();
         assertThat(failure).hasMessage(code).hasNoCause();
         assertThat(GmailAlertImport.gmailErrorReport(failure)).isEqualTo("gmailErrors=1" + newline
-                + "gmailErrorCode=" + code + (status == null ? "" : newline + "gmailHttpStatus=" + status));
+                + "gmailErrorCode=" + code + (status == null ? "" : newline + "gmailHttpStatus=" + status)
+                + (issue == null ? "" : newline + "gmailResponseIssue=" + issue));
     }
 
     @Test

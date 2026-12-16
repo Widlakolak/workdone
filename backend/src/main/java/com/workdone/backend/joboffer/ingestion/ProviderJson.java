@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 
+import static com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure.ResponseIssue.*;
 import static com.workdone.backend.common.util.ProviderErrorType.*;
 
 public final class ProviderJson {
@@ -77,13 +78,16 @@ public final class ProviderJson {
                     if (response.getHeaders().getContentLength() > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
                     byte[] body = response.getBody().readNBytes(maxBytes + 1);
                     if (body.length > maxBytes) throw new RequestFailure(RESPONSE_TOO_LARGE);
+                    if (body.length == 0) throw RequestFailure.invalidResponse(EMPTY_BODY);
+                    JsonNode root;
                     try {
-                        JsonNode root = reader.readTree(body);
-                        if (root == null || !root.isContainerNode()) throw new RequestFailure(INVALID_RESPONSE);
-                        return decode.apply(root, response.getHeaders());
+                        root = reader.readTree(body);
                     } catch (IOException e) {
-                        throw new RequestFailure(INVALID_RESPONSE);
+                        throw RequestFailure.invalidResponse(INVALID_JSON);
                     }
+                    if (root == null || root.isMissingNode()) throw RequestFailure.invalidResponse(INVALID_JSON);
+                    if (!root.isContainerNode()) throw RequestFailure.invalidResponse(INVALID_JSON_SHAPE);
+                    return decode.apply(root, response.getHeaders());
                 }));
         Thread.ofVirtual().start(task);
         try {

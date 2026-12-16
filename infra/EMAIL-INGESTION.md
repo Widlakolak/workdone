@@ -163,7 +163,7 @@ kończy polecenie kodem 1 i licznikiem błędów. Wcześniej zatwierdzone wiadom
 w bazie. Leady zostają w stanie `UNVERIFIED_INCOMPLETE`.
 
 Przy `gmailErrors=1` odczytaj ze standardowego wyjścia błędów pole
-`gmailErrorCode` i ewentualne `gmailHttpStatus` dla błędnej odpowiedzi HTTP.
+`gmailErrorCode` oraz opcjonalne `gmailHttpStatus` i `gmailResponseIssue`.
 
 - `INVALID_TOKEN_FILE`, `UNEXPECTED_TOKEN_SCOPE`, `REFRESH_*` i kody
   walidacji odpowiedzi OAuth, takie jak `INVALID_REFRESH_RESPONSE`,
@@ -177,10 +177,16 @@ Przy `gmailErrors=1` odczytaj ze standardowego wyjścia błędów pole
   `LIST_INVALID_RESPONSE` wskazują etap, na którym odpowiedź nie przeszła
   walidacji. `INVALID_LABELS` i `INVALID_LIST` oznaczają niepoprawną strukturę
   danych etykiet lub listy.
+- `gmailResponseIssue=EMPTY_BODY` oznacza HTTP 204 albo odpowiedź JSON bez treści.
+  `INVALID_JSON` oznacza, że treści nie udało się odczytać jako JSON, a
+  `INVALID_JSON_SHAPE` oznacza niepoprawny typ wartości na najwyższym poziomie.
+- [Kontrakt `messages.list`](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list)
+  opisuje udaną odpowiedź jako obiekt JSON z identyfikatorami wiadomości i opcjonalnym
+  `nextPageToken`. Odczyt listy z HTTP 204 kończy polecenie błędem przed zapisem kursora.
 
-Do zgłoszenia diagnostycznego wystarczą liczniki, kod przyczyny i status HTTP,
-jeśli wystąpił. Kod przyczyny nie zawiera danych wiadomości, adresów e-mail,
-tokenów, treści odpowiedzi ani pełnych URL.
+Do zgłoszenia diagnostycznego wystarczą liczniki, kod przyczyny oraz zgłoszony
+status HTTP i opis problemu z odpowiedzią. Raport używa wyłącznie liczników,
+stałych kodów i numerycznego statusu HTTP.
 
 Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
 Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
