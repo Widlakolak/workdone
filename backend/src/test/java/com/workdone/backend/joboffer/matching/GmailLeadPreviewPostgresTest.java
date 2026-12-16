@@ -11,11 +11,15 @@ import com.workdone.backend.joboffer.analysis.ScoreThresholds;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.UUID;
@@ -27,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Tag("gmail-postgres")
 class GmailLeadPreviewPostgresTest {
     @Test
-    void filtersAndPagesV25LeadsUsingOnlyTheActivatedProfileRevision() {
+    void filtersAndPagesV25LeadsWithActiveOrPrivateProfiles(@TempDir Path directory) throws IOException {
         String database = "gmail_preview_" + UUID.randomUUID().toString().replace("-", "");
         var admin = new JdbcTemplate(source("postgres"));
         admin.execute("CREATE DATABASE " + database);
@@ -85,12 +89,32 @@ class GmailLeadPreviewPostgresTest {
 
             var selected = GmailLeadPreview.read(source, GmailLeadPreview.Filters.parse("--external-id", "2", "--url", "/2"));
             assertThat(selected.configurationRevision()).isEqualTo(activation.revision().revision());
+            assertThat(selected.configurationSource()).isEqualTo("DATABASE");
             assertThat(selected.enabledProfiles()).containsExactly(JAVA_BACKEND);
             assertThat(selected.groups().get(PRELIMINARY_INTEREST)).singleElement().satisfies(entry -> {
                 assertThat(entry.lead().source()).isEqualTo("linkedin");
                 assertThat(entry.lead().location()).isNull();
                 assertThat(entry.matchingProfiles()).containsExactly(JAVA_BACKEND);
             });
+            var file = directory.resolve("profiles.json");
+            String json = """
+                    {"profiles":{
+                      "DATA_ANALYST":{"schemaVersion":1,"displayName":"Data","enabled":true,
+                                      "priority":"LOW","roles":["DATA_ANALYST"]},
+                      "OTHER_INCOME":{"schemaVersion":1,"displayName":"Other","enabled":false,
+                                      "priority":"LOW","roles":["OTHER_INCOME"]}
+                    }}
+                    """;
+            Files.writeString(file, json);
+            var privatePage = GmailLeadPreview.read(source, GmailLeadPreview.Filters.parse("--profiles-file", file.toString()));
+            assertThat(privatePage.configurationSource()).isEqualTo("FILE");
+            assertThat(privatePage.configurationRevision()).isNull();
+            assertThat(privatePage.enabledProfiles()).containsExactly(SearchProfile.Key.DATA_ANALYST);
+            assertThat(privatePage.groups().get(OTHER)).hasSize(4).extracting(GmailLeadPreview.Entry::reason)
+                    .containsOnly(LeadProfilePreview.Reason.DIFFERENT_ROLE);
+            Files.writeString(file, json.replace("true", "false"));
+            var disabled = GmailLeadPreview.read(source, GmailLeadPreview.Filters.parse("--profiles-file", file.toString()));
+            assertThat(disabled.groups().get(NEEDS_INFORMATION)).hasSize(4);
             var broad = GmailLeadPreview.read(source, GmailLeadPreview.Filters.parse());
             assertThat(broad.groups().get(OTHER)).extracting(GmailLeadPreview.Entry::reason)
                     .containsExactly(LeadProfilePreview.Reason.TITLE_EXCLUDED);
@@ -103,6 +127,7 @@ class GmailLeadPreviewPostgresTest {
     }
 
     private static DriverManagerDataSource source(String database) {
-        return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:55439/" + database, "postgres", "fixture");
+        int port = Integer.parseInt(System.getenv().getOrDefault("GMAIL_PREVIEW_TEST_PORT", "55439"));
+        return new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:" + port + "/" + database, "postgres", "fixture");
     }
 }

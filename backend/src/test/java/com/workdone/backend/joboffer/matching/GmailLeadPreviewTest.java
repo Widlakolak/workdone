@@ -3,7 +3,11 @@ package com.workdone.backend.joboffer.matching;
 import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -14,6 +18,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 class GmailLeadPreviewTest {
+    @Test
+    void rejectsInvalidPrivateFilesWithoutFallingBack(@TempDir Path directory) throws IOException {
+        var path = directory.resolve("profiles.json");
+        for (var invalid : List.of(directory, path, Path.of("../AGENTS.md"))) {
+            assertThatIllegalArgumentException().isThrownBy(() ->
+                    GmailLeadPreview.Filters.parse("--profiles-file", invalid.toString()));
+        }
+        String entry = """
+                "JAVA_BACKEND":{"schemaVersion":1,"displayName":"Java","priority":"HIGH",
+                "enabled":true,"roles":["JAVA_BACKEND"],"preferences":{"location":{"maxOfficeDays":2}}}
+                """;
+        for (var invalid : List.of("", entry + "," + entry, entry.replace("HIGH", "INVALID"),
+                entry.replaceFirst("JAVA_BACKEND", "UNKNOWN"), entry.replace("JAVA_BACKEND", "OTHER_INCOME"),
+                entry.replace(":2", ":6"), entry.replace("true", "\"true\""), "\"JAVA_BACKEND\":null",
+                entry.replace("preferences", "typo"), entry + ",")) {
+            Files.writeString(path, "{\"profiles\":{" + invalid + "}}");
+            assertThatIllegalArgumentException().isThrownBy(() ->
+                    GmailLeadPreview.Filters.parse("--profiles-file", path.toString()));
+        }
+        Files.writeString(path, "{\"profiles\":{" + entry + "}}");
+        var profiles = GmailLeadPreview.Filters.parse("--profiles-file", path.toString()).fileProfiles();
+        assertThat(profiles.get(JAVA_BACKEND).preferences().location().maxOfficeDays()).isEqualTo(2);
+        assertThat(LeadProfilePreview.review("Java Backend Developer", profiles).group()).isEqualTo(PRELIMINARY_INTEREST);
+    }
+
     @Test
     void showsRolesWithoutInventingCriteriaWhenProfilesAreAbsentOrDisabled() {
         var noProfiles = LeadProfilePreview.review("Java Backend Developer", Map.of());
@@ -57,6 +86,7 @@ class GmailLeadPreviewTest {
     @Test
     void validatesBoundedOptionsAndAcceptsLiteralFilterText() {
         var defaults = GmailLeadPreview.Filters.parse();
+        assertThat(defaults.fileProfiles()).isNull();
         assertThat(defaults.limit()).isEqualTo(25);
         assertThat(defaults.offset()).isZero();
         var filters = GmailLeadPreview.Filters.parse("--title", " Java Developer ", "--company", "Example_%",
