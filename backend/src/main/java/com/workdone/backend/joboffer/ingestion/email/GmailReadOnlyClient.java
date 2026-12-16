@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.joboffer.ingestion.ProviderJson;
-import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.CompletedAlert;
+import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Read-only Gmail access for explicitly invoked, bounded local tools. */
 public final class GmailReadOnlyClient {
@@ -31,7 +32,6 @@ public final class GmailReadOnlyClient {
     private static final URI TOKEN_ENDPOINT = URI.create("https://oauth2.googleapis.com/token");
     private static final String SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
     private static final String LABEL = "WorkDone/Oferty";
-    private static final String SENDER = "donotreply@jobalert.indeed.com";
     static final int MAX_MESSAGES = 5;
     private static final Pattern PAGE_TOKEN = Pattern.compile("[!-~]{1,2048}");
     private static final int MAX_TOKEN_FILE = 16 * 1024;
@@ -39,11 +39,10 @@ public final class GmailReadOnlyClient {
     private static final int MAX_HTML_DATA = 1400000;
     private static final int MAX_MESSAGE_RESPONSE = 4 * 1024 * 1024;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,256}");
-    private static final Pattern MAILBOX = Pattern.compile("(?i)^[^<>\\r\\n,;]*<\\s*" + Pattern.quote(SENDER) + "\\s*>$");
+    private static final Pattern MAILBOX = Pattern.compile("^[^<>\\r\\n,;]*<\\s*([^<>\\s]+)\\s*>$");
     private static final Pattern CHARSET = Pattern.compile("(?i)(?:^|;)\\s*charset\\s*=\\s*(?:\"([^\"]+)\"|([^;\\s]+))");
 
     private final RestClient http;
-    private final IndeedJobAlertParser parser = new IndeedJobAlertParser();
 
     public GmailReadOnlyClient(RestClient http) {
         this.http = http;
@@ -60,7 +59,7 @@ public final class GmailReadOnlyClient {
 
     public Report probe(Path tokenFile, int limit) {
         if (limit < 1 || limit > MAX_MESSAGES) throw new Failure("INVALID_LIMIT");
-        var mailbox = open(tokenFile);
+        var mailbox = open(tokenFile, new IndeedJobAlertParser());
         var page = mailbox.list(limit, null);
         int rejected = 0, unsupportedMime = 0, noLeads = 0, recognized = 0, leads = 0, complete = 0;
         for (String id : page.ids()) {
@@ -84,10 +83,10 @@ public final class GmailReadOnlyClient {
                 page.nextToken() != null);
     }
 
-    Mailbox open(Path tokenFile) {
+    Mailbox open(Path tokenFile, EmailAlertParser parser) {
         String access = refresh(readCredentials(tokenFile));
         String label = findLabel(get(access, BASE + "/labels?fields=labels%28id%2Cname%29", 512 * 1024, "LABELS"));
-        return new Mailbox(access, label);
+        return new Mailbox(access, label, parser);
     }
 
     record Page(List<String> ids, String nextToken) {}
@@ -100,16 +99,21 @@ public final class GmailReadOnlyClient {
     final class Mailbox {
         private final String access;
         private final String label;
+        private final EmailAlertParser parser;
+        private final String senderQuery;
 
-        private Mailbox(String access, String label) {
+        private Mailbox(String access, String label, EmailAlertParser parser) {
             this.access = access;
             this.label = label;
+            this.parser = parser;
+            this.senderQuery = parser.senders().stream().map(sender -> "from:" + sender)
+                    .collect(Collectors.joining(" OR "));
         }
 
         Page list(int limit, String token) {
             String continuation = token == null ? "" : "&pageToken=" + encode(checkedPageToken(token));
             JsonNode page = get(access, BASE + "/messages?labelIds=" + encode(label)
-                    + "&q=" + encode("from:" + SENDER) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken"
+                    + "&q=" + encode(senderQuery) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken"
                     + continuation, 32 * 1024, "LIST");
             JsonNode items = page.path("messages");
             if ((!items.isMissingNode() && !items.isArray()) || items.size() > limit) throw new Failure("INVALID_LIST");
@@ -128,13 +132,14 @@ public final class GmailReadOnlyClient {
             if (!ID.matcher(id).matches()) throw new Failure("INVALID_ID");
             JsonNode message = get(access, BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload", MAX_MESSAGE_RESPONSE, "MESSAGE");
             JsonNode payload = message.path("payload");
+            String sender = senderAddress(payload);
             if (!id.equals(message.path("id").asText()) || !containsLabel(message.path("labelIds"), label)
-                    || !isSender(payload)) {
+                    || !parser.acceptsSender(sender)) {
                 return Optional.empty();
             }
             var html = new ArrayList<String>();
             collectHtml(payload, html, 0);
-            return parser.parseCompleted(SENDER, html.size() == 1 ? html.getFirst() : null);
+            return parser.parseCompleted(sender, html.size() == 1 ? html.getFirst() : null);
         }
     }
 
@@ -238,11 +243,12 @@ public final class GmailReadOnlyClient {
         return values;
     }
 
-    private static boolean isSender(JsonNode part) {
+    private static String senderAddress(JsonNode part) {
         var from = headers(part, "From");
-        if (from.size() != 1) return false;
+        if (from.size() != 1) return null;
         String value = from.getFirst().strip();
-        return SENDER.equalsIgnoreCase(value) || MAILBOX.matcher(value).matches();
+        var mailbox = MAILBOX.matcher(value);
+        return mailbox.matches() ? mailbox.group(1) : value;
     }
 
     private static void collectHtml(JsonNode part, List<String> html, int depth) {

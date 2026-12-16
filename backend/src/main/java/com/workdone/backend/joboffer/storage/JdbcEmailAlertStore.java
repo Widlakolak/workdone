@@ -1,8 +1,8 @@
 package com.workdone.backend.joboffer.storage;
 
-import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.CompletedAlert;
-import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.Lead;
-import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.Outcome;
+import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
+import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Lead;
+import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Outcome;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -70,7 +70,7 @@ public class JdbcEmailAlertStore {
 
         int inserted = 0, duplicates = 0, existingOffers = 0, conflicts = 0;
         for (var lead : alert.leads()) {
-            switch (storeLead(lead)) {
+            switch (storeLead(alert.providerNamespace(), lead)) {
                 case INSERTED -> inserted++;
                 case DUPLICATE -> duplicates++;
                 case EXISTING_OFFER -> existingOffers++;
@@ -87,8 +87,8 @@ public class JdbcEmailAlertStore {
                 duplicates, existingOffers, conflicts));
     }
 
-    private LeadResult storeLead(Lead lead) {
-        var identity = Objects.requireNonNull(OfferIdentity.of(lead.sourceUrl(), "indeed", lead.externalId()));
+    private LeadResult storeLead(String providerNamespace, Lead lead) {
+        var identity = Objects.requireNonNull(OfferIdentity.of(lead.sourceUrl(), providerNamespace, lead.externalId()));
         var offerMatch = offers.inspectIdentity(identity);
         if (offerMatch == JdbcOfferStore.IdentityMatch.CONFLICT) return LeadResult.CONFLICT;
 

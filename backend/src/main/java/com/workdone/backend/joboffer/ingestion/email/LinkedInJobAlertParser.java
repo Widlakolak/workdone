@@ -7,11 +7,10 @@ import java.net.URI;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** Extracts incomplete leads from decoded LinkedIn job alert HTML. */
-public final class LinkedInJobAlertParser {
+public final class LinkedInJobAlertParser extends EmailAlertParser {
 
     public static final int VERSION = 1;
 
@@ -20,28 +19,12 @@ public final class LinkedInJobAlertParser {
     private static final String TITLE = "a.text-md.leading-regular.text-color-brand[href]";
     private static final String METADATA = "p.text-system-gray-100.text-sm";
     private static final Pattern PATH = Pattern.compile("/comm/jobs/view/([0-9]{1,255})/?");
-    private static final int MAX_HTML_CHARS = 256 * 1024;
-    private static final int MAX_LINKS = 100;
-
-    public record Lead(String externalId, String sourceUrl, String title, String company, String location) {}
-    public enum Outcome { PARSED, NO_LEADS, UNSUPPORTED_MIME }
-    public record CompletedAlert(Outcome outcome, List<Lead> leads) {}
-
-    public Optional<CompletedAlert> parseCompleted(String senderAddress, String decodedHtml) {
-        if (!"jobs-noreply@linkedin.com".equalsIgnoreCase(senderAddress)
-                && !"jobalerts-noreply@linkedin.com".equalsIgnoreCase(senderAddress)) return Optional.empty();
-        if (decodedHtml == null || decodedHtml.length() > MAX_HTML_CHARS) {
-            return Optional.of(new CompletedAlert(Outcome.UNSUPPORTED_MIME, List.of()));
-        }
-        var leads = parseHtml(decodedHtml);
-        return Optional.of(new CompletedAlert(leads.isEmpty() ? Outcome.NO_LEADS : Outcome.PARSED, leads));
+    public LinkedInJobAlertParser() {
+        super("linkedin", VERSION, "jobs-noreply@linkedin.com", "jobalerts-noreply@linkedin.com");
     }
 
-    public List<Lead> parse(String senderAddress, String html) {
-        return parseCompleted(senderAddress, html).map(CompletedAlert::leads).orElseGet(List::of);
-    }
-
-    private List<Lead> parseHtml(String html) {
+    @Override
+    List<Lead> parseHtml(String html) {
         var links = Jsoup.parse(html).selectStream(TITLE)
                 .filter(link -> link.closest(CARD) != null).limit(MAX_LINKS + 1).toList();
         if (links.size() > MAX_LINKS) return List.of();

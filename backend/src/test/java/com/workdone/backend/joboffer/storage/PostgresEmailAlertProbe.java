@@ -3,7 +3,7 @@ package com.workdone.backend.joboffer.storage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser;
-import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.CompletedAlert;
+import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.Completion;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.MessageKey;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.ProcessingResult;
@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import static com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.Outcome.*;
+import static com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Outcome.*;
 
 public final class PostgresEmailAlertProbe {
     private static final String MAILBOX = "fixture-indeed";

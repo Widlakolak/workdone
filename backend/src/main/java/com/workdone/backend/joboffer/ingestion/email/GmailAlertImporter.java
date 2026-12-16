@@ -1,7 +1,7 @@
 package com.workdone.backend.joboffer.ingestion.email;
 
 import com.workdone.backend.joboffer.ingestion.email.GmailReadOnlyClient.Failure;
-import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser.CompletedAlert;
+import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.MessageKey;
 
@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.Optional;
 
 /** One manually invoked import pass. The store owns completion and lead deduplication. */
-final class GmailIndeedImporter {
+final class GmailAlertImporter {
     static final int MAX_PAGES = 10;
 
     record Report(int pages, int idsChecked, int alreadyProcessed, int bodyFetches, int fetchErrors,
@@ -23,14 +23,14 @@ final class GmailIndeedImporter {
     private final GmailReadOnlyClient gmail;
     private final JdbcEmailAlertStore store;
 
-    GmailIndeedImporter(GmailReadOnlyClient gmail, JdbcEmailAlertStore store) {
+    GmailAlertImporter(GmailReadOnlyClient gmail, JdbcEmailAlertStore store) {
         this.gmail = gmail;
         this.store = store;
     }
 
-    Run run(Path tokenFile, String mailboxKey, String pageToken) {
+    Run run(EmailAlertParser parser, Path tokenFile, String mailboxKey, String pageToken) {
         var counts = new Counts();
-        var mailbox = gmail.open(tokenFile);
+        var mailbox = gmail.open(tokenFile, parser);
         var visited = new HashSet<String>();
         visited.add(pageToken);
         while (true) {
@@ -40,7 +40,7 @@ final class GmailIndeedImporter {
             if (next != null && !visited.add(next)) throw new Failure("REPEATED_PAGE_TOKEN");
 
             for (String id : page.ids()) {
-                var key = MessageKey.forGmail(mailboxKey, id, IndeedJobAlertParser.VERSION);
+                var key = MessageKey.forGmail(mailboxKey, id, parser.version());
                 counts.idsChecked++;
                 if (store.findProcessed(key).isPresent()) {
                     counts.alreadyProcessed++;

@@ -79,7 +79,9 @@ na masowy import, dalsze wykorzystanie lub przekazanie danych Gmail do AI.
 ## Trwała deduplikacja (09B.9)
 
 `JdbcEmailAlertStore` sprawdza zakończone przetwarzanie po stałym logicznym
-aliasie skrzynki, SHA-256 ID wiadomości i wersji `IndeedJobAlertParser.VERSION`.
+aliasie skrzynki, SHA-256 ID wiadomości Gmail i wersji wybranego parsera.
+ID Gmail identyfikuje wiadomość w obrębie skrzynki. Oba źródła używają
+tego samego klucza V25, a wersja Indeed pozostaje równa 1.
 Podniesienie wersji otwiera ponowną próbę dla tego samego ID. Wcześniejszy
 wynik pozostaje dostępny pod dotychczasową wersją, a klucze leadów są wspólne
 dla skrzynek i wersji. Alias skrzynki jest niezależny od adresu e-mail i OAuth.
@@ -97,11 +99,15 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
-## Ręczny import Gmail na Windows (09B.10)
+## Ręczny import Gmail na Windows (09B.13)
 
-`gmailIndeedImport` zapisuje wyniki przez `JdbcEmailAlertStore.complete()`.
-`gmailIndeedProbe` pozostaje sondą odczytu. Oba polecenia korzystają z tego
-samego zakresu Gmail, filtra etykiety i nadawcy, obsługi MIME i transportu.
+`gmailIndeedImport` i `gmailLinkedInImport` zapisują wyniki przez
+`JdbcEmailAlertStore.complete()`. Wybór źródła ustala listę dozwolonych
+nadawców, parser i jego wersję oraz `provider_namespace` leadów
+(`indeed` albo `linkedin`). Oba polecenia korzystają z tej samej etykiety
+`WorkDone/Oferty`, obsługi MIME, zakresu Gmail i transportu. Nadawca jest
+sprawdzany ponownie po pobraniu wiadomości. `gmailIndeedProbe` pozostaje
+sondą odczytu Indeed.
 
 Uruchom osobny kontener PostgreSQL 17 z pgvector. Import łączy się wyłącznie
 z bazą `workdone_gmail_import` pod `127.0.0.1` i stosuje istniejące migracje
@@ -123,11 +129,15 @@ $env:WORKDONE_GMAIL_DB_PORT = '55439'
 $env:WORKDONE_GMAIL_DB_USER = 'postgres'
 $env:WORKDONE_GMAIL_DB_PASSWORD = 'fixture'
 .\gradlew.bat -q gmailIndeedImport
+.\gradlew.bat -q gmailLinkedInImport
 ```
 
-Używaj stałego aliasu dla tej samej skrzynki i osobnego pliku kursora dla
-każdej pary skrzynki i bazy. Katalog pliku musi już istnieć. Trzymaj plik
-kursora i plik OAuth poza repozytorium i logami.
+Używaj dotychczasowego aliasu i ścieżki kursora dla tej samej pary skrzynki
+i bazy. Indeed wznawia pracę z istniejącego pliku wskazanego przez
+`WORKDONE_GMAIL_IMPORT_CURSOR_FILE`. LinkedIn dopisuje `.linkedin` do tej
+ścieżki i używa własnego pliku blokady. W przykładzie jego kursor to
+`indeed-local.cursor.linkedin`. Katalog plików musi już istnieć. Trzymaj
+pliki kursora i plik OAuth poza repozytorium i logami.
 
 Jedno wywołanie sprawdza do 10 stron po maksymalnie 5 ID. Przed każdym
 pobraniem treści sprawdza trwały rejestr. Limit 5 wywołań Gmail FULL obejmuje
@@ -136,10 +146,13 @@ te zakończone błędem. `scanLimitReached=1` lub `bodyLimitReached=1` oznacza,
 ponownie przeczytać listę na ostatniej stronie i pominie pozycje zapisane
 w V25. Po dojściu do końca kursor znika. Aby zacząć od najnowszych
 wiadomości wcześniej, np. po wygaśnięciu kursora lub dla ponowienia błędu
-pobrania, usuń plik kursora przy zatrzymanym imporcie:
+pobrania, usuń kursor wybranego źródła przy zatrzymanym imporcie.
 
 ```powershell
+# Indeed
 Remove-Item -LiteralPath $env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE -ErrorAction SilentlyContinue
+# LinkedIn
+Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.linkedin" -ErrorAction SilentlyContinue
 ```
 
 Raport zawiera zagregowane liczniki. `fetchErrors` i `rejected` dotyczą
@@ -152,7 +165,7 @@ w bazie. Leady zostają w stanie `UNVERIFIED_INCOMPLETE`.
 Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
 Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
 
-Test z syntetycznym Gmailem tworzy i usuwa własną bazę na tym samym lokalnym
+Test obu źródeł z syntetycznym Gmailem tworzy i usuwa własną bazę na tym samym lokalnym
 serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 `backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
 pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
