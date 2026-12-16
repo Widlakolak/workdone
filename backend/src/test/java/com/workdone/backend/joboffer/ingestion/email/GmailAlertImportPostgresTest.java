@@ -57,6 +57,8 @@ class GmailAlertImportPostgresTest {
             """.formatted(LINKEDIN_JOB);
     private static final EmailAlertParser INDEED = new IndeedJobAlertParser();
     private static final EmailAlertParser LINKEDIN = new LinkedInJobAlertParser();
+    private static final EmailAlertParser NO_FLUFF_JOBS = new NoFluffJobsAlertParser();
+    private static final String NO_FLUFF_JOBS_SENDER = "notifications@nofluffjobs.com";
 
     private static AnnotationConfigApplicationContext database;
     private static JdbcTemplate jdbc;
@@ -168,6 +170,72 @@ class GmailAlertImportPostgresTest {
         assertThat(alerts.findProcessed(key("wrong-linkedin"))).isEmpty();
         assertThat(jdbc.queryForMap(legacyLeadQuery)).isEqualTo(legacyLead);
         assertThat(jdbc.queryForMap(legacyMessageQuery, legacy.messageIdSha256())).isEqualTo(legacyMessage);
+    }
+
+    @Test
+    void importsNoFluffJobsWithAnIsolatedCursorAndSkipsProcessedBodies() throws IOException {
+        var linkedInCursor = temp.resolve("cursor.linkedin");
+        var noFluffJobsCursor = temp.resolve("cursor.nofluffjobs");
+        String indeedState = MAILBOX + ":1\nv2\nindeed-page";
+        String linkedInState = "linkedin:" + MAILBOX + ":1\nv2\nlinkedin-page";
+        Files.writeString(cursorFile, indeedState);
+        Files.writeString(linkedInCursor, linkedInState);
+        String url = "https://nofluffjobs.com/pl/job/" + LINKEDIN_JOB;
+        String encoded = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString((url + "?utm_source=fixture").getBytes(StandardCharsets.UTF_8));
+        String html = """
+                <a href="https://mail-link.nofluffjobs.com/click/fixture/%s/signature">
+                  <h1 class="posting-content__title">Java Engineer</h1>
+                  <div class="salary-tech-container"></div>
+                  <div><span>Example Co</span></div>
+                  <div><span>Warsaw</span></div>
+                </a>
+                """.formatted(encoded);
+
+        jdbc.update("""
+                INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title)
+                VALUES ('linkedin', ?, ?, 'LinkedIn lead')
+                """, LINKEDIN_JOB, "https://www.linkedin.com/jobs/view/" + LINKEDIN_JOB);
+        String[] ids = {"nfj-1", "nfj-2", "nfj-3", "nfj-4", "wrong-sender", "nfj-5"};
+        openMailbox();
+        listFor(NO_FLUFF_JOBS, null, null, ids);
+        for (int i = 0; i < 4; i++) body(ids[i], NO_FLUFF_JOBS_SENDER, "text/html", html);
+        body("wrong-sender", LINKEDIN_SENDER, "text/html", html);
+        var first = run(NO_FLUFF_JOBS);
+        assertThat(first.inserted()).isOne();
+        assertThat(first.duplicates()).isEqualTo(3);
+        assertThat(first.rejected()).isOne();
+        assertThat(first.bodyFetches()).isEqualTo(5);
+        assertThat(first.bodyLimitReached()).isOne();
+        assertThat(Files.readString(noFluffJobsCursor)).startsWith("nofluffjobs:" + MAILBOX + ":1\nv2\n");
+        assertThat(alerts.findProcessed(key(NO_FLUFF_JOBS, "wrong-sender"))).isEmpty();
+
+        openMailbox();
+        listFor(NO_FLUFF_JOBS, null, null, ids);
+        body("nfj-5", NO_FLUFF_JOBS_SENDER, "text/html", html);
+        var resumed = run(NO_FLUFF_JOBS);
+        assertThat(resumed.alreadyProcessed()).isEqualTo(4);
+        assertThat(resumed.bodyFetches()).isOne();
+        assertThat(resumed.duplicates()).isOne();
+        assertThat(noFluffJobsCursor).doesNotExist();
+
+        openMailbox();
+        listFor(NO_FLUFF_JOBS, null, null, "nfj-1", "nfj-2", "nfj-3", "nfj-4", "nfj-5");
+        var replay = run(NO_FLUFF_JOBS);
+        assertThat(replay.alreadyProcessed()).isEqualTo(5);
+        assertThat(replay.bodyFetches()).isZero();
+
+        assertThat(Files.readString(cursorFile)).isEqualTo(indeedState);
+        assertThat(Files.readString(linkedInCursor)).isEqualTo(linkedInState);
+        assertThat(jdbc.queryForList(
+                "SELECT provider_namespace FROM email_alert_lead WHERE external_id=?", String.class, LINKEDIN_JOB))
+                .containsExactlyInAnyOrder("linkedin", "nofluffjobs");
+        assertThat(jdbc.queryForMap("""
+                SELECT canonical_url, title, company, location, state
+                FROM email_alert_lead WHERE provider_namespace='nofluffjobs'
+                """)).containsEntry("canonical_url", url)
+                .containsEntry("title", "Java Engineer").containsEntry("company", "Example Co")
+                .containsEntry("location", "Warsaw").containsEntry("state", "UNVERIFIED_INCOMPLETE");
     }
 
     @Test
@@ -363,9 +431,12 @@ class GmailAlertImportPostgresTest {
     }
 
     private void listFor(EmailAlertParser parser, String token, String next, String... ids) {
-        String senderQuery = parser == LINKEDIN
-                ? "from:jobs-noreply@linkedin.com OR from:jobalerts-noreply@linkedin.com"
-                : "from:donotreply@jobalert.indeed.com";
+        String senderQuery = switch (parser.providerNamespace()) {
+            case "indeed" -> "from:donotreply@jobalert.indeed.com";
+            case "linkedin" -> "from:jobs-noreply@linkedin.com OR from:jobalerts-noreply@linkedin.com";
+            case "nofluffjobs" -> "from:notifications@nofluffjobs.com";
+            default -> throw new IllegalArgumentException("Unexpected source: " + parser.providerNamespace());
+        };
         String url = GMAIL + "/messages?labelIds=Label_fixture&q=" + URLEncoder.encode(senderQuery, StandardCharsets.UTF_8)
                 + "&maxResults=25&fields=messages%28id%29%2CnextPageToken";
         if (token != null) url += "&pageToken=" + URLEncoder.encode(token, StandardCharsets.UTF_8);

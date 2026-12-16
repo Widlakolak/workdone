@@ -51,6 +51,7 @@ public final class GmailAlertImport {
             EmailAlertParser parser = switch (args[0]) {
                 case "indeed" -> new IndeedJobAlertParser();
                 case "linkedin" -> new LinkedInJobAlertParser();
+                case "nofluffjobs" -> new NoFluffJobsAlertParser();
                 default -> throw new IllegalArgumentException();
             };
             var tokenFile = Path.of(required("WORKDONE_GMAIL_TOKEN_FILE"));
@@ -112,7 +113,7 @@ public final class GmailAlertImport {
                                                 Path tokenFile, String alias, Path cursorFile) throws IOException {
         Path cursor = cursorFile.toAbsolutePath().normalize();
         String prefix = alias + ":" + parser.version() + "\n";
-        // Keep the paths and identity prefixes already used by both commands.
+        // Keep the paths and identity prefixes already used by Indeed and LinkedIn.
         if (!"indeed".equals(parser.providerNamespace())) {
             cursor = cursor.resolveSibling(cursor.getFileName() + "." + parser.providerNamespace());
             prefix = parser.providerNamespace() + ":" + prefix;
