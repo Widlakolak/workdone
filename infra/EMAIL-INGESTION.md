@@ -57,6 +57,25 @@ Powtórzenia tej samej karty są scalane, a sprzeczne karty o tym samym
 slugu są pomijane. Testy używają wyłącznie syntetycznych kart i linków.
 Parser nie wykonuje żądań sieciowych ani nie jest podłączony do importu Gmail.
 
+## Parser Just Join IT (09B.18)
+
+`JustJoinItAlertParser` przetwarza lokalnie zdekodowany HTML od
+`no-reply@justjoin.it` i `jobs@hello.justjoin.it`. Karta to link zawierający
+`p.offer-title`. Firma i lokalizacja pochodzą odpowiednio z `p.company-name`
+i `p.company-city`. Brakujące lub niejednoznaczne metadane pozostają nieznane.
+Deklarowane dopasowanie, wynagrodzenie i czas do wygaśnięcia są pomijane.
+
+Parser akceptuje bezpośredni adres HTTPS o dokładnym hoście `justjoin.it`
+i ścieżce `/job-offer/{slug}`. Zwraca `https://justjoin.it/job-offer/{slug}`
+bez parametrów i fragmentu. Slug jest kluczem ścieżki w przestrzeni
+`justjoinit`. Identyczne leady są scalane, a wszystkie karty o sprzecznych
+danych dla tego samego sluga są pomijane.
+
+Obowiązują limity 256 Ki jednostek UTF-16 na HTML, 100 kart na wiadomość,
+2000 bajtów UTF-8 na adres, 255 znaków na slug, 240 jednostek UTF-16 na
+tytuł i 160 na każde pole metadanych. Testy używają syntetycznych kart obu
+typów. Parser działa bez połączeń sieciowych i bez integracji z Gmail.
+
 ## Prywatna próba Gmail (09B.6/09B.7)
 
 Właściciel aplikacji potwierdził lokalnie odczyt etykiety, odświeżenie OAuth i
@@ -244,8 +263,7 @@ pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
    Etykieta nie ogranicza sama w sobie uprawnień tokena OAuth.
 2. Prywatna próba odczytu ograniczonej liczby rzeczywistych alertów,
    raport rozpoznanych/nieobsługiwanych wiadomości bez ich treści i sekretów.
-3. Odbiór przed włączeniem produkcyjnym. Parser Just Join IT po sprawdzeniu
-   formatu i warunków korzystania.
+3. Odbiór przed włączeniem produkcyjnym.
 
 Gmail połączony z ChatGPT nie zapewnia tokena działającej aplikacji.
 Nie zapisujemy prywatnych wiadomości ani tokenów w repozytorium lub logach.
