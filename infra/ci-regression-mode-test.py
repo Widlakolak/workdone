@@ -11,6 +11,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("ci-regression-mode.py").resolve()
 JAVA = Path("backend/src/main/java/com/workdone/backend")
 APP = JAVA / "joboffer/analysis/OfferMatchingService.java"
+MATCHING = Path("backend/src/test/java/com/workdone/backend/joboffer/matching")
 MIGRATION = Path("backend/src/main/resources/db/migration/V10__version_search_configuration.sql")
 
 
@@ -59,6 +60,24 @@ class RegressionModeTest(unittest.TestCase):
         self.assertEqual(self.push_mode(head), "standard")
         event["pull_request"]["base"]["sha"] = branch
         self.assertEqual(self.mode("pull_request", event, head), "full")
+
+    def test_local_preview_and_email_documentation_use_standard(self):
+        self.write("infra/EMAIL-INGESTION.md")
+        for name in ("GmailLeadPreview", "GmailLeadPreviewTest", "GmailLeadPreviewPostgresTest", "LeadProfilePreview"):
+            self.write(MATCHING / f"{name}.java")
+        self.assertEqual(self.push_mode(self.commit("local preview")), "standard")
+
+    def test_preview_does_not_override_full_regression(self):
+        self.write("infra/EMAIL-INGESTION.md")
+        self.write(MATCHING / "GmailLeadPreviewPostgresTest.java")
+        preview = self.commit("local preview")
+        for path in (MIGRATION, JAVA / "joboffer/ingestion/GmailLeadPreviewStore.java",
+                     MATCHING / "OtherPostgresTest.java", MATCHING / "other/GmailLeadPreviewPostgresTest.java",
+                     "backend/build.gradle.kts", "infra/EMAIL-INGESTION.sh", "unknown/file"):
+            with self.subTest(path=path):
+                self.git("switch", "--quiet", "--detach", preview)
+                self.write(path, "critical change\n")
+                self.assertEqual(self.push_mode(self.commit("mixed changes")), "full")
 
     def test_protects_database_and_workflow_changes(self):
         for path in (MIGRATION, JAVA / "configuration/JdbcConfigurationStore.java",
