@@ -239,22 +239,25 @@ public class ProviderCallExecutor {
     public static final class RequestFailure extends RuntimeException {
         private final ProviderErrorType type;
         private final String retryAfter;
+        private final Integer httpStatus;
 
         public RequestFailure(ProviderErrorType type) {
-            this(type, null);
+            this(type, null, null);
         }
 
-        private RequestFailure(ProviderErrorType type, String retryAfter) {
+        private RequestFailure(ProviderErrorType type, String retryAfter, Integer httpStatus) {
             super(type.name());
             this.type = type;
             this.retryAfter = retryAfter;
+            this.httpStatus = httpStatus;
         }
 
         public ProviderErrorType type() { return type; }
         public String retryAfter() { return retryAfter; }
+        public Integer httpStatus() { return httpStatus; }
 
         public static RequestFailure http(int status, String retryAfter) {
-            return new RequestFailure(httpType(status), retryAfter);
+            return new RequestFailure(httpType(status), retryAfter, status);
         }
     }
 

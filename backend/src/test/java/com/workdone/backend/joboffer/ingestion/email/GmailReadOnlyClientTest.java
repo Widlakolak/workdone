@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.ingestion.email;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpHeaders;
@@ -19,12 +20,19 @@ import java.util.Base64;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class GmailReadOnlyClientTest {
     private static final String BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
     private static final String SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+    private static final String LABELS_URL = BASE + "/labels?fields=labels%28id%2Cname%29";
+    private static final String LIST_URL = BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com"
+            + "&maxResults=5&fields=messages%28id%29%2CnextPageToken";
+    private static final String LABELS = """
+            {"labels":[{"id":"Label_1","name":"WorkDone/Oferty"}]}
+            """;
     private static final String SENDER = "Indeed <donotreply@jobalert.indeed.com>";
     private static final String TOKEN = "synthetic-access";
     private static final String HTML = "<table><tr><td><h2><a class='strong-text-link' "
@@ -85,9 +93,10 @@ class GmailReadOnlyClientTest {
     @Test
     void stopsOnMissingLabelWithoutReadingMailbox() throws Exception {
         expectRefresh();
-        get(BASE + "/labels?fields=labels%28id%2Cname%29", "{\"labels\":[{\"id\":\"Label_other\",\"name\":\"Other\"}]}");
+        get(LABELS_URL, "{\"labels\":[{\"id\":\"Label_other\",\"name\":\"Other\"}]}");
         assertThatThrownBy(() -> client.probe(tokenFile(SCOPE), 5))
-                .isInstanceOf(GmailReadOnlyClient.Failure.class).hasMessage("LABEL_NOT_FOUND");
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "LABEL_NOT_FOUND", null));
         server.verify();
     }
 
@@ -97,9 +106,57 @@ class GmailReadOnlyClientTest {
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\":\"synthetic-private-data\"}"));
         assertThatThrownBy(() -> client.probe(tokenFile(SCOPE), 5))
-                .isInstanceOf(GmailReadOnlyClient.Failure.class).hasMessageStartingWith("REFRESH_")
-                .hasMessageNotContaining("synthetic-private-data").hasNoCause();
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "REFRESH_HTTP_4XX", 400));
         server.verify();
+    }
+
+    @Test
+    void reportsListHttpStatusWithoutExposingRequestOrResponseData() throws Exception {
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        server.expect(requestTo(LIST_URL + "&pageToken=private-page-token"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60")
+                        .body("synthetic-message-id private@example.test " + TOKEN + " " + LIST_URL));
+        var mailbox = client.open(tokenFile(SCOPE), new IndeedJobAlertParser());
+
+        assertThatThrownBy(() -> mailbox.list(5, "private-page-token"))
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "LIST_RATE_LIMITED", 429));
+        server.verify();
+    }
+
+    @Test
+    void reportsInvalidJsonAsResponseValidationFailure() throws Exception {
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(LIST_URL, "invalid JSON with synthetic private data");
+
+        assertThatThrownBy(() -> client.probe(tokenFile(SCOPE), 5))
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "LIST_INVALID_RESPONSE", null));
+        server.verify();
+    }
+
+    @Test
+    void reportsRepeatedPageTokenWithoutExposingItsValue() throws Exception {
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(LIST_URL, "{\"nextPageToken\":\"private-page-token\"}");
+        get(LIST_URL + "&pageToken=private-page-token", "{\"nextPageToken\":\"private-page-token\"}");
+        var importer = new GmailAlertImporter(client, mock(JdbcEmailAlertStore.class));
+
+        assertThatThrownBy(() -> importer.run(new IndeedJobAlertParser(), tokenFile(SCOPE), "synthetic", null))
+                .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
+                        failure -> assertReport(failure, "REPEATED_PAGE_TOKEN", null));
+        server.verify();
+    }
+
+    private static void assertReport(GmailReadOnlyClient.Failure failure, String code, Integer status) {
+        String newline = System.lineSeparator();
+        assertThat(failure).hasMessage(code).hasNoCause();
+        assertThat(GmailAlertImport.gmailErrorReport(failure)).isEqualTo("gmailErrors=1" + newline
+                + "gmailErrorCode=" + code + (status == null ? "" : newline + "gmailHttpStatus=" + status));
     }
 
     @Test

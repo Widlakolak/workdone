@@ -23,6 +23,7 @@ import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -54,7 +55,21 @@ public final class GmailReadOnlyClient {
                          boolean moreMessages) {}
 
     public static final class Failure extends RuntimeException {
-        Failure(String category) { super(category); }
+        private final Integer httpStatus;
+
+        private Failure(String code) {
+            this(code, null);
+        }
+
+        private Failure(String code, Integer httpStatus) {
+            super(code);
+            this.httpStatus = httpStatus;
+        }
+
+        public String code() { return getMessage(); }
+        public Integer httpStatus() { return httpStatus; }
+
+        static Failure repeatedPageToken() { return new Failure("REPEATED_PAGE_TOKEN"); }
     }
 
     public Report probe(Path tokenFile, int limit) {
@@ -120,7 +135,7 @@ public final class GmailReadOnlyClient {
             var ids = new HashSet<String>();
             var ordered = new ArrayList<String>();
             for (JsonNode item : items) {
-                String id = checkedId(item.path("id"));
+                String id = checkedId(item.path("id"), "INVALID_ID");
                 if (!ids.add(id)) throw new Failure("DUPLICATE_MESSAGE_ID");
                 ordered.add(id);
             }
@@ -189,10 +204,12 @@ public final class GmailReadOnlyClient {
         } catch (Failure e) {
             throw e;
         } catch (RequestFailure e) {
-            throw new Failure(stage + "_" + e.type().name());
+            throw new Failure(stage + "_" + e.type().name(), e.httpStatus());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Failure(stage + "_INTERRUPTED");
+        } catch (TimeoutException e) {
+            throw new Failure(stage + "_TIMEOUT");
         } catch (Exception e) {
             // HTTP and JSON exceptions may include private URLs, headers or message bodies.
             throw new Failure(stage + "_FAILED");
@@ -205,14 +222,14 @@ public final class GmailReadOnlyClient {
         for (JsonNode label : root.path("labels")) {
             if (!LABEL.equals(label.path("name").asText())) continue;
             if (id != null) throw new Failure("AMBIGUOUS_LABEL");
-            id = checkedId(label.path("id"));
+            id = checkedId(label.path("id"), "INVALID_LABEL_ID");
         }
         if (id == null) throw new Failure("LABEL_NOT_FOUND");
         return id;
     }
 
-    private static String checkedId(JsonNode node) {
-        if (!node.isTextual() || !ID.matcher(node.textValue()).matches()) throw new Failure("INVALID_ID");
+    private static String checkedId(JsonNode node, String code) {
+        if (!node.isTextual() || !ID.matcher(node.textValue()).matches()) throw new Failure(code);
         return node.textValue();
     }
 

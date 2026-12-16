@@ -37,7 +37,7 @@ final class GmailAlertImporter {
             var page = mailbox.list(GmailReadOnlyClient.MAX_MESSAGES, pageToken);
             counts.pages++;
             String next = GmailReadOnlyClient.checkedPageToken(page.nextToken());
-            if (next != null && !visited.add(next)) throw new Failure("REPEATED_PAGE_TOKEN");
+            if (next != null && !visited.add(next)) throw Failure.repeatedPageToken();
 
             for (String id : page.ids()) {
                 var key = MessageKey.forGmail(mailboxKey, id, parser.version());
