@@ -99,7 +99,7 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
-## Ręczny import Gmail na Windows (09B.13)
+## Ręczny import Gmail na Windows (09B.13, 09B.15)
 
 `gmailIndeedImport` i `gmailLinkedInImport` zapisują wyniki przez
 `JdbcEmailAlertStore.complete()`. Wybór źródła ustala listę dozwolonych
@@ -139,14 +139,26 @@ i bazy. Indeed wznawia pracę z istniejącego pliku wskazanego przez
 `indeed-local.cursor.linkedin`. Katalog plików musi już istnieć. Trzymaj
 pliki kursora i plik OAuth poza repozytorium i logami.
 
-Jedno wywołanie sprawdza do 10 stron po maksymalnie 5 ID. Przed każdym
-pobraniem treści sprawdza trwały rejestr. Limit 5 wywołań Gmail FULL obejmuje
-te zakończone błędem. `scanLimitReached=1` lub `bodyLimitReached=1` oznacza,
-że kolejne ręczne wywołanie wznowi skanowanie z prywatnego kursora. Może
-ponownie przeczytać listę na ostatniej stronie i pominie pozycje zapisane
-w V25. Po dojściu do końca kursor znika. Aby zacząć od najnowszych
-wiadomości wcześniej, np. po wygaśnięciu kursora lub dla ponowienia błędu
-pobrania, usuń kursor wybranego źródła przy zatrzymanym imporcie.
+Jedno wywołanie pobiera do 2 stron po maksymalnie 25 ID (`maxResults=25`),
+czyli łącznie do 50 ID. Przed pobraniem treści sprawdza trwały rejestr V25.
+Wspólny dla obu stron limit 5 prób Gmail FULL obejmuje błędy pobrania i
+wiadomości odrzucone po pobraniu. `scanLimitReached=1` lub
+`bodyLimitReached=1` oznacza, że kolejne ręczne wywołanie wznowi skanowanie
+z prywatnego kursora.
+
+Przy wznowieniu częściowej strony import ponownie pobiera listę ID.
+Pomija wyniki zapisane w V25 oraz pozycje, których pobranie się nie udało
+albo które odrzucono na tej stronie. Kursor przechowuje ich skróty SHA-256
+do czasu przejścia dalej, dzięki czemu kolejne próby pobrania mogą objąć
+pozostałe wiadomości. W następnym skanie te pozycje znów można przetworzyć.
+Po dojściu do końca kursor znika.
+
+Przy pierwszym odczycie kursora zapisanego dla stron po 5 ID import
+zaczyna od najnowszych wiadomości i pomija wyniki zapisane w V25.
+Kolejny zapis używa formatu kursora dla stron po 25 ID. Każde źródło
+przechodzi tę zmianę przy własnym uruchomieniu. Aby zacząć od najnowszych
+wiadomości wcześniej, np. po wygaśnięciu kursora lub w celu ponowienia
+błędu pobrania, usuń kursor wybranego źródła przy zatrzymanym imporcie.
 
 ```powershell
 # Indeed
