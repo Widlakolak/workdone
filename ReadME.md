@@ -495,8 +495,8 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
   [odzyskiwanie na PG17](infra/pg17/README.md#rollback), nie prosty downgrade.
 - **07C.3 - [Odbiór warunkowy](infra/pg17/07C3-results.md).** 46 h pracy,
   23 ukończone cykle i odtworzona kopia PG17. Brak ofert INSTANT.
-- [ ] **07C.4 - Minimum infrastruktury.** PG17 domyślnie w CI, PG15 opcjonalnie.
-  Pozostał [odbiór `deploy.sh --check` na QNAP](infra/pg17/07C3-results.md#odbiór-07c4-na-qnap).
+- [x] **07C.4 - [Odbiór `deploy.sh --check` na QNAP](infra/pg17/07C3-results.md#odbiór-07c4-na-qnap).**
+  PASS 16.12.2026. Wynik dotyczy kontroli produkcyjnej. CI ma domyślnie PG17 i opcjonalnie PG15.
 
 ### Następne etapy — znalezienie pracy
 

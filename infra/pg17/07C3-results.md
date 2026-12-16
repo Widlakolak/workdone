@@ -44,7 +44,22 @@ kopie, PGDATA i materiały migracji. Kopia na NAS nie chroni przed utratą NAS.
 
 ## Odbiór 07C.4 na QNAP
 
-**Do wykonania przez operatora.** Bez wdrożenia i zmiany praw PGDATA.
+**PASS - 16.12.2026, 23:02:10–23:02:15 CET.** Operator potwierdził
+zgodność sumy SHA-256 produkcyjnego `deploy.sh` z wersją w repozytorium
+oraz obrazu PostgreSQL z przypiętym digestem PG17. W obrębie sprawdzonych
+ścieżek wyłącznie PostgreSQL WorkDone korzystał z bind mountu PGDATA.
+
+Użytkownik SSH nie miał bezpośredniego dostępu do PGDATA (prawa `700`).
+Skrypt odczytał `PG_VERSION` przez kontener. Polecenie `deploy.sh --check`
+zakończyło się kodem 0 i zwróciło komunikat
+`WorkDone configuration valid. PostgreSQL major 17 matches the data directory.`
+
+Przed kontrolą i po niej oba kontenery miały identyczne ID i czasy
+uruchomienia, zero restartów i stan `healthy`. Mounty i uprawnienia
+pozostały bez zmian. Nie wykonano wdrożenia ani nie ingerowano w dane
+produkcyjne. Wynik dotyczy wyłącznie odbioru na QNAP.
+
+### Procedura kontroli
 
 1. Z konta SSH bez dostępu do PGDATA potwierdź działanie WorkDone.
    Zapisz ID kontenerów, liczbę restartów i stan zdrowia. Przez Docker

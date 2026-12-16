@@ -10,9 +10,10 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 - 07C.3 odebrano warunkowo 16.12.2026 po 46 h i próbie odtworzenia PG17.
   Brak ofert INSTANT pozostawia dostawę Discord bez weryfikacji.
   [Wyniki i ograniczenia](pg17/07C3-results.md).
-- 07C.4: domyślne CI na PG17, opcjonalna regresja PG15 i dotychczasowe
-  lokalne kopie. Do zamknięcia pozostaje [odbiór istniejącego fallbacku
-  na QNAP](pg17/07C3-results.md#odbiór-07c4-na-qnap).
+- 07C.4 - [odbiór na QNAP](pg17/07C3-results.md#odbiór-07c4-na-qnap)
+  zakończony 16.12.2026 (PASS). Potwierdzono odczyt `PG_VERSION` przez
+  kontener bez zmiany praw PGDATA. Zachowano lokalne kopie. Konfiguracja
+  CI przewiduje domyślnie PG17 i opcjonalną regresję PG15.
 - Nie przenosić teraz katalogów PGDATA, nie dodawać osobnego monitoringu,
   orkiestratora ani infrastruktury kopii poza QNAP. Ta ostatnia nie jest
   wymaganiem właściciela; lokalne kopie nie chronią przed utratą całego NAS.

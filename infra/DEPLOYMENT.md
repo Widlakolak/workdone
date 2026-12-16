@@ -302,9 +302,14 @@ PG17.10, pgvector 0.8.2, V24 i `be75e31`, dispatcher jest włączony.
 Zachowano stary PGDATA i obrazy. Obowiązuje [procedura odzyskiwania po
 wznowieniu zapisów](pg17/README.md#rollback), bez bezpośredniego downgrade.
 Podczas przełączenia zastosowano kontrole przez Docker bez zmiany
-uprawnień klastra. Skrypt `deploy.sh` obsługuje teraz odczyt wersji z
-potwierdzonego kontenera przy niedostępnym PGDATA; odbiór tej poprawki na
-QNAP pozostaje do wykonania. [Raport warunkowy 07C.3 i instrukcja odbioru 07C.4](pg17/07C3-results.md).
+uprawnień klastra. Po [warunkowym odbiorze 07C.3](pg17/07C3-results.md)
+[odbiór 07C.4 na QNAP](pg17/07C3-results.md#odbiór-07c4-na-qnap)
+potwierdził odczyt `PG_VERSION` przez kontener przy braku dostępu SSH do PGDATA.
+
+**Nie usuwaj aktywnego PGDATA ani jego katalogów nadrzędnych podczas
+sprzątania po migracji.** Produkcyjny klaster działa w katalogu
+`stage07c2-preparation-*/workdone-pg17-*/pgdata`.
+
 07C.1B pozostaje odłożony z
 [pełnymi wymaganiami HNSW](pg17/README.md#kryteria-przed-pomiarem)
 przed ewentualną aktywacją.
