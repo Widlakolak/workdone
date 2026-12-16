@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -144,6 +145,12 @@ public final class OfferText {
                 .replaceAll("(?iu)\\b(?:phone|telefon|tel)\\.?\\h*:\\h*\\+?\\d[\\d\\h().-]{5,}\\d", "[…]")
                 .strip();
         return plain.isEmpty() ? null : plain;
+    }
+
+    public static Optional<String> matchedTitleExclusion(String title, List<String> exclusions) {
+        if (exclusions == null || exclusions.isEmpty()) return Optional.empty();
+        String normalized = fold(bounded(title, 240));
+        return exclusions.stream().filter(term -> contains(normalized, fold(term))).findFirst();
     }
 
     static String fold(String input) {

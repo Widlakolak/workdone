@@ -188,8 +188,15 @@ mapOf(
     }
 }
 
+tasks.register<JavaExec>("gmailLeadPreview") {
+    description = "Manually reviews incomplete leads in the isolated local Gmail database"
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.workdone.backend.joboffer.matching.GmailLeadPreview"
+}
+
 tasks.register<Test>("gmailIndeedPostgresTest") {
-    description = "Verifies Indeed, LinkedIn, No Fluff Jobs and Just Join IT imports with a Gmail stub and a disposable local PostgreSQL database"
+    description = "Verifies Gmail imports and lead preview with synthetic data in disposable local PostgreSQL databases"
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath

@@ -112,6 +112,10 @@ final class RoleRecognition {
                 ? declared.getFirst() : original;
     }
 
+    static Result recognizeTitle(String title) {
+        return new RoleRecognition().recognize(fold(title), false);
+    }
+
     static boolean roleField(String text) {
         return ROLE_FIELD.matcher(text).matches();
     }

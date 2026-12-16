@@ -38,24 +38,36 @@ final class ProfileApplicability {
 
         var recognition = analysis.recognition();
         var roles = recognition.roles();
-        var selectedRoles = roles.stream().filter(role -> settings.roles().stream().anyMatch(selected ->
-                PROFILE_ROLES.getOrDefault(selected, Set.of()).contains(role)
-                        && (selected != SearchProfile.Key.JAVA_BACKEND || !recognition.otherBackend()))).toList();
+        var selectedRoles = selectedRoles(recognition, settings);
         if (!selectedRoles.isEmpty() && key != SearchProfile.Key.OTHER_INCOME) return Optional.of(selectedRoles);
 
-        if (key != SearchProfile.Key.OTHER_INCOME && (!recognition.allowsCriteriaFallback()
-                || key == SearchProfile.Key.JAVA_BACKEND || key == SearchProfile.Key.FULL_STACK
-                || key == SearchProfile.Key.FREELANCE_DEVELOPER)) return Optional.empty();
+        if (!canUseCriteria(key, recognition)) return Optional.empty();
 
         String title = fold(offer.title());
         var skills = analysis.requirements().skills().stream().flatMap(req -> req.alternatives().stream()).distinct().toList();
+        return matchesCriteria(key, settings, title, skills)
+                ? Optional.of(selectedRoles.isEmpty() ? roles : selectedRoles) : Optional.empty();
+    }
+
+    static List<Role> selectedRoles(RoleRecognition.Result recognition, SearchProfile.Settings settings) {
+        return recognition.roles().stream().filter(role -> settings.roles().stream().anyMatch(selected ->
+                PROFILE_ROLES.getOrDefault(selected, Set.of()).contains(role)
+                        && (selected != SearchProfile.Key.JAVA_BACKEND || !recognition.otherBackend()))).toList();
+    }
+
+    static boolean canUseCriteria(SearchProfile.Key key, RoleRecognition.Result recognition) {
+        return key == SearchProfile.Key.OTHER_INCOME || recognition.allowsCriteriaFallback()
+                && key != SearchProfile.Key.JAVA_BACKEND && key != SearchProfile.Key.FULL_STACK
+                && key != SearchProfile.Key.FREELANCE_DEVELOPER;
+    }
+
+    static boolean matchesCriteria(SearchProfile.Key key, SearchProfile.Settings settings, String title, List<String> skills) {
         var criteria = settings.criteria();
         boolean constrained = matches(criteria.required(), title, skills) || matches(criteria.preferred(), title, skills);
-        boolean applicable = key == SearchProfile.Key.OTHER_INCOME
+        return key == SearchProfile.Key.OTHER_INCOME
                 ? criteria.required() != null && !criteria.required().isEmpty()
                     ? criteria.required().stream().allMatch(label -> matches(List.of(label), title, skills)) : constrained
                 : constrained || matches(criteria.keywords(), title, skills);
-        return applicable ? Optional.of(selectedRoles.isEmpty() ? roles : selectedRoles) : Optional.empty();
     }
 
     private static boolean matches(List<String> labels, String title, List<String> requirements) {
