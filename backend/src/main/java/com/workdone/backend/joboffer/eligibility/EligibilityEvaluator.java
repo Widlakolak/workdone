@@ -39,12 +39,8 @@ public final class EligibilityEvaluator {
         String description = OfferText.eligibilityText(offer.rawDescription());
         var work = Geography.parse(offer, description);
         var findings = new ArrayList<>(Geography.evaluate(work, preferences.location()));
-        var title = OfferText.fold(OfferText.bounded(offer.title(), 240));
-        var exclusions = profile.criteria().exclusions();
-        if (exclusions != null) {
-            exclusions.stream().filter(term -> OfferText.contains(title, OfferText.fold(term))).findFirst()
-                    .ifPresent(term -> findings.add(confirmed(Dimension.PROFILE, EXCLUDED, TITLE_EXCLUDED, term)));
-        }
+        OfferText.matchedTitleExclusion(offer.title(), profile.criteria().exclusions())
+                .ifPresent(term -> findings.add(confirmed(Dimension.PROFILE, EXCLUDED, TITLE_EXCLUDED, term)));
         var requirements = RequirementEvidence.extract(offer, preferences.experience());
         findings.add(RequirementEvidence.evaluate(requirements, preferences.experience()));
 

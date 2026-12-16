@@ -13,7 +13,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
@@ -29,6 +28,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.logging.LogManager;
 
+import static com.workdone.backend.joboffer.ingestion.email.LocalGmailDatabase.required;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
@@ -36,7 +36,6 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Explicit local entry point, kept out of the application runtime. */
 public final class GmailAlertImport {
-    private static final String DATABASE = "workdone_gmail_import";
     private static final String CURSOR_VERSION = "v2\n";
     private static final int MAX_CURSOR_BYTES = CURSOR_VERSION.length() + 2048 + 1 + GmailAlertImporter.PAGE_SIZE * 65;
 
@@ -60,11 +59,7 @@ public final class GmailAlertImport {
             String alias = required("WORKDONE_GMAIL_MAILBOX_KEY");
             if (!alias.matches("[A-Za-z0-9_-]{1,64}")) throw new IllegalArgumentException();
 
-            int port = Integer.parseInt(required("WORKDONE_GMAIL_DB_PORT"));
-            if (port < 1 || port > 65535) throw new IllegalArgumentException();
-            var source = new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:" + port + "/" + DATABASE
-                    + "?connectTimeout=5&socketTimeout=30", required("WORKDONE_GMAIL_DB_USER"),
-                    required("WORKDONE_GMAIL_DB_PASSWORD"));
+            var source = LocalGmailDatabase.fromEnvironment();
             prepareDatabase(source);
 
             try (var context = openContext(source)) {
@@ -175,12 +170,6 @@ public final class GmailAlertImport {
         } finally {
             Files.deleteIfExists(temporary);
         }
-    }
-
-    private static String required(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) throw new IllegalArgumentException();
-        return value;
     }
 
     static String gmailErrorReport(GmailReadOnlyClient.Failure failure) {

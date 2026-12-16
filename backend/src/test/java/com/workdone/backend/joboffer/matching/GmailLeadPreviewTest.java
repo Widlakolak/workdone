@@ -1,0 +1,79 @@
+package com.workdone.backend.joboffer.matching;
+
+import com.workdone.backend.configuration.Preferences;
+import com.workdone.backend.configuration.SearchProfile;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static com.workdone.backend.configuration.SearchProfile.Key.*;
+import static com.workdone.backend.joboffer.matching.LeadProfilePreview.Group.*;
+import static com.workdone.backend.joboffer.matching.LeadProfilePreview.Reason.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+class GmailLeadPreviewTest {
+    @Test
+    void showsRolesWithoutInventingCriteriaWhenProfilesAreAbsentOrDisabled() {
+        var noProfiles = LeadProfilePreview.review("Java Backend Developer", Map.of());
+        var disabled = LeadProfilePreview.review("Java Backend Developer", Map.of(JAVA_BACKEND,
+                profile(JAVA_BACKEND, false, null)));
+
+        assertThat(disabled).isEqualTo(noProfiles);
+        assertThat(noProfiles.group()).isEqualTo(NEEDS_INFORMATION);
+        assertThat(noProfiles.reason()).isEqualTo(NO_ENABLED_PROFILE);
+        assertThat(noProfiles.roles()).containsExactly(MatchingVocabulary.Role.BACKEND_DEVELOPER);
+        assertThat(noProfiles.profiles()).isEmpty();
+    }
+
+    @Test
+    void distinguishesPositiveTitleEvidenceDifferentRolesAndTitlesThatNeedContext() {
+        var profiles = Map.of(JAVA_BACKEND, profile(JAVA_BACKEND, true, null));
+        var positive = LeadProfilePreview.review("Java Backend Developer", profiles);
+        assertThat(positive.group()).isEqualTo(PRELIMINARY_INTEREST);
+        assertThat(positive.profiles()).containsExactly(JAVA_BACKEND);
+        assertThat(LeadProfilePreview.review("Data Analyst", profiles).group()).isEqualTo(OTHER);
+        assertThat(LeadProfilePreview.review("Software Developer", profiles).group()).isEqualTo(NEEDS_INFORMATION);
+        assertThat(LeadProfilePreview.review("Test Engineer", profiles).group()).isEqualTo(NEEDS_INFORMATION);
+        assertThat(LeadProfilePreview.review("Node.js Backend Developer", profiles).group()).isEqualTo(OTHER);
+    }
+
+    @Test
+    void usesExplicitTitleCriteriaAndKeepsMissingRequiredEvidenceOpen() {
+        var profile = profile(OTHER_INCOME, true, new Preferences.Criteria(null,
+                List.of("tłumaczenie", "techniczne"), null, List.of("bezpłatne")));
+        var profiles = Map.of(OTHER_INCOME, profile);
+
+        assertThat(LeadProfilePreview.review("Tłumaczenie techniczne", profiles).group()).isEqualTo(PRELIMINARY_INTEREST);
+        assertThat(LeadProfilePreview.review("Tłumaczenie", profiles).group()).isEqualTo(NEEDS_INFORMATION);
+        var excluded = LeadProfilePreview.review("Bezpłatne tłumaczenie techniczne", profiles);
+        assertThat(excluded.group()).isEqualTo(OTHER);
+        assertThat(excluded.reason()).isEqualTo(TITLE_EXCLUDED);
+        assertThat(LeadProfilePreview.review("Tłumaczenie bezpłatnego dokumentu", profiles).group())
+                .isEqualTo(NEEDS_INFORMATION);
+    }
+
+    @Test
+    void validatesBoundedOptionsAndAcceptsLiteralFilterText() {
+        var defaults = GmailLeadPreview.Filters.parse();
+        assertThat(defaults.limit()).isEqualTo(25);
+        assertThat(defaults.offset()).isZero();
+        var filters = GmailLeadPreview.Filters.parse("--title", " Java Developer ", "--company", "Example_%",
+                "--limit", "100", "--offset", "25");
+        assertThat(filters.title()).isEqualTo("Java Developer");
+        assertThat(filters.company()).isEqualTo("Example_%");
+        assertThat(filters.limit()).isEqualTo(100);
+        assertThat(filters.offset()).isEqualTo(25);
+
+        for (String[] invalid : List.of(new String[]{"--limit", "101"}, new String[]{"--limit", "0"},
+                new String[]{"--offset", "-1"}, new String[]{"--title"}, new String[]{"--unknown", "value"},
+                new String[]{"--source", "indeed", "--source", "linkedin"})) {
+            assertThatIllegalArgumentException().isThrownBy(() -> GmailLeadPreview.Filters.parse(invalid));
+        }
+    }
+
+    private static SearchProfile.Settings profile(SearchProfile.Key key, boolean enabled, Preferences.Criteria criteria) {
+        return new SearchProfile.Settings(1, "Fixture", enabled, Preferences.Priority.MEDIUM, List.of(key), criteria, null);
+    }
+}

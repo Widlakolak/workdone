@@ -252,7 +252,7 @@ Do zgłoszenia diagnostycznego wystarczą liczniki, kod przyczyny oraz zgłoszon
 status HTTP i opis problemu z odpowiedzią. Raport używa wyłącznie liczników,
 stałych kodów i numerycznego statusu HTTP.
 
-Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
+Pierwsza próba importu Indeed objęła 15 wiadomości i 41 wystąpień ofert.
 Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
 
 Test wszystkich czterech źródeł z atrapą Gmaila tworzy i usuwa własną bazę na tym samym lokalnym
@@ -261,6 +261,60 @@ serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
 `docker stop workdone-gmail-import-db` i wznowić go poleceniem
 `docker start workdone-gmail-import-db`.
+
+## Lokalny przegląd leadów (09B.20)
+
+Wyniki odbioru rzeczywistych alertów w izolowanej bazie:
+
+| Źródło | Wiadomości | Leady |
+| --- | ---: | ---: |
+| Indeed | 30 | 29 |
+| LinkedIn | 10 | 51 |
+| No Fluff Jobs | 9 | 45 |
+| Just Join IT | 12 | 37 |
+| **Łącznie** | **61** | **162** |
+
+W katalogu `backend` użyj tych samych trzech zmiennych `WORKDONE_GMAIL_DB_*`
+co przy imporcie. Podgląd łączy się z `workdone_gmail_import` pod `127.0.0.1`
+i wykonuje kwerendy w transakcji tylko do odczytu.
+
+```powershell
+.\gradlew.bat -q gmailLeadPreview
+.\gradlew.bat -q gmailLeadPreview --args='--source linkedin --title "Java Developer" --location Warsaw --limit 20'
+.\gradlew.bat -q gmailLeadPreview --args='--help'
+```
+
+Wszystkie podane filtry obowiązują jednocześnie. `--source` przyjmuje
+dokładny identyfikator źródła, a `--external-id` dokładny identyfikator
+oferty w źródle. `--title`, `--company`, `--location` i `--url`
+wyszukują dosłowny fragment bez rozróżniania wielkości liter. Zapisany
+kanoniczny URL i stan leadu są widoczne w lokalnym raporcie JSON.
+
+Strona zawiera domyślnie 25 leadów w stanie `UNVERIFIED_INCOMPLETE`.
+`--limit` dopuszcza od 1 do 100. Kolejność wyznaczają źródło i identyfikator
+oferty. Wartość `nextOffset` przekaż jako `--offset` przy tych samych
+filtrach. Przeglądaj podczas przerwy w imporcie, aby kolejne strony
+obejmowały ten sam zbiór leadów.
+
+- `PRELIMINARY_INTEREST` oznacza dodatni sygnał roli lub kryterium w tytule
+  dla przynajmniej jednego włączonego profilu.
+- `OTHER` oznacza rozpoznaną inną rolę lub wyłączenie widoczne w tytule.
+  Lead pozostaje dostępny do ręcznego przeglądu.
+- `NEEDS_INFORMATION` obejmuje m.in. niejednoznaczne tytuły i brak
+  włączonych profili w aktywnej konfiguracji lokalnej bazy.
+
+Podgląd używa rewizji przypiętych do aktywnej konfiguracji w tej bazie.
+Jeśli baza zawiera tylko wyniki importu, wszystkie leady trafią do
+`NEEDS_INFORMATION`. Tytuł może dać wstępny sygnał zainteresowania, a
+opis, wymagania, wynagrodzenie i warunki współpracy pozostają do sprawdzenia.
+Podgląd działa bez OAuth, migracji, oceny punktowej, AI i powiadomień.
+
+Test podglądu tworzy osobną bazę z danymi syntetycznymi. Uruchom go przy
+gotowym lokalnym kontenerze.
+
+```powershell
+.\gradlew.bat gmailIndeedPostgresTest --tests '*GmailLeadPreviewPostgresTest'
+```
 
 ## Kolejne etapy
 
