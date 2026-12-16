@@ -23,6 +23,18 @@ zapisu. Zwraca niepełne dane do przeglądu, nie JobOfferRecord.
 
 Testy wykorzystują syntetyczne HTML i identyfikatory, bez prywatnej poczty.
 
+## Parser LinkedIn (09B.12)
+
+`LinkedInJobAlertParser` przyjmuje zdekodowany HTML od
+`jobs-noreply@linkedin.com` i `jobalerts-noreply@linkedin.com`.
+Odczytuje tytuły z kart `job-card`, `featured-saved-job-job-card` i
+`other-saved-jobs-job-card-*`. Akapit w formacie „Firma · Lokalizacja”
+dostarcza metadanych. Brakujące wartości pozostają nieznane.
+Z linku HTTPS do `www.linkedin.com/comm/jobs/view/{id}` zachowuje numeryczne
+ID i buduje adres `https://www.linkedin.com/jobs/view/{id}`. Stosuje
+takie same limity oraz zasady obsługi powtórzeń i konfliktów jak parser Indeed.
+Parser działa lokalnie na przekazanej treści HTML.
+
 ## Prywatna próba Gmail (09B.6/09B.7)
 
 Właściciel aplikacji potwierdził lokalnie odczyt etykiety, odświeżenie OAuth i
@@ -137,6 +149,9 @@ Błąd odczytu listy, zapisu do bazy albo obsługi kursora kończy polecenie
 kodem 1 i licznikiem błędów. Wcześniej zatwierdzone wiadomości pozostają
 w bazie. Leady zostają w stanie `UNVERIFIED_INCOMPLETE`.
 
+Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
+Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
+
 Test z syntetycznym Gmailem tworzy i usuwa własną bazę na tym samym lokalnym
 serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 `backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
@@ -152,8 +167,8 @@ pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
    Etykieta nie ogranicza sama w sobie uprawnień tokena OAuth.
 2. Prywatna próba odczytu ograniczonej liczby rzeczywistych alertów,
    raport rozpoznanych/nieobsługiwanych wiadomości bez ich treści i sekretów.
-3. Odbiór przed włączeniem produkcyjnym. Kolejne parsery LinkedIn,
-   Just Join IT i No Fluff Jobs po sprawdzeniu ich formatów i warunków.
+3. Odbiór przed włączeniem produkcyjnym. Kolejne parsery Just Join IT
+   i No Fluff Jobs po sprawdzeniu ich formatów i warunków.
 
 Gmail połączony z ChatGPT nie zapewnia tokena działającej aplikacji.
 Nie zapisujemy prywatnych wiadomości ani tokenów w repozytorium lub logach.
