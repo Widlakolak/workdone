@@ -177,6 +177,7 @@ mapOf(
     "gmailIndeedImport" to "indeed",
     "gmailLinkedInImport" to "linkedin",
     "gmailNoFluffJobsImport" to "nofluffjobs",
+    "gmailJustJoinItImport" to "justjoinit",
 ).forEach { (taskName, portal) ->
     tasks.register<JavaExec>(taskName) {
         description = "Manually imports bounded Gmail alerts from $portal into the isolated local V25 database"
@@ -188,7 +189,7 @@ mapOf(
 }
 
 tasks.register<Test>("gmailIndeedPostgresTest") {
-    description = "Verifies Indeed, LinkedIn and No Fluff Jobs imports with a Gmail stub and a disposable local PostgreSQL database"
+    description = "Verifies Indeed, LinkedIn, No Fluff Jobs and Just Join IT imports with a Gmail stub and a disposable local PostgreSQL database"
     group = "verification"
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath

@@ -59,6 +59,7 @@ class GmailAlertImportPostgresTest {
     private static final EmailAlertParser LINKEDIN = new LinkedInJobAlertParser();
     private static final EmailAlertParser NO_FLUFF_JOBS = new NoFluffJobsAlertParser();
     private static final String NO_FLUFF_JOBS_SENDER = "notifications@nofluffjobs.com";
+    private static final EmailAlertParser JUST_JOIN_IT = new JustJoinItAlertParser();
 
     private static AnnotationConfigApplicationContext database;
     private static JdbcTemplate jdbc;
@@ -233,6 +234,74 @@ class GmailAlertImportPostgresTest {
         assertThat(jdbc.queryForMap("""
                 SELECT canonical_url, title, company, location, state
                 FROM email_alert_lead WHERE provider_namespace='nofluffjobs'
+                """)).containsEntry("canonical_url", url)
+                .containsEntry("title", "Java Engineer").containsEntry("company", "Example Co")
+                .containsEntry("location", "Warsaw").containsEntry("state", "UNVERIFIED_INCOMPLETE");
+    }
+
+    @Test
+    void importsBothJustJoinItSendersAndResumesWithoutRefetchingCompletedMessages() throws IOException {
+        var linkedInCursor = temp.resolve("cursor.linkedin");
+        var noFluffJobsCursor = temp.resolve("cursor.nofluffjobs");
+        var justJoinItCursor = temp.resolve("cursor.justjoinit");
+        String indeedState = MAILBOX + ":1\nv2\nindeed-page";
+        String linkedInState = "linkedin:" + MAILBOX + ":1\nv2\nlinkedin-page";
+        String noFluffJobsState = "nofluffjobs:" + MAILBOX + ":1\nv2\nnfj-page";
+        Files.writeString(cursorFile, indeedState);
+        Files.writeString(linkedInCursor, linkedInState);
+        Files.writeString(noFluffJobsCursor, noFluffJobsState);
+
+        String slug = "example-java-engineer";
+        String url = "https://justjoin.it/job-offer/" + slug;
+        String html = """
+                <a href="%s?utm_source=%s#apply">
+                  <p class="offer-title">Java Engineer</p>
+                  <p class="company-name">Example Co</p>
+                  <p class="company-city">Warsaw</p>
+                </a>
+                """;
+        jdbc.update("""
+                INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title)
+                VALUES ('nofluffjobs', ?, ?, 'No Fluff Jobs lead')
+                """, slug, "https://nofluffjobs.com/pl/job/" + slug);
+
+        String[] ids = messageIds("jji-", 6);
+        openMailbox();
+        listFor(JUST_JOIN_IT, null, null, ids);
+        for (int i = 0; i < 5; i++) {
+            body(ids[i], "no-reply@justjoin.it", "text/html", html.formatted(url, "alert"));
+        }
+        var first = run(JUST_JOIN_IT);
+        assertThat(first.bodyFetches()).isEqualTo(5);
+        assertThat(first.bodyLimitReached()).isOne();
+        assertThat(first.inserted()).isOne();
+        assertThat(first.duplicates()).isEqualTo(4);
+        assertThat(Files.readString(justJoinItCursor)).startsWith("justjoinit:" + MAILBOX + ":1\nv2\n");
+
+        openMailbox();
+        listFor(JUST_JOIN_IT, null, null, ids);
+        body(ids[5], "jobs@hello.justjoin.it", "text/html", html.formatted(url, "recommendation"));
+        var resumed = run(JUST_JOIN_IT);
+        assertThat(resumed.alreadyProcessed()).isEqualTo(5);
+        assertThat(resumed.bodyFetches()).isOne();
+        assertThat(resumed.duplicates()).isOne();
+        assertThat(justJoinItCursor).doesNotExist();
+
+        openMailbox();
+        listFor(JUST_JOIN_IT, null, null, ids);
+        var replay = run(JUST_JOIN_IT);
+        assertThat(replay.alreadyProcessed()).isEqualTo(6);
+        assertThat(replay.bodyFetches()).isZero();
+
+        assertThat(Files.readString(cursorFile)).isEqualTo(indeedState);
+        assertThat(Files.readString(linkedInCursor)).isEqualTo(linkedInState);
+        assertThat(Files.readString(noFluffJobsCursor)).isEqualTo(noFluffJobsState);
+        assertThat(jdbc.queryForList(
+                "SELECT provider_namespace FROM email_alert_lead WHERE external_id=?", String.class, slug))
+                .containsExactlyInAnyOrder("nofluffjobs", "justjoinit");
+        assertThat(jdbc.queryForMap("""
+                SELECT canonical_url, title, company, location, state
+                FROM email_alert_lead WHERE provider_namespace='justjoinit'
                 """)).containsEntry("canonical_url", url)
                 .containsEntry("title", "Java Engineer").containsEntry("company", "Example Co")
                 .containsEntry("location", "Warsaw").containsEntry("state", "UNVERIFIED_INCOMPLETE");
@@ -435,6 +504,7 @@ class GmailAlertImportPostgresTest {
             case "indeed" -> "from:donotreply@jobalert.indeed.com";
             case "linkedin" -> "from:jobs-noreply@linkedin.com OR from:jobalerts-noreply@linkedin.com";
             case "nofluffjobs" -> "from:notifications@nofluffjobs.com";
+            case "justjoinit" -> "from:no-reply@justjoin.it OR from:jobs@hello.justjoin.it";
             default -> throw new IllegalArgumentException("Unexpected source: " + parser.providerNamespace());
         };
         String url = GMAIL + "/messages?labelIds=Label_fixture&q=" + URLEncoder.encode(senderQuery, StandardCharsets.UTF_8)

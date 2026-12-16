@@ -55,7 +55,8 @@ Obowiązują limity 256 Ki jednostek UTF-16 na HTML, 100 kart na wiadomość,
 8192 znaków na link, 2000 bajtów na zdekodowany adres i 255 znaków na slug.
 Powtórzenia tej samej karty są scalane, a sprzeczne karty o tym samym
 slugu są pomijane. Testy używają wyłącznie syntetycznych kart i linków.
-Parser nie wykonuje żądań sieciowych ani nie jest podłączony do importu Gmail.
+Parser działa lokalnie na przekazanym HTML. Ręczny import Gmail
+korzysta z niego od 09B.17.
 
 ## Parser Just Join IT (09B.18)
 
@@ -74,7 +75,8 @@ danych dla tego samego sluga są pomijane.
 Obowiązują limity 256 Ki jednostek UTF-16 na HTML, 100 kart na wiadomość,
 2000 bajtów UTF-8 na adres, 255 znaków na slug, 240 jednostek UTF-16 na
 tytuł i 160 na każde pole metadanych. Testy używają syntetycznych kart obu
-typów. Parser działa bez połączeń sieciowych i bez integracji z Gmail.
+typów. Parser działa lokalnie na przekazanym HTML. Ręczny import Gmail
+korzysta z niego od 09B.19.
 
 ## Prywatna próba Gmail (09B.6/09B.7)
 
@@ -121,7 +123,7 @@ na masowy import, dalsze wykorzystanie lub przekazanie danych Gmail do AI.
 
 `JdbcEmailAlertStore` sprawdza zakończone przetwarzanie po stałym logicznym
 aliasie skrzynki, SHA-256 ID wiadomości Gmail i wersji wybranego parsera.
-ID Gmail identyfikuje wiadomość w obrębie skrzynki. Oba źródła używają
+ID Gmail identyfikuje wiadomość w obrębie skrzynki. Wszystkie źródła używają
 tego samego klucza V25, a wersja Indeed pozostaje równa 1.
 Podniesienie wersji otwiera ponowną próbę dla tego samego ID. Wcześniejszy
 wynik pozostaje dostępny pod dotychczasową wersją, a klucze leadów są wspólne
@@ -140,12 +142,13 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
-## Ręczny import Gmail na Windows (09B.13, 09B.15, 09B.17)
+## Ręczny import Gmail na Windows (09B.13, 09B.15, 09B.17, 09B.19)
 
-`gmailIndeedImport`, `gmailLinkedInImport` i `gmailNoFluffJobsImport` zapisują wyniki przez
+`gmailIndeedImport`, `gmailLinkedInImport`, `gmailNoFluffJobsImport` i
+`gmailJustJoinItImport` zapisują wyniki przez
 `JdbcEmailAlertStore.complete()`. Wybór źródła ustala listę dozwolonych
 nadawców, parser i jego wersję oraz `provider_namespace` leadów
-(`indeed`, `linkedin` lub `nofluffjobs`). Wszystkie trzy polecenia korzystają z tej samej etykiety
+(`indeed`, `linkedin`, `nofluffjobs` lub `justjoinit`). Wszystkie cztery polecenia korzystają z tej samej etykiety
 `WorkDone/Oferty`, obsługi MIME, zakresu Gmail i transportu. Nadawca jest
 sprawdzany ponownie po pobraniu wiadomości. `gmailIndeedProbe` pozostaje
 sondą odczytu Indeed.
@@ -172,13 +175,15 @@ $env:WORKDONE_GMAIL_DB_PASSWORD = 'fixture'
 .\gradlew.bat -q gmailIndeedImport
 .\gradlew.bat -q gmailLinkedInImport
 .\gradlew.bat -q gmailNoFluffJobsImport
+.\gradlew.bat -q gmailJustJoinItImport
 ```
 
 Używaj dotychczasowego aliasu i ścieżki kursora dla tej samej pary skrzynki
 i bazy. Indeed wznawia pracę z istniejącego pliku wskazanego przez
-`WORKDONE_GMAIL_IMPORT_CURSOR_FILE`. LinkedIn dopisuje `.linkedin`, a No Fluff Jobs
-`.nofluffjobs`. W przykładzie są to pliki `indeed-local.cursor.linkedin`
-i `indeed-local.cursor.nofluffjobs`. Każde źródło ma własny plik blokady.
+`WORKDONE_GMAIL_IMPORT_CURSOR_FILE`. LinkedIn dopisuje `.linkedin`, No Fluff Jobs
+`.nofluffjobs`, a Just Join IT `.justjoinit`. W przykładzie są to pliki
+`indeed-local.cursor.linkedin`, `indeed-local.cursor.nofluffjobs` i
+`indeed-local.cursor.justjoinit`. Każde źródło ma własny plik blokady.
 Katalog plików musi już istnieć. Trzymaj
 pliki kursora i plik OAuth poza repozytorium i logami.
 
@@ -210,6 +215,8 @@ Remove-Item -LiteralPath $env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE -ErrorAction Sil
 Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.linkedin" -ErrorAction SilentlyContinue
 # No Fluff Jobs
 Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.nofluffjobs" -ErrorAction SilentlyContinue
+# Just Join IT
+Remove-Item -LiteralPath "$env:WORKDONE_GMAIL_IMPORT_CURSOR_FILE.justjoinit" -ErrorAction SilentlyContinue
 ```
 
 Raport zawiera zagregowane liczniki. `fetchErrors` i `rejected` dotyczą
@@ -248,7 +255,7 @@ stałych kodów i numerycznego statusu HTTP.
 Odbiór importu Indeed objął 15 wiadomości i 41 wystąpień ofert.
 Zapisano 19 leadów i rozpoznano 22 duplikaty. Liczba błędów i konfliktów wyniosła 0.
 
-Test wszystkich trzech źródeł z atrapą Gmaila tworzy i usuwa własną bazę na tym samym lokalnym
+Test wszystkich czterech źródeł z atrapą Gmaila tworzy i usuwa własną bazę na tym samym lokalnym
 serwerze z testowym użytkownikiem `postgres` i hasłem `fixture`. Z katalogu
 `backend` uruchom `.\gradlew.bat gmailIndeedPostgresTest`. Test nie odczytuje
 pliku OAuth. Po zakończeniu pracy można zatrzymać kontener poleceniem
