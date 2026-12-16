@@ -102,10 +102,10 @@ class RegressionModeTest(unittest.TestCase):
 
     def test_database_selection(self):
         cases = [
-            ("pull_request", {"postgres": "17"}, ["15.4"]),
-            ("push", {"postgres": "both"}, ["15.4"]),
-            ("schedule", {"postgres": "17"}, ["15.4"]),
-            ("workflow_dispatch", {}, ["15.4"]),
+            ("pull_request", {"postgres": "15.4"}, ["17"]),
+            ("push", {"postgres": "both"}, ["17"]),
+            ("schedule", {"postgres": "15.4"}, ["17"]),
+            ("workflow_dispatch", {}, ["17"]),
             ("workflow_dispatch", {"postgres": "15.4"}, ["15.4"]),
             ("workflow_dispatch", {"postgres": "17"}, ["17"]),
             ("workflow_dispatch", {"postgres": "17-legacy-cache"}, ["17"]),

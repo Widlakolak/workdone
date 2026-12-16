@@ -332,10 +332,12 @@ sh infra/smoke-test.sh --mode full workdone-local:smoke \
   ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7 0.5.1
 ```
 
-Oba wywołania używają PostgreSQL 15.4 z pgvector 0.5.1. Pełny tryb
-wymaga także dostępności przypiętych historycznych obrazów. Opcjonalny
-przebieg zgodności używa PostgreSQL 17 z pgvector 0.8.2 oraz przypiętym
-obrazem z workflow. Tryb 17 obejmuje też [próbę migracji logicznej 07A](pg17/README.md).
+Pierwszy przykład używa domyślnego PG17.10 z pgvector 0.8.2. Drugi sprawdza
+zgodność z PG15.4 i pgvector 0.5.1. Dla pełnego testu PG17 pomiń oba
+argumenty po nazwie backendu. Na obu wersjach tryb full wymaga przypiętych
+obrazów backendu V8-V12 i odtwarza kopie na tej samej wersji PostgreSQL.
+W CI tylko pełna regresja PG17 obejmuje też [próbę migracji logicznej 07A](pg17/README.md).
+PG15 jest w niej źródłem migracji. Tryb standard pomija tę próbę.
 
 CI dobiera zakres z różnicy względem bazy PR lub początku aktualizacji
 `main`. Zmiana infrastruktury, workflow, zależności, zasobów Springa,
@@ -347,14 +349,15 @@ w tych pakietach oraz sondy PostgreSQL uruchamiają pełny tryb. Nieznane
 przeniesionego pliku są brane pod uwagę. Szczegóły znajdują się w
 [`ci-regression-mode.py`](ci-regression-mode.py).
 
-Pull requesty, push do `main` i harmonogram używają wyłącznie PostgreSQL
-15.4. Harmonogram wybiera pełny zakres. Aby uruchomić pełną regresję
+Pull requesty, push do `main` i harmonogram wybierają regresję PostgreSQL
+17. Harmonogram wybiera pełny zakres. Aby uruchomić pełną regresję
 ręcznie, wybrać **Actions → Verify and publish WorkDone → Run workflow**.
-Pole `postgres` ma opcje `15.4` (domyślna), `17` i `both`.
+Pole `postgres` ma opcje `17` (domyślna), `15.4` i `both`.
+Osobny wariant `17-legacy-cache` ogranicza regresję do próby LEGACY bez 07A.
 Ręczne i tygodniowe przebiegi kończą się na weryfikacji.
 
-W każdym przebiegu zadanie `build` uruchamia również `aiBudgetPostgresTest` i `notificationPostgresTest`
-na osobnym kontenerze PostgreSQL 15.4 z pgvector 0.5.1. Testy tworzą własną
+W każdym przebiegu zadanie `build` uruchamia również `aiBudgetPostgresTest`, `notificationPostgresTest` i `gmailIndeedPostgresTest`
+na osobnym kontenerze PostgreSQL 17.10 z pgvector 0.8.2. Testy tworzą własną
 bazę i korzystają z lokalnych atrap HTTP. Wybór wersji w macierzy dotyczy
 regresji Compose. Nie wyłącza testów budżetu, cache i outboxa. Błąd startu kontenera lub
 jednego z tych testów przerywa build i blokuje pozytywny wynik kontroli `test`.
@@ -937,7 +940,7 @@ decyzji z rozliczeniem i retencją. Każdy zestaw ma obowiązkowy w CI tag
 ```sh
 docker run --rm -d --name workdone-budget-test -p 127.0.0.1:55439:5432 \
   -e POSTGRES_PASSWORD=fixture \
-  ankane/pgvector@sha256:d3a9d8ac27bb7e05e333ef25b634d2625adaa85336ab729954b9e94859bf6fa7
+  pgvector/pgvector@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
 docker exec workdone-budget-test pg_isready -U postgres -h 127.0.0.1
 # Gdy serwer przyjmuje połączenia
 (cd backend && bash gradlew build aiBudgetPostgresTest)

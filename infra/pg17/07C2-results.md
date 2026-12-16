@@ -1,7 +1,7 @@
 # 07C.2 — przełączenie produkcji na PostgreSQL 17
 
 **GO — przełączenie i odbiór startowy zakończone 15.12.2026 o 00:31 CET.**
-07C.3 (stabilizacja) pozostaje otwarty. Nie jest to odbiór jakości HNSW.
+Późniejszy [odbiór 07C.3 był warunkowy](07C3-results.md). Nie jest to odbiór jakości HNSW.
 
 ## Wdrożone wersje i zakres
 
@@ -106,7 +106,9 @@ od startu procesu jest oczekiwany.
   konfiguracji. Nie publikować sekretów, dumpów ani prywatnych danych.
   Druga kopia dumpa nie zastępuje niezależnej kopii poza QNAP.
 
-## 07C.3 — stabilizacja (otwarte)
+## 07C.3 — plan stabilizacji z dnia przełączenia
+
+Poniżej stan z 15.12. [Wyniki z 16.12 i dalsze kontrole](07C3-results.md).
 
 Przez co najmniej 24 h od wznowienia pracy obserwować kolejne automatyczne
 cykle; pierwszy planowany 15.12.2026 o 02:00 CET. Nie wymuszać ponownej

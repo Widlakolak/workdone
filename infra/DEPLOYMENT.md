@@ -285,9 +285,9 @@ Odrębny odbiór MVP obejmuje parser CV w wersji
 Rzeczywisty dostęp do Freelancehunt oraz wybranych tablic pracodawców,
 odpowiedzi i warunki retencji podlegają potwierdzeniu podczas odbioru MVP.
 
-Domyślna regresja CI używa PostgreSQL 15.4 i pgvector 0.5.1. Opcja
-`postgres` ręcznego przebiegu umożliwia pełny test PostgreSQL 17 lub
-wybór `17-legacy-cache` dla samego scoringu LEGACY z gotowych wektorów.
+Domyślna regresja CI i integracje backendu używają PG17.10 z pgvector 0.8.2.
+[Ręczny wybór wersji](PERSISTENCE.md#testy) umożliwia też regresję Compose
+na PG15.4, na obu wersjach lub osobną próbę lokalnej inferencji LEGACY na PG17.
 07A zakończono, a [07B zaliczono na QNAP](pg17/README.md#wyniki-07b-z-14122026).
 Po [NO-GO pierwszego odbioru z 14.12.2026](pg17/07C1-results.md)
 zatwierdzono podział. [07C.1A](pg17/07C1A.md#raport-07c1a-na-qnap)
@@ -304,9 +304,10 @@ wznowieniu zapisów](pg17/README.md#rollback), bez bezpośredniego downgrade.
 Podczas przełączenia zastosowano kontrole przez Docker bez zmiany
 uprawnień klastra. Skrypt `deploy.sh` obsługuje teraz odczyt wersji z
 potwierdzonego kontenera przy niedostępnym PGDATA; odbiór tej poprawki na
-QNAP pozostaje do wykonania. Stabilizacja 07C.3 trwa, a 07C.1B pozostaje odłożony z
+QNAP pozostaje do wykonania. [Raport warunkowy 07C.3 i instrukcja odbioru 07C.4](pg17/07C3-results.md).
+07C.1B pozostaje odłożony z
 [pełnymi wymaganiami HNSW](pg17/README.md#kryteria-przed-pomiarem)
-przed ewentualną aktywacją. Domyślna wersja CI nadal pozostaje PG15.
+przed ewentualną aktywacją.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
 
