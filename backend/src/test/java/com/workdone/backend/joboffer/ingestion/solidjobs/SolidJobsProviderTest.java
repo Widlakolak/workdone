@@ -45,6 +45,54 @@ class SolidJobsProviderTest {
     private final ProviderRunMetrics metrics = new ProviderRunMetrics();
 
     @Test
+    void deduplicatesPolandCountryCodeWithoutSendingItAsACity() {
+        var provider = provider(List.of("IT"), List.of(), List.of());
+        http.expect(request -> assertThat(request.getURI().getQuery()).doesNotContain("search.cities"))
+                .andRespond(page(0, 0, ""));
+        var criteria = List.of(new SearchContext(List.of("qa"), "PL", true, 25, null),
+                new SearchContext(List.of("qa"), "Poland", false, 25, null));
+        var request = new SearchPlanner.Request(provider, criteria);
+        assertThat(provider.fetchPlanned(request, metrics)).isEmpty();
+        assertThat(row().counts()).containsEntry(REQUESTS, 1L).containsEntry(DEDUPLICATED_REQUESTS, 1L);
+        http.verify();
+    }
+
+    @Test
+    void interleavesDivisionsAndRecordsEquivalentProfilesOnlyWhenThePollRuns() {
+        var provider = provider(List.of("IT", "Engineering", "Marketing", "Sales"), List.of("qa"), List.of());
+        expect("IT", 0, page(0, 0, ""));
+        expect("IT", 0, page(0, 0, ""), "search.cities=Warsaw");
+        expect("Engineering", 0, page(0, 0, ""));
+        expect("Engineering", 0, page(0, 0, ""), "search.cities=Warsaw");
+        var criteria = List.of(
+                structured(SearchProfile.Key.JAVA_BACKEND, "PL"),
+                structured(SearchProfile.Key.QA_TESTING, "Poland"),
+                structured(SearchProfile.Key.TECHNICAL_SUPPORT, "Warsaw"));
+        var request = SearchPlanner.plan(List.of(provider), criteria, metrics).getFirst();
+
+        provider.fetchPlanned(request, metrics);
+        http.verify();
+        assertThat(row().counts()).containsEntry(REQUESTS, 4L).containsEntry(ATTEMPTED_SEARCHES, 4L)
+                .containsEntry(DEDUPLICATED_REQUESTS, 2L);
+        assertThat(row().attemptedProfiles()).containsOnly(
+                java.util.Map.entry(SearchProfile.Key.JAVA_BACKEND, 2L),
+                java.util.Map.entry(SearchProfile.Key.QA_TESTING, 2L),
+                java.util.Map.entry(SearchProfile.Key.TECHNICAL_SUPPORT, 2L));
+
+        var next = new ProviderRunMetrics();
+        provider.fetchPlanned(SearchPlanner.plan(List.of(provider), criteria, next).getFirst(), next);
+        var blocked = next.snapshot().get(SolidJobsProvider.SOURCE).total();
+        assertThat(blocked.counts()).containsEntry(REQUESTS, 0L).containsEntry(ATTEMPTED_SEARCHES, 0L)
+                .containsEntry(COOLDOWN_SKIPS, 1L);
+        assertThat(blocked.attemptedProfiles()).isEmpty();
+    }
+
+    private static SearchContext structured(SearchProfile.Key profile, String market) {
+        return new SearchContext(List.of("qa"), market, false, 25, null, SearchContext.Target.EMPLOYMENT,
+                profile, Preferences.Priority.MAIN, 0);
+    }
+
+    @Test
     void mapsPayAlternativesAndRetainsPolishSourceFacts() {
         var provider = provider(List.of("IT"), List.of(), List.of("Regular", "Senior"));
         expect("IT", 0, page(0, 1, """

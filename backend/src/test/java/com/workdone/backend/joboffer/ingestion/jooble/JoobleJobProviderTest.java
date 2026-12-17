@@ -5,10 +5,15 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics;
+import com.workdone.backend.common.util.ProviderPollStore;
+import com.workdone.backend.configuration.Preferences.Priority;
+import com.workdone.backend.configuration.SearchProfile.Key;
+import com.workdone.backend.joboffer.ingestion.SearchPlanner;
 import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,6 +56,64 @@ class JoobleJobProviderTest {
         mockServer = MockRestServiceServer.bindTo(restClientBuilder).build();
 
         joobleProvider = new JoobleJobProvider(restClientBuilder, properties, joobleMapper, callExecutor);
+    }
+
+    @Test
+    void rotatesAcrossActualFirstPagesWhenPaginationConsumesTheHttpBudget() {
+        var history = new java.util.HashMap<String, ProviderPollStore.SearchAttempt>();
+        var store = org.mockito.Mockito.mock(ProviderPollStore.class);
+        org.mockito.Mockito.when(store.searchAttempts("JOOBLE")).thenAnswer(call -> Map.copyOf(history));
+        var order = new java.util.ArrayList<SearchContext>();
+        for (var profile : Key.values()) {
+            var priority = profile == Key.QA_TESTING ? Priority.MAIN : Priority.LOW;
+            for (int slot = 0; slot < 2; slot++) {
+                order.add(new SearchContext(List.of(profile.name(), "related role"), "City " + slot,
+                        false, 100, null, SearchContext.Target.EMPLOYMENT, profile, priority, slot));
+            }
+        }
+        // One successful logical search uses three pages even when few results are mapped.
+        var attempted = new java.util.HashSet<String>();
+        var tick = new java.util.concurrent.atomic.AtomicLong();
+        org.mockito.Mockito.doAnswer(call -> {
+            Map<String, String> attempts = call.getArgument(1);
+            var time = java.time.Instant.EPOCH.plusSeconds(tick.incrementAndGet());
+            attempts.forEach((slot, signature) -> {
+                history.put(slot, new ProviderPollStore.SearchAttempt(signature, time));
+                attempted.add(slot);
+            });
+            return null;
+        }).when(store).recordSearchAttempts(org.mockito.ArgumentMatchers.eq("JOOBLE"), org.mockito.ArgumentMatchers.anyMap());
+
+        for (int cycle = 0; cycle < 9; cycle++) {
+            mockServer.reset();
+            var metrics = new ProviderRunMetrics();
+            var plan = SearchPlanner.plan(List.of(joobleProvider), order, metrics, store);
+            assertThat(plan).hasSize(4);
+            if (cycle == 0) assertThat(plan.getFirst().query().profile()).isEqualTo(Key.QA_TESTING);
+            if (cycle == 1) assertThat(plan.getFirst().query().profile()).isEqualTo(Key.FULL_STACK);
+            for (var request : plan.subList(0, 2)) {
+                var query = request.query();
+                for (int page = 1; page <= 3; page++) {
+                    mockServer.expect(requestTo("https://jooble.example.test/api/dummy-key-123"))
+                            .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.content().json("""
+                                    {"keywords":"%s, related role","location":"%s","page":%d,"ResultOnPage":50}
+                                    """.formatted(query.keywords().getFirst(), query.location(), page)))
+                            .andRespond(withSuccess("""
+                                    {"totalCount":100,"jobs":[{"id":%d,"title":"Fixture","link":"https://jobs.example.test/%d"}]}
+                                    """.formatted(page, page), MediaType.APPLICATION_JSON));
+                }
+            }
+            plan.forEach(request -> joobleProvider.fetchPlanned(request, metrics));
+            mockServer.verify();
+            assertThat(metrics.snapshot().get("JOOBLE").total().counts()).containsEntry(REQUESTS, 6L)
+                    .containsEntry(ATTEMPTED_SEARCHES, 2L);
+        }
+        assertThat(attempted).hasSize(18);
+        var changed = new SearchContext(List.of("new QA criteria"), "New market", false, 100, null,
+                SearchContext.Target.EMPLOYMENT, Key.QA_TESTING, Priority.MAIN, 1);
+        var changedCriteria = List.of(order.get(Key.QA_TESTING.ordinal() * 2), changed);
+        var changedPlan = SearchPlanner.plan(List.of(joobleProvider), changedCriteria, new ProviderRunMetrics(), store);
+        assertThat(changedPlan).extracting(SearchPlanner.Request::query).containsExactly(changed, changedCriteria.getFirst());
     }
 
     @Test

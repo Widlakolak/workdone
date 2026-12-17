@@ -214,3 +214,15 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
 Kolejność 08 → 09 → 10 → 11 jest priorytetem, ale pomiary jakości i
 zasięgu mogą być wykonywane równolegle. Każdy etap ma mały zakres,
 mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury „na zapas”.
+
+
+## Application Assistance
+
+Dla rekomendowanej oferty wybierz konkretne CV i odpowiednią wersję językową.
+Zaproponuj dodatkowe dokumenty, takie jak certyfikat kursu Java lub materiały
+z LinkedIn, gdy pomagają odpowiedzieć na wymagania oferty. Wyjaśnij wybór
+i dodaj wskazówki do aplikacji w prywatnym powiadomieniu Discord.
+
+Profile wyszukiwania opisują obszary zawodowe. Kandydat ma obecnie dziewięć
+dokumentów różnych typów, a liczba profili jest od nich niezależna. Etap
+wymaga osobnego projektu wykorzystania dokumentów w rekomendacji.

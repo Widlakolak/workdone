@@ -8,7 +8,7 @@ lub rynków nie rozszerza planu. Pusty plan wstrzymuje pobrania i kolejkę.
 Słowa wychodzące pochodzą z konfiguracji właściciela. Ocena lokalna może
 użyć kilku profili dla jednej oferty. [Aktywacja planowania](MATCHING.md)
 
-Plan rozpatruje do 64 kryteriów. Na dostawcę przypadają najwyżej cztery
+Plan rozpatruje do 64 obsługiwanych kryteriów na dostawcę. Na dostawcę przypadają najwyżej cztery
 różne kombinacje parametrów wyszukiwania. Współdzielone zapytanie
 zachowuje wszystkie przypisane kryteria. SOLID.Jobs wyznacza cztery
 kombinacje po uwzględnieniu działów oraz parametrów wspólnej grupy.
@@ -16,6 +16,21 @@ Poprawne rekordy trafiają do trwałej obserwacji. Dotychczasowe filtry
 dopasowania i sygnały lokalizacji działają w cyklu przetwarzania.
 Aktywny profil kandydata nadal jest wymagany do pobrania zadań z kolejki.
 Limit pobrania z kolejki pozostaje równy 32.
+
+W trybie STRUCTURED_V1 dla zapytań zależnych od profilu pierwszeństwo ma
+profil najdłużej oczekujący na próbę HTTP. Przy równym czasie rozstrzyga
+priorytet od `MAIN` do `LOW`. Plan bierze po jednym kontekście z każdego
+profilu w kolejności od najdawniej odpytywanego, a następnie przechodzi
+do kolejnych kontekstów. SOLID.Jobs przeplata również działy. Jedno
+wykonane zapytanie pokrywa wszystkie równoważne kryteria. Plan pominięty
+przez limit HTTP, limit wyników lub okno odpytywania czeka na kolejne
+uruchomienie. Próba HTTP z błędem transportu również zużywa budżet.
+
+Migracja V26 dodaje historię prób do istniejącej tabeli okien dostawców.
+Osobne miejsca dla profilu, rynku i wariantu zapytania mają stałą liczbę.
+Odcisk kryteriów pozwala rozpoznać zmianę treści bez zapisu fraz do
+historii. Wyłączenie profilu usuwa go z planu. Historia działa po restarcie,
+a cykl LEGACY zachowuje dotychczasową kolejność.
 
 | Źródło | Zapytanie i ograniczenia | Dokumentacja |
 | --- | --- | --- |
@@ -26,6 +41,11 @@ Limit pobrania z kolejki pozostaje równy 32.
 | Remote OK | Opcjonalny ogólny feed `https://remoteok.com/remote-jobs.rss`; wyłączony domyślnie. Po 410 URL jest wstrzymywany do restartu procesu. Dawny adres kategorii Java wymagał przeglądu po 410. | [FAQ](https://www.remoteok.com/faq) · [Poradnik RSS](https://remoteok.featurebase.app/help/articles/3140840-is-there-an-api-or-rssjson-feed-of-remote-jobs) |
 | SOLID.Jobs | Publiczny REST `GET /public-api/offers/{division}`, wersja `1.0`, parametr `campaign`. Paginacja od zera, pełne frazy, miasta i poziomy doświadczenia. | [API ofert](https://solid.jobs/api-ofert-pracy) · [Oficjalny kontrakt i klienci](https://github.com/solid-company/solid-jobs-client/blob/521c92e7260311a4dccda2f0cf34dce5bace7691/README.pl.md) |
 | Freelancehunt | REST v2 `GET /projects` z tokenem konta, opcjonalnym filtrem `filter[skill_id]` i stronicowaniem od 1. Integracja włączana przez właściciela. | [Dokumentacja API](https://apidocs.freelancehunt.com/) · [Token konta](https://freelancehunt.com/my/api2) |
+
+Jooble pokazuje w kontrakcie frazy oddzielone przecinkiem. W STRUCTURED_V1
+wysyłamy taki format, zachowując frazy wielowyrazowe i ich kolejność.
+Dokumentacja nie określa zachowania operatorów AND lub OR. LEGACY nadal
+łączy słowa spacją. [Kontrakt Jooble](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation)
 
 Sprawdzono kontrakty publicznych repozytoriów Jobicy i Remotive. Proxy
 środowiska zablokowało bezpośrednie strony dokumentacji dostawców.
@@ -97,7 +117,8 @@ przed połączeniem z dostawcą. [Słowniki oficjalnego API](https://github.com/
 SOLID.Jobs pobiera sekwencyjnie najwyżej cztery kombinacje działu, miast
 i fraz oraz dwie strony po maksymalnie 25 ofert na kombinację. Limit to
 osiem prób HTTP, 120 zwróconych ofert na cykl, 1 MiB i 12 s na odpowiedź.
-Łączenie korzysta ze wspólnego limitu 5 s. Operacje obejmują wyłącznie
+Krajowe wartości PL, Polska i Poland pomijają parametr miasta. Nazwy miast
+nadal trafiają do `search.cities`. Łączenie korzysta ze wspólnego limitu 5 s. Operacje obejmują wyłącznie
 listę ofert. Po 429 wspólny transport używa ograniczonego `Retry-After`,
 a trwałe okno blokuje kolejną sesję pobrań. Błąd późniejszej strony
 zachowuje wcześniej zwrócone oferty. Powtórzenie strony albo niezgodność
@@ -265,7 +286,9 @@ pocztową natywnych alertów można ocenić w przyszłym etapie.
 `GET /api/admin/test/ingestion-metrics` pokazuje zapytania zaplanowane,
 zbędne i pominięte (`PLANNED_REQUESTS`, `DEDUPLICATED_REQUESTS`,
 `REQUESTS_OMITTED`, `COOLDOWN_SKIPS`), faktyczne żądania HTTP,
-wyniki HTTP i odczytane strony. Raport odróżnia wypisane w odpowiedzi
+wyniki HTTP i odczytane strony. `ATTEMPTED_SEARCHES` liczy zapytania
+kontekstowe STRUCTURED_V1 z co najmniej jedną próbą HTTP, a `attemptedProfiles`
+wskazuje pokryte profile bez zapisywania treści zapytań. Raport odróżnia wypisane w odpowiedzi
 rekordy, rekordy niepoprawne i pominięte oraz oferty trafiające do
 ingestii. Poprawna pusta tablica liczy się jako udana odpowiedź. SOLID.Jobs
 rejestruje ją także osobno w `EMPTY_RESPONSES`.

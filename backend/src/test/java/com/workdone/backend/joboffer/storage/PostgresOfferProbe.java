@@ -133,12 +133,17 @@ public final class PostgresOfferProbe {
                 probe.resumeNotificationBatch();
                 return;
             }
+            if (args.length == 1 && args[0].equals("provider-search-rotation")) {
+                probe.providerSearchRotation();
+                return;
+            }
             probe.activeIngestion();
             probe.freelanceRevisions();
             probe.employerRevisions();
             probe.identitiesAndRevisions();
             probe.claimsAndDecisions();
             probe.providerMetadataAndPolling();
+            probe.providerSearchRotation();
             probe.notificationGuards();
             probe.manualImports();
             probe.prepareNotificationBatch();
@@ -572,6 +577,35 @@ public final class PostgresOfferProbe {
         check(entry.offer().sourceUrl().equals(withAlias.sourceUrl()), "Latest actionable URL not stored");
         claims.forEach(claim -> check(store.finish(claim, result(90)).stored(), "Concurrent fixture completion failed"));
         check("APPLIED".equals(state(raw.sourceUrl(), "user_decision")), "Revision or completion reset APPLIED");
+    }
+
+    private void providerSearchRotation() throws Exception {
+        var windows = new ProviderPollStore(jdbc);
+        windows.reserve("SOLID_JOBS", Duration.ofHours(1));
+        var cooldownEnd = jdbc.queryForObject("SELECT next_at::text FROM provider_poll_window WHERE provider='SOLID_JOBS'", String.class);
+        windows.recordSearchAttempts("SOLID_JOBS", Map.of(
+                "JAVA_BACKEND/0/IT", "covered-alias-a", "QA_TESTING/0/IT", "covered-alias-b"));
+        var restarted = new ProviderPollStore(jdbc);
+        var solid = restarted.searchAttempts("SOLID_JOBS");
+        check(solid.size() == 2 && solid.get("JAVA_BACKEND/0/IT").attemptedAt()
+                .equals(solid.get("QA_TESTING/0/IT").attemptedAt()), "Equivalent queries did not share an attempt timestamp");
+        check(cooldownEnd.equals(jdbc.queryForObject(
+                "SELECT next_at::text FROM provider_poll_window WHERE provider='SOLID_JOBS'", String.class)),
+                "Recording a search modified the existing poll window");
+
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            for (var write : pool.invokeAll(List.<Callable<Void>>of(
+                    () -> { windows.recordSearchAttempts("JOOBLE", Map.of("QA_TESTING/0/", "first")); return null; },
+                    () -> { windows.recordSearchAttempts("JOOBLE", Map.of("JAVA_BACKEND/1/", "second")); return null; })))
+                write.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        var jooble = restarted.searchAttempts("JOOBLE");
+        check(jooble.size() == 2 && "first".equals(jooble.get("QA_TESTING/0/").signature())
+                && "second".equals(jooble.get("JAVA_BACKEND/1/").signature()), "Concurrent searches lost persisted history");
+        System.out.println("Provider search history survives a new store and preserves existing poll windows.");
     }
 
     private void providerMetadataAndPolling() throws Exception {

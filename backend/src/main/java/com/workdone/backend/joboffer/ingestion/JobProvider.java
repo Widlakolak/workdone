@@ -28,7 +28,14 @@ public interface JobProvider {
     default boolean plansOwnQueries() { return false; }
 
     default List<JobOfferRecord> fetchPlanned(SearchPlanner.Request request, ProviderRunMetrics metrics) {
-        return fetchOffers(request.query(), metrics);
+        if (!request.rotates()) return fetchOffers(request.query(), metrics);
+        var row = metrics.row(sourceName(), null);
+        long before = row.count(REQUESTS);
+        try {
+            return fetchOffers(request.query(), metrics);
+        } finally {
+            if (row.count(REQUESTS) > before) request.attempted(request.criteria(), "", row);
+        }
     }
 
     interface AvailabilityReporting extends JobProvider {

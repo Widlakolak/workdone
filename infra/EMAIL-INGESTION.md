@@ -773,3 +773,38 @@ alternatywę Java lub Kotlin i preferowany SQL. Żaden nie otrzymał profilu.
 To kontrola jednego mechanizmu błędu. Nie ustalono, ile z oryginalnych
 opisów było uciętych ani jak normalizacja zmieniłaby ich oceny.
 W żadnej próbie nie było prób AI ani wpisów w kolejce powiadomień.
+
+
+## 09B.27 - odbiór rzeczywistych opisów Greenhouse
+
+17 grudnia 2026 wykonano po jednym publicznym GET z `content=true` na
+dwóch tablicach sprawdzonych w 09B.24. Odpowiedzi zawierały 38 i 27 wpisów
+z opisem. W próbie wykorzystano istniejący mapper Greenhouse, ścieżkę
+STRUCTURED_V1 w `OfferIngestionOrchestrator` oraz zapis ocen w izolowanym
+PostgreSQL 17 z pgvector. Użyto lokalnego zatwierdzonego kontekstu
+kandydata i tego samego czasu oceny. Powtórzenie każdej wersji danych
+dało 65 duplikatów, zero konfliktów i zero nowych ocen. Każdy wariant
+zapisał po 65 rewizji ofert i ocen. Nie było prób AI ani wpisów w kolejce
+powiadomień.
+
+| Wariant tych samych 65 publikacji | Bez pasującego profilu | Do przeglądu w DIGEST | Do przeglądu w TRACKING |
+| --- | ---: | ---: | ---: |
+| Pełne odpowiedzi, mapper sprzed 09B.26 | 61 | 1 | 3 |
+| Pełne odpowiedzi, mapper 09B.26 | 61 | 1 | 3 |
+| Tylko pierwsza linia opisu | 61 | 0 | 4 |
+| Brak opisu | 61 | 0 | 4 |
+
+Po 09B.26 pozostałości znaczników HTML spadły z 17 do 0. Osiem
+zakodowanych opisów przekraczało wcześniejszy limit wejściowy 24 000
+znaków. Obecny mapper zwrócił opisy o długości od 3278 do 8357 znaków;
+wyodrębnione wymagania zmieniły się w trzech ofertach, bez zmian pasm
+względem starego mappera. W wariantach niepełnych zniknęły dowody dla
+części wymagań obowiązkowych, lecz cztery dopasowane oferty nadal miały
+kwalifikację `REVIEW_REQUIRED`. Techniczny status zestawu pozostawał
+`RECOMMENDATION` i wszystkie cztery miały pasmo `TRACKING`. Wynik dotyczy
+tej próbki i zatwierdzonego kontekstu, a kompletność opisu oznacza całe
+pole udostępnione przez Greenhouse.
+
+Dokumentacja opisuje publiczny odczyt ofert. Nie potwierdzono zasad
+długoterminowej retencji opisów obu pracodawców, więc zachowano wyłącznie
+ten raport zbiorczy. [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html#list-jobs)

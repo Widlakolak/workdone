@@ -1,5 +1,7 @@
 package com.workdone.backend.joboffer.ingestion;
 
+import com.workdone.backend.configuration.Preferences.Priority;
+import com.workdone.backend.configuration.SearchProfile.Key;
 import lombok.Builder;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +18,10 @@ public record SearchContext(
         boolean remoteOnly,    // Czy tylko oferty zdalne
         Integer maxResults,    // Limit wyników na jedno zapytanie
         String industry,
-        Target target
+        Target target,
+        Key profile,
+        Priority priority,
+        int marketSlot
 ) {
     public static final String REMOTE_GLOBAL = "REMOTE_GLOBAL";
 
@@ -24,6 +29,11 @@ public record SearchContext(
 
     public SearchContext(List<String> keywords, String location, boolean remoteOnly, Integer maxResults, String industry) {
         this(keywords, location, remoteOnly, maxResults, industry, Target.LEGACY);
+    }
+
+    public SearchContext(List<String> keywords, String location, boolean remoteOnly, Integer maxResults, String industry,
+                         Target target) {
+        this(keywords, location, remoteOnly, maxResults, industry, target, null, null, 0);
     }
 
     public SearchContext {
