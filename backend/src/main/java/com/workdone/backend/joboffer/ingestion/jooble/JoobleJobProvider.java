@@ -75,7 +75,10 @@ public class JoobleJobProvider implements JobProvider {
         String location = context.location();
         if (context.isGlobalRemote() || location == null || "remote".equalsIgnoreCase(location)
                 || "anywhere".equalsIgnoreCase(location)) location = "";
-        return new JoobleRequest(context.getQueryString(), location, page,
+        // Jooble documents comma-separated phrases without promising Boolean operators.
+        String keywords = context.target() == SearchContext.Target.LEGACY ? context.getQueryString()
+                : String.join(", ", context.keywords());
+        return new JoobleRequest(keywords, location, page,
                 Math.min(PAGE_SIZE, context.resultLimit(100, 100)));
     }
 

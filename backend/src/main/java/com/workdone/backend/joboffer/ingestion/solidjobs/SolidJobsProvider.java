@@ -44,7 +44,7 @@ public class SolidJobsProvider implements JobProvider {
     private static final Set<String> DIVISIONS = Set.of("IT", "Engineering", "Marketing", "Sales", "HR",
             "Logistics", "Finances", "Other");
     private static final Set<String> EXPERIENCES = Set.of("None", "Intern", "Junior", "Regular", "Senior");
-    private static final Set<String> ALL_CITIES = Set.of("poland", "polska", "remote", "anywhere", "remote_global");
+    private static final Set<String> ALL_CITIES = Set.of("pl", "poland", "polska", "remote", "anywhere", "remote_global");
     private static final Duration POLL_INTERVAL = Duration.ofHours(1);
     private static final int PAGE_SIZE = 25;
     private static final int MAX_QUERIES = 4;
@@ -73,28 +73,39 @@ public class SolidJobsProvider implements JobProvider {
 
     @Override
     public List<JobOfferRecord> fetchPlanned(SearchPlanner.Request request, ProviderRunMetrics metrics) {
-        return collect(request.criteria(), metrics);
+        return collect(request, metrics);
     }
 
     @Override
     public List<JobOfferRecord> fetchOffers(SearchContext context, ProviderRunMetrics metrics) {
-        return supports(context) ? collect(List.of(context), metrics) : List.of();
+        return supports(context) ? collect(new SearchPlanner.Request(this, List.of(context)), metrics) : List.of();
     }
 
-    private List<JobOfferRecord> collect(List<SearchContext> criteria, ProviderRunMetrics metrics) {
+    private List<JobOfferRecord> collect(SearchPlanner.Request request, ProviderRunMetrics metrics) {
         Row row = metrics.row(SOURCE, null);
         long started = System.nanoTime();
         try {
             var settings = settings();
-            var queries = plan(criteria, settings, row);
+            var queries = plan(request, settings, row);
             if (queries.isEmpty()) return List.of();
             executor.reservePoll(SOURCE, row, POLL_INTERVAL);
             var results = new ArrayList<JobOfferRecord>();
             var accepted = new HashSet<ListingKey>();
             Instant now = clock.instant();
             for (var query : queries) {
-                if (Thread.currentThread().isInterrupted() || results.size() >= MAX_OFFERS) break;
-                results.addAll(fetch(query, settings, row, accepted, now, MAX_OFFERS - results.size()));
+                if (Thread.currentThread().isInterrupted()) break;
+                if (results.size() >= MAX_OFFERS) {
+                    if (request.rotates()) row.increment(REQUESTS_OMITTED);
+                    continue;
+                }
+                long attemptsBefore = row.count(REQUESTS);
+                try {
+                    results.addAll(fetch(query, settings, row, accepted, now, MAX_OFFERS - results.size()));
+                } finally {
+                    if (row.count(REQUESTS) > attemptsBefore) {
+                        request.attempted(query.criteria(), query.key().division(), row);
+                    }
+                }
             }
             return List.copyOf(results);
         } catch (IllegalArgumentException ex) {
@@ -110,34 +121,36 @@ public class SolidJobsProvider implements JobProvider {
         }
     }
 
-    private List<Query> plan(List<SearchContext> contexts, Settings settings, Row metrics) {
-        var selected = new LinkedHashMap<QueryKey, Query>();
-        for (var context : contexts) {
+    private List<Query> plan(SearchPlanner.Request request, Settings settings, Row metrics) {
+        var groups = new ArrayList<List<Query>>();
+        for (var context : request.criteria()) {
             if (!supports(context)) continue;
-            String city = context.location() == null ? "" : context.location();
-            String cityKey = city.toLowerCase(Locale.ROOT);
-            if (ALL_CITIES.contains(cityKey)) city = cityKey = "";
-            if (city.length() > 100) {
-                metrics.add(REQUESTS_OMITTED, settings.divisions().size());
-                continue;
-            }
+            String location = context.location() == null ? "" : context.location();
+            String city = ALL_CITIES.contains(location.toLowerCase(Locale.ROOT)) ? "" : location;
             var terms = settings.terms().isEmpty() ? terms(context.keywords()) : settings.terms();
-            if (terms.isEmpty() && !context.keywords().isEmpty()) {
+            if (city.length() > 100 || terms.isEmpty() && !context.keywords().isEmpty()) {
                 metrics.add(REQUESTS_OMITTED, settings.divisions().size());
                 continue;
             }
-            for (String division : settings.divisions()) {
-                var key = new QueryKey(division, cityKey, terms);
-                var existing = selected.get(key);
-                if (existing != null) {
-                    selected.put(key, new Query(key, existing.city(), existing.remoteOnly() && context.remoteOnly(),
-                            Math.max(existing.limit(), context.resultLimit(50, 50))));
-                    metrics.increment(DEDUPLICATED_REQUESTS);
-                } else if (selected.size() < MAX_QUERIES) {
-                    selected.put(key, new Query(key, city, context.remoteOnly(), context.resultLimit(50, 50)));
-                } else {
-                    metrics.increment(REQUESTS_OMITTED);
-                }
+            groups.add(request.orderVariants(context, settings.divisions()).stream()
+                    .map(division -> new Query(new QueryKey(division, city.toLowerCase(Locale.ROOT), terms),
+                            city, context.remoteOnly(), context.resultLimit(50, 50), List.of(context)))
+                    .toList());
+        }
+        var queries = request.rotates() ? SearchPlanner.interleave(groups) : groups.stream().flatMap(List::stream).toList();
+        var selected = new LinkedHashMap<QueryKey, Query>();
+        for (var query : queries) {
+            var existing = selected.get(query.key());
+            if (existing != null) {
+                var criteria = new ArrayList<>(existing.criteria());
+                criteria.addAll(query.criteria());
+                selected.put(query.key(), new Query(query.key(), existing.city(), existing.remoteOnly() && query.remoteOnly(),
+                        Math.max(existing.limit(), query.limit()), criteria));
+                metrics.increment(DEDUPLICATED_REQUESTS);
+            } else if (selected.size() < MAX_QUERIES) {
+                selected.put(query.key(), query);
+            } else {
+                metrics.increment(REQUESTS_OMITTED);
             }
         }
         metrics.add(PLANNED_REQUESTS, selected.size());
@@ -269,6 +282,6 @@ public class SolidJobsProvider implements JobProvider {
     private record Settings(String baseUrl, String campaign, List<String> divisions, List<String> terms,
                             List<String> experiences) {}
     private record QueryKey(String division, String cityKey, List<String> terms) {}
-    private record Query(QueryKey key, String city, boolean remoteOnly, int limit) {}
+    private record Query(QueryKey key, String city, boolean remoteOnly, int limit, List<SearchContext> criteria) {}
     private record ListingKey(String id, String url) {}
 }

@@ -44,7 +44,7 @@ public class StructuredMatching {
         var profiles = profiles(revision);
         var contexts = profiles.stream().flatMap(profile -> SearchPlanner.structured(revision.configuration().settings(),
                         List.of(profile.revision()), markets(profile.settings().preferences().location())).stream())
-                .distinct().limit(64).toList();
+                .toList();
         var context = approved == null || contexts.isEmpty() ? null : new AssessmentEngine.Context(revision.revision(),
                 active.activationVersion(), candidates.version(approved.version()), approved.activationVersion(), now, profiles, null);
         return new Cycle(revision.revision(), profiles.size(), approved == null ? null : approved.version(), context, contexts);

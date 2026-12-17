@@ -3,6 +3,7 @@ package com.workdone.backend.joboffer.orchestration;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.common.util.ProviderErrorType;
+import com.workdone.backend.common.util.ProviderPollStore;
 import com.workdone.backend.common.util.ProviderRunMetrics.Row;
 import com.workdone.backend.configuration.ConfigurationStore;
 import com.workdone.backend.configuration.SettingsSnapshot.MatchingMode;
@@ -54,6 +55,12 @@ public class OfferIngestionOrchestrator {
     private final AiExecutionPolicy aiPolicy;
     private final ProviderErrorMetrics providerErrors;
     private StructuredMatching structured;
+    private ProviderPollStore pollStore;
+
+    @Autowired(required = false)
+    void initializeProviderPollStore(ProviderPollStore store) {
+        pollStore = store;
+    }
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile IngestionMetrics.Report lastReport;
@@ -214,7 +221,7 @@ public class OfferIngestionOrchestrator {
 
     private Map<Long, Row> collect(List<SearchContext> contexts, IngestionMetrics metrics) {
         var observations = new HashMap<Long, Row>();
-        for (var request : SearchPlanner.plan(providers, contexts, metrics.providers)) {
+        for (var request : SearchPlanner.plan(providers, contexts, metrics.providers, pollStore)) {
             fetch(request, observations, metrics);
         }
         return observations;
