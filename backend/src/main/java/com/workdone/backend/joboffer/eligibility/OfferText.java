@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 
 public final class OfferText {
     private static final int DESCRIPTION_LIMIT = 24_000;
+    private static final int ENCODED_HTML_LIMIT = 256 * 1024;
     private static final int LINE_LIMIT = 180;
     private static final int LINE_LENGTH_LIMIT = 800;
     private static final Pattern BREAK = Pattern.compile("(?i)<(?:br\\s*/?|/?(?:p|li|div|tr|h[1-6]))(?:\\s[^<>]{0,256})?>");
@@ -140,7 +141,39 @@ public final class OfferText {
     public static String externalDescription(String input) {
         var limited = bounded(input, 24_000);
         var cleaned = limited.replaceAll("(?is)<(script|style)\\b[^<>]*>.*?(?:</\\1\\s*>|\\z)", "");
-        var plain = text(cleaned).replaceAll("[\\p{Cs}\\p{Cc}&&[^\\n\\t]]", " ")
+        return redact(text(cleaned));
+    }
+
+    /** Greenhouse escapes the entire HTML fragment in addition to entities in text nodes. */
+    public static String escapedHtmlDescription(String input) {
+        if (input == null || input.length() > ENCODED_HTML_LIMIT) return null;
+        var source = HtmlUtils.htmlUnescape(input);
+        var tags = HTML.matcher(source);
+        var plain = new StringBuilder();
+        int cursor = 0;
+        while (tags.find()) {
+            plain.append(decoded(source.substring(cursor, tags.start())));
+            cursor = tags.end();
+            String name = tags.group(3);
+            if (name == null) continue;
+            String tag = name.toLowerCase(Locale.ROOT);
+            if (BLOCKS.contains(tag) || tag.matches("h[1-6]")) plain.append('\n');
+            else if (tag.equals("td") || tag.equals("th")) plain.append('\t');
+        }
+        plain.append(decoded(source.substring(cursor)));
+        var visible = plain.toString().replace('\u00a0', ' ').replace('\u202f', ' ')
+                .lines().map(String::strip).filter(line -> !line.isEmpty())
+                .collect(java.util.stream.Collectors.joining("\n"));
+        // Never promote a partial sentence (e.g. before a negation) to a requirement.
+        if (visible.length() > DESCRIPTION_LIMIT) {
+            int end = visible.lastIndexOf('\n', DESCRIPTION_LIMIT);
+            visible = end < 0 ? "" : visible.substring(0, end);
+        }
+        return redact(visible);
+    }
+
+    private static String redact(String text) {
+        var plain = text.replaceAll("[\\p{Cs}\\p{Cc}&&[^\\n\\t]]", " ")
                 .replaceAll("(?iuU)[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}.-]+\\.[\\p{L}]{2,}", "[…]")
                 .replaceAll("(?iu)\\b(?:phone|telefon|tel)\\.?\\h*:\\h*\\+?\\d[\\d\\h().-]{5,}\\d", "[…]")
                 .strip();

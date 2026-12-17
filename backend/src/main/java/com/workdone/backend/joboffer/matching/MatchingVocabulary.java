@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v4";
+    public static final String VERSION = "pl-en-v5";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
@@ -150,7 +150,7 @@ public final class MatchingVocabulary {
                 Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|API integration engineer|AI integration engineer|integration software engineer|specjalista ds. integracji|specjalista ds. integracji systemów|specjalisty ds. integracji|specjalistę ds. integracji|programista integracji|inżynier integracji"),
                 Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|AI automation engineer|AI automation specialist|workflow automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów|specjalisty ds. automatyzacji|specjalistę ds. automatyzacji|specjalistki ds. automatyzacji|specjalistkę ds. automatyzacji|specjalista ds automatyzacji|specjalisty ds automatyzacji"),
                 Map.entry(Role.QA_TESTER, "QA tester|QA engineer|general QA engineer|manual QA engineer|quality assurance engineer|software QA engineer|QA analyst|software test engineer|software tester|quality assurance tester|manual tester|tester oprogramowania|tester manualny|tester aplikacji"),
-                Map.entry(Role.QA_AUTOMATION, "QA automation engineer|test automation engineer|automation QA engineer|software QA automation engineer|automation tester|SDET|software development engineer in test|tester automatyzujący|inżynier automatyzacji testów"),
+                Map.entry(Role.QA_AUTOMATION, "QA automation engineer|test automation engineer|automation QA engineer|software QA automation engineer|automation tester|SDET|software developer in test|software development engineer in test|tester automatyzujący|inżynier automatyzacji testów"),
                 Map.entry(Role.DATA_ANALYST, "data analyst|reporting analyst|BI analyst|business intelligence analyst|analityk danych|analityk raportowania|analityk BI"),
                 Map.entry(Role.TECHNICAL_SUPPORT, "technical support|technical support specialist|technical support engineer|application support specialist|application support engineer|software support engineer|IT support engineer|support engineer|IT support specialist|wsparcie techniczne|specjalista wsparcia technicznego|specjalista wsparcia aplikacji"),
                 Map.entry(Role.IMPLEMENTATION_SPECIALIST, "implementation specialist|implementation consultant|implementation engineer|software implementation specialist|specjalista ds. wdrożeń|konsultant wdrożeniowy|specjalista wdrożeniowy"),

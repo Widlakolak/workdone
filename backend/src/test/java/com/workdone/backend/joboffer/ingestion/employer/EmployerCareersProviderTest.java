@@ -12,6 +12,7 @@ import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.eligibility.EligibilityEvaluator;
+import com.workdone.backend.joboffer.eligibility.OfferText;
 import com.workdone.backend.joboffer.eligibility.RemunerationParser;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import com.workdone.backend.joboffer.ingestion.SearchPlanner;
@@ -65,6 +66,33 @@ class EmployerCareersProviderTest {
                 .sorted(Comparator.comparing(Board::key)).toList());
         when(polls.reserve(any())).thenReturn(new EmployerBoardPollStore.Reservation(NOW, 0));
         when(polls.originReady(any())).thenReturn(true);
+    }
+
+    @Test
+    void escapedHtmlKeepsCompleteBlocksAndRejectsOversizedInput() {
+        String fragment = "&lt;p&gt;Zażółć &amp;lt; 5 lat&lt;/p&gt;"
+                + "&lt;script&gt;hidden&lt;/script&gt;&lt;p&gt;dev@example.org&lt;/p&gt;";
+        assertThat(OfferText.escapedHtmlDescription(fragment + "x".repeat(24_000)))
+                .isEqualTo("Zażółć < 5 lat\n[…]");
+        assertThat(OfferText.escapedHtmlDescription("x".repeat(256 * 1024 + 1))).isNull();
+    }
+
+    @Test
+    void greenhouseBoundsVisibleTextAfterRemovingLongTags() {
+        String style = "padding: 0; ".repeat(30);
+        String content = "&lt;h2&gt;Wymagania&lt;/h2&gt;&lt;ul&gt;"
+                + ("&lt;li style=&quot;" + style + "&quot;&gt;Java lub Kotlin&lt;/li&gt;").repeat(65)
+                + "&lt;/ul&gt;&lt;h3&gt;Mile widziane&lt;/h3&gt;"
+                + "&lt;p&gt;Znajomość C&amp;#43;&amp;#43; &amp;amp; SQL&lt;/p&gt;";
+        expect("https://boards-api.greenhouse.io/v1/boards/synthetic/jobs?content=true", """
+                {"jobs":[{"id":123,"title":"Developer","absolute_url":"https://example.org/jobs/123",
+                "content":"%s"}]}
+                """.formatted(content));
+        var offer = provider(board("a", "GREENHOUSE", "synthetic", "", 50)).fetchOffers(EMPLOYMENT, metrics).getFirst();
+        assertThat(offer.rawDescription().lines().map(String::strip).filter(s -> !s.isEmpty()).toList())
+                .hasSize(68).startsWith("Wymagania", "Java lub Kotlin")
+                .endsWith("Java lub Kotlin", "Mile widziane", "Znajomość C++ & SQL");
+        assertThat(offer.rawDescription()).doesNotContain("<", "style", "padding");
     }
 
     @Test
