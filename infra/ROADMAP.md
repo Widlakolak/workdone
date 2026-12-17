@@ -147,32 +147,74 @@ oraz historię ocen i outbox. Kolejne profile dodawać pojedynczo.
 
 ## 11 — od rekomendacji do aplikacji
 
-Najpierw wykorzystać istniejący panel Discord i zapis decyzji
-[Aplikowano/Odrzuć](MANUAL-IMPORT.md#import-i-decyzje-w-discordzie).
+Kolejność prac to 11C w tym tygodniu (14–20 grudnia 2026), następnie
+Application Tracking i Recruitment Tracking w 11B. Codzienna krótka lista
+z 11A pozostaje w planie, ale ma niższy priorytet.
 
-- **11A — codzienna krótka lista.** Zaprojektować jeden użyteczny widok:
-  aktualne najlepsze oferty, osobno warunki do sprawdzenia i ewentualne
-  role awaryjne. INSTANT tylko dla naprawdę mocnych, zgodnych okazji;
-  dzienny digest z limitem np. 5–10 nowych pozycji, do uzgodnienia po
-  teście. Nie wysyłać w kółko tej samej oferty. Pokazać link, źródło,
-  datę, lokalizację, wynagrodzenie (jeśli znane), krótkie uzasadnienie
-  i przyciski decyzji. Nie włączać digestu przed jego odrębnym odbiorem.
-- **11B — zamknięta pętla informacji zwrotnej.** Uzupełnić decyzje o prosty
-  powód odrzucenia oraz stan rekrutacji, jeśli obecny model nie wystarcza.
-  Rozdzielić odrzucenie przez użytkownika, brak odpowiedzi i odrzucenie
-  przez pracodawcę. Zmiany preferencji proponować, nie uczyć ani aktywować
-  automatycznie na podstawie małej próbki.
-- **11C — wsparcie aplikowania.** Dla wybranej oferty porównanie z
-  zatwierdzonymi faktami CV, lista braków i propozycja krótkiego tekstu
-  aplikacyjnego. Bez wymyślania doświadczenia i bez automatycznego
-  aplikowania. Najpierw przetestować czy oszczędza czas; osobny panel
-  webowy tylko jeśli Discord faktycznie utrudnia pracę.
+### 11C - Application Assistance (w tym tygodniu)
+
+- Dla wyselekcjonowanej oferty automatycznie dobrać konkretne CV z dokumentów
+  kandydata. Rozróżniać CV i pozostałe dokumenty. Profile wyszukiwania
+  opisują obszary zawodowe, a ich liczba jest niezależna od liczby
+  dokumentów (obecnie dziewięciu). Zaprojektować wykorzystanie dokumentów
+  w rekomendacji z uwzględnieniem tego podziału.
+- W prywatnym powiadomieniu Discord wskazać wybrane CV, zalecany język
+  aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
+  na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).
+  Uzasadnić wybór, wskazać braki względem wymagań i podać krótkie wskazówki
+  do aplikacji na podstawie zatwierdzonych faktów o kandydacie.
+- Po zaakceptowaniu oferty przez użytkownika wygenerować na żądanie gotowy,
+  spersonalizowany Cover Letter do rekrutera przez istniejący mechanizm
+  Discord. Korzystać wyłącznie z zatwierdzonych faktów o kandydacie, bez
+  dopisywania doświadczenia. Wykorzystać istniejące mechanizmy AI i kontroli
+  kosztów. Wysyłka aplikacji pozostaje ręczna.
+- Sprawdzić, czy wsparcie oszczędza czas. Osobny panel webowy rozważyć
+  tylko wtedy, gdy Discord faktycznie utrudnia pracę.
+
+### 11B - historia aplikacji i informacja zwrotna
+
+1. **Application Tracking (kolejny wysoki priorytet).** Rozszerzyć istniejącą
+   decyzję [Aplikowano](MANUAL-IMPORT.md#import-i-decyzje-w-discordzie)
+   o trwałą historię aplikacji z datą wysłania, firmą, stanowiskiem,
+   powiązaną ofertą oraz faktycznie wykorzystanym CV i Cover Letter.
+   Ostrzegać przed ponownym aplikowaniem na tę samą rekrutację, również
+   gdy oferta pochodzi z innego źródła. Rejestrować statusy procesu
+   rekrutacyjnego i zliczać wysłane aplikacje. W razie potrzeby uzupełnić
+   istniejące decyzje o prosty powód odrzucenia oferty przez użytkownika.
+2. **Recruitment Tracking.** Wykorzystać istniejącą integrację Gmail do
+   rozpoznawania odpowiedzi pracodawców, w tym odrzuceń, zaproszeń na
+   rozmowy i informacji o kolejnych etapach. Powiązać odpowiedzi z historią
+   aplikacji i odpowiadającymi im statusami. Rozróżniać odrzucenie oferty
+   przez użytkownika, brak odpowiedzi i odrzucenie aplikacji przez pracodawcę.
+
+### 11A - codzienna krótka lista
+
+Zaprojektować jeden widok z najlepszymi aktualnymi ofertami, warunkami
+do sprawdzenia i osobno wskazanymi rolami awaryjnymi.
+Tryb INSTANT stosować tylko dla naprawdę mocnych, zgodnych okazji, a
+dla dziennego digestu przyjąć limit 5–10 nowych pozycji jako punkt wyjścia do uzgodnienia po teście. Unikać ponownej wysyłki tej samej oferty. Pokazać link, źródło,
+datę, lokalizację, wynagrodzenie (jeśli znane), krótkie uzasadnienie
+i przyciski decyzji. Nie włączać digestu przed jego odrębnym odbiorem.
 
 Cotygodniowy wynik: liczba unikalnych aktualnych ofert wartych aplikacji,
 otwartych ofert, aplikacji, odpowiedzi i rozmów; czas od publikacji do
 powiadomienia i udział odrzuceń z powodu błędnego dopasowania.
 Docelowy efekt: więcej trafnych aplikacji przy mniejszej ilości ręcznego
 przeszukiwania, nie gwarancja odpowiedzi pracodawców.
+
+### Dalszy rozwój etapu 11
+
+- **Recruitment Analytics i ML (po uruchomieniu historii i śledzenia rekrutacji).**
+  Analizować skuteczność CV, profili wyszukiwania, źródeł ofert i Cover Letter
+  na podstawie rzeczywistych wyników rekrutacji. Wykorzystać te wyniki jako
+  dane do przyszłego uczenia modeli. Brak odpowiedzi pozostawić jako odrębny
+  wynik bez automatycznego wniosku o niedopasowaniu kandydata. Proponować
+  zmiany preferencji do zatwierdzenia przez użytkownika. Automatyczne uczenie
+  rozważyć dopiero przy odpowiedniej próbce i po walidacji.
+- **Application Agent (odległa przyszłość).** Rozważyć dopiero po stabilnym
+  działaniu pozostałych funkcji. Do automatycznego wypełniania formularzy
+  użyć Playwright for Java, bez Selenium. Wysyłać aplikację wyłącznie po
+  zatwierdzeniu jej przez użytkownika.
 
 ## 12 — opcjonalna semantyka i wyszukiwanie wektorowe
 
@@ -211,18 +253,7 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
   NO-GO dla obecnych danych; nie obniżać kryteriów i nie aktywować
   historycznego HNSW w ramach 08–11.
 
-Kolejność 08 → 09 → 10 → 11 jest priorytetem, ale pomiary jakości i
-zasięgu mogą być wykonywane równolegle. Każdy etap ma mały zakres,
+Najbliższe prace prowadzić według kolejności z etapu 11. Prace nad źródłami,
+jakością danych i scoringiem zachowują kolejność 08 → 09 → 10, a pomiary
+jakości i zasięgu mogą odbywać się równolegle. Każdy etap ma mały zakres,
 mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury „na zapas”.
-
-
-## Application Assistance
-
-Dla rekomendowanej oferty wybierz konkretne CV i odpowiednią wersję językową.
-Zaproponuj dodatkowe dokumenty, takie jak certyfikat kursu Java lub materiały
-z LinkedIn, gdy pomagają odpowiedzieć na wymagania oferty. Wyjaśnij wybór
-i dodaj wskazówki do aplikacji w prywatnym powiadomieniu Discord.
-
-Profile wyszukiwania opisują obszary zawodowe. Kandydat ma obecnie dziewięć
-dokumentów różnych typów, a liczba profili jest od nich niezależna. Etap
-wymaga osobnego projektu wykorzystania dokumentów w rekomendacji.
