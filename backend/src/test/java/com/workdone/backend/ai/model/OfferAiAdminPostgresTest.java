@@ -98,7 +98,7 @@ class OfferAiAdminPostgresTest {
                 """);
         String before = snapshot(jdbc);
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(6);
         assertThat(snapshot(jdbc)).isEqualTo(before);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         registry.add("spring.datasource.url", () -> URL + DATABASE);
