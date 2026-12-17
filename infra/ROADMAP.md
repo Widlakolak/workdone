@@ -153,7 +153,7 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
 
 ### 11C - Application Assistance (w tym tygodniu)
 
-- **Application Assistance 1 — dobór CV (draft).** Dla zapisanej oceny
+- **11C.1 — dobór CV.** Dla zapisanej oceny
   wyselekcjonowanej oferty prywatny endpoint
   `GET /api/admin/assessments/{offerId}/revisions/{offerRevision}/cv-recommendation?assessmentId=…`
   wskazuje dostępną rewizję CV albo potrzebę aktualizacji dokumentu. Dobór
@@ -165,6 +165,18 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
   sprawdzenia. Właściciel potwierdza typ konkretnej rewizji przez
   `PUT /api/profile/documents/revisions/{id}/classification?classification=CV`
   lub `classification=OTHER`.
+
+  Odbiór PR #72 na QNAP z 17 grudnia 2026:
+
+  | Obszar | Wynik |
+  | --- | --- |
+  | Wdrożenie i migracje do V27 | PASS |
+  | Skanowanie i klasyfikacja dokumentów | PASS |
+  | Ręczne rekomendacje CV | PASS |
+  | Powtarzalność rekomendacji | PASS |
+  | Odporność na restart QNAP | PASS |
+  | Automatyczne przetwarzanie ofert w `STRUCTURED_V1` | FAIL — osobny hotfix |
+
 - W prywatnym powiadomieniu Discord wskazać wybrane CV, zalecany język
   aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
   na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).

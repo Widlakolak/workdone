@@ -35,6 +35,7 @@ dependencies {
     implementation("org.springframework.ai:spring-ai-starter-vector-store-pgvector")
     implementation("org.apache.pdfbox:pdfbox:3.0.5")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
 
     // === BAZA DANYCH ===
     implementation("org.postgresql:postgresql")
