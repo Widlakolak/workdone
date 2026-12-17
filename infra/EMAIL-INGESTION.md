@@ -604,3 +604,77 @@ sprawdza tożsamość przy imporcie alertu. Ukończenie szkicu nie zmienia
 istniejącego wiersza `email_alert_lead` ani nie zapisuje relacji lead-ATS.
 W próbie nie wysłano żądania zapisu szkicu ani oferty. W bazie zmieniły
 się jedynie okna odpytywania tablic.
+
+## 09B.25 - jakość ofert Greenhouse w lokalnym pipeline
+
+17 grudnia 2026 o 07:25 CET po upływie poprzednich okien odpytywania
+`EmployerCareersProvider` pobrał ponownie obie tablice z 09B.24.
+Wykonano dwa żądania GET. Zestaw URL i długości opisów według ID
+zgadzały się z poprzednią próbą. W 09B.24 nie zachowano samych opisów,
+więc porównanie treści znak po znaku między próbami nie było możliwe.
+
+| Miara | Tablica A | Tablica B | Razem |
+| --- | ---: | ---: | ---: |
+| Nowe publikacje | 38 | 28 | 66 |
+| Duplikaty w powtórce | 38 | 28 | 66 |
+| Opisy z pozostałościami HTML | 1 | 16 | 17 |
+| Lokalizacja zawiera „Poland” | 0 | 15 | 15 |
+| Spełniony dynamiczny warunek słów kluczowych | 3 | 3 | 6 |
+| Spełniona grupa języka JVM | 2 | 1 | 3 |
+| Spełniona grupa Spring | 0 | 0 | 0 |
+| Bez właściwego profilu w podglądzie | 36 | 26 | 62 |
+| Wymagają weryfikacji w podglądzie | 2 | 2 | 4 |
+
+### Import i ponowne przetwarzanie
+
+W tymczasowym PostgreSQL 17 z pgvector i migracjami do V25 użyto
+konfiguracji testowej opartej na `PostgresMatchingProbe`. Po pobraniu
+zachowano rekordy w pamięci. Przekazano je do `OfferIngestionOrchestrator`
+jak w próbach z ustaloną listą wejściową. Pierwszy import utworzył 66 ofert.
+Po pierwszej partii 32 rekordów wykonano kolejne cykle bez nowych danych,
+aby obsłużyć pozostałe 32 i 2 rekordy. Następnie odtworzono identyczny
+zestaw bez kolejnego HTTP. Według `IngestionMetrics` powtórka nie utworzyła
+ani nie zmieniła ofert, nie wywołała konfliktów i nie ponowiła ocen.
+W bazie pozostało 66 ofert i 66 rewizji. Cztery publikacje na tablicy B
+współdzieliły opis, ale miały odrębne ID, adresy i tytuły.
+
+Wszystkie opisy odczytane z bazy zgadzały się z wynikiem mapera ATS.
+Zawierały 3140-11326 znaków, bez U+FFFD. W 17 pozostały znaczniki HTML,
+w tym elementy list z atrybutami formatowania. Limit 24 000 znaków
+w `AtsListings` obowiązuje przed oczyszczeniem. Sama długość wyniku
+nie wyklucza skrócenia HTML na wejściu.
+
+### Dwa niezależne wyniki
+
+W aktywnym trybie lokalnej migawki `LEGACY` użyto zatwierdzonego kontekstu
+kandydata, istniejących progów i `LocalHashEmbeddingModel`. Żadna oferta
+nie spełniła wszystkich wymaganych grup Must-Have. Podobieństwo lokalne
+(cosinus razy 100) wyniosło 11,81-15,91 dla A i 11,63-16,64 dla B.
+Nie osiągnęło progu 70 pozwalającego przejść dalej przy braku grupy
+obowiązkowej. Wszystkie rekordy zakończyły jako `FILTERED` z kategorią
+`UNCLASSIFIED`. Etap końcowego scoringu i klasyfikacji nie otrzymał ofert.
+
+Oddzielnie użyto `StructuredMatching.preview` dla wszystkich zapisanych
+rewizji z ośmioma aktywnymi profilami i priorytetami z 09B.24 oraz globalnymi
+ustawieniami z zatwierdzonej migawki 05D.4F. Profile bez słów kluczowych
+nie tworzą planu wyszukiwania w `STRUCTURED_V1`. Podgląd na zapisanych
+ofertach nie wymaga zmiany kryteriów i nie nadpisuje decyzji `LEGACY`.
+
+Na każdej tablicy oferty pasowały do jednego profilu. Na A uzyskano
+jeden `DIGEST` i jeden `TRACKING`, na B dwa `TRACKING`. Wszystkie cztery
+oceny miały stan `REVIEW_REQUIRED` i niepewność obowiązkowych kwalifikacji.
+Tylko jedna z tych ofert miała lokalizację w Polsce. Nie potwierdzono
+możliwości pracy z Polski dla pozostałych. W obu trybach liczba prób
+płatnego AI i wpisów w kolejce wysyłki wyniosła zero. Po kontroli usunięto
+tymczasową bazę. Szczegóły ofert i profili pozostają w prywatnym raporcie.
+
+### Kolejna próba
+
+Priorytet ma tablica B ze względu na dostępność ról w Polsce. Przed
+rozszerzeniem warto zbadać pozostałości HTML oraz rozpoznawanie ról
+testowych w tytułach typu „Software Developer in Test”. Zachować progi
+i zasady klasyfikacji. Dla kolejnych firm z alertów sprawdzać po jednej
+tablicy Greenhouse, Lever lub Ashby po potwierdzeniu tożsamości pracodawcy,
+dostępu i retencji. Porównywać liczbę nowych publikacji z właściwym profilem,
+dostępną lokalizacją i potwierdzonymi wymaganiami. Dwie tablice tego samego
+ATS nie wystarczają do porównania skuteczności dostawców.
