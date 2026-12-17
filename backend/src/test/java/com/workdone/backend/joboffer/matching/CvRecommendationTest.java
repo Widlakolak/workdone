@@ -70,14 +70,15 @@ class CvRecommendationTest {
 
     @Test
     void handlesSparseOffersAndDoesNotRecommendAnUnsuitableCv() {
-        var analyst = doc("a.pdf", DocumentType.CV, TextLanguage.EN, List.of(DATA_ANALYST), List.of(skill("sql")));
+        var analyst = doc("a.pdf", DocumentType.CV, TextLanguage.EN, List.of(DATA_ANALYST),
+                List.of(skill("sql"), new Language("English", Proficiency.C1)));
         var duplicate = doc("b.pdf", DocumentType.CV, TextLanguage.EN, List.of(DATA_ANALYST), List.of(skill("sql")));
         var sparse = JobOfferRecord.builder().title("Data Analyst").build();
         var fit = CvRecommendation.recommend(sparse, List.of(duplicate, analyst), List.of(), DATE);
         assertThat(fit.cv().revisionId()).isEqualTo(analyst.revision().id());
         assertThat(fit.explanation()).contains("Sprawdź wymagany język", "tylko część");
         var mismatched = sparse.withRawDescription("Nasze wymagania\n- SQL\nMile widziane doświadczenie.");
-        var missing = sparse.withRawDescription("Requirements\n- Kafka\nYou will work with our team.");
+        var missing = sparse.withRawDescription("Requirements\n- Kafka\n- English C1\nYou will work with our team.");
         assertThat(CvRecommendation.recommend(mismatched, List.of(analyst), List.of(), DATE).cv()).isNull();
         assertThat(CvRecommendation.recommend(missing, List.of(analyst), List.of(), DATE).cv()).isNull();
     }

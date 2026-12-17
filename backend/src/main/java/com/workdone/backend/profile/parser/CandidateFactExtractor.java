@@ -149,6 +149,13 @@ final class CandidateFactExtractor {
                     continue;
                 }
             }
+            if (section == Section.EDUCATION) {
+                var languageRow = Arrays.stream(line.split("\\s*\\|\\s*")).map(CandidateFactExtractor::language).toList();
+                if (languageRow.stream().allMatch(item -> item != null && item.proficiency() != Proficiency.UNKNOWN)) {
+                    languageRow.forEach(item -> result.add(() -> item));
+                    continue;
+                }
+            }
             if (line.contains("|") && section != Section.SKILLS && section != Section.SUMMARY
                     && section != Section.NONE && section != Section.OTHER) {
                 if (section == Section.EMPLOYMENT) structured.add(line);

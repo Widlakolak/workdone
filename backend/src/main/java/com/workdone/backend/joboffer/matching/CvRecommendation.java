@@ -34,6 +34,7 @@ public final class CvRecommendation {
 
     private record Check(Finding detail, boolean matched, boolean demonstrated, boolean titleSkill) {}
     private record Fit(ApplicationDocument document, boolean languageMatch, int focus, int experience, boolean missingTitleStack,
+                       boolean requiredTechnicalEvidence,
                        List<Check> checks) {
         long matches(Strength strength) {
             return checks.stream().filter(check -> check.matched() && check.detail().importance() == strength).count();
@@ -85,7 +86,7 @@ public final class CvRecommendation {
     }
 
     private static boolean suitable(Fit fit, TextLanguage language) {
-        if (fit.missingTitleStack()) return false;
+        if (fit.missingTitleStack() || !fit.requiredTechnicalEvidence()) return false;
         if (language != TextLanguage.UNKNOWN && !fit.languageMatch()) return false;
         if (fit.focus() < 2 && fit.experience() < 2 && fit.demonstrated() == 0
                 && fit.matches(REQUIRED) + fit.matches(PREFERRED) == 0) return false;
@@ -115,6 +116,8 @@ public final class CvRecommendation {
             checks.add(check(subject + " (" + item.requirement().minimumMonths() + " mies.)", item.requirement().strength(),
                     Qualification.experience(item, evidence, requirements.roles(), evaluatedOn, null), false));
         }
+        var mandatoryTechnical = checks.stream().filter(check -> check.detail().importance() == REQUIRED).toList();
+        boolean requiredTechnicalEvidence = mandatoryTechnical.isEmpty() || mandatoryTechnical.stream().anyMatch(Check::matched);
         for (var item : requirements.languages())
             checks.add(check(item.language() + " " + item.minimum(), item.strength(), Qualification.language(item, evidence), false));
         for (var item : requirements.degrees())
@@ -135,7 +138,7 @@ public final class CvRecommendation {
         missingStack.forEach(technology -> checks.add(new Check(
                 new Finding(technology, UNSPECIFIED, "TITLE_STACK_NOT_SHOWN"), false, false, true)));
         return new Fit(document, language != TextLanguage.UNKNOWN && language == document.metadata().language(),
-                focus, experience, !titleMatch || !missingStack.isEmpty(), checks);
+                focus, experience, !titleMatch || !missingStack.isEmpty(), requiredTechnicalEvidence, checks);
     }
 
     private static boolean hasStack(CandidateFact fact, String technology) {

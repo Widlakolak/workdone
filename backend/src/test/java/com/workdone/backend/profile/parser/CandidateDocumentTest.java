@@ -216,7 +216,7 @@ class CandidateDocumentTest {
                 Wybrane projekty własne | 2026
                 Git
                 Wykształcenie, kursy i języki
-                Języki: polski – ojczysty | angielski – zaawansowany (C1)
+                Polski: ojczysty | Angielski: C1 (zaawansowany)
                 """);
         assertThat(cv.type()).isEqualTo(DocumentType.CV);
         assertThat(cv.application().language()).isEqualTo(TextLanguage.PL);
