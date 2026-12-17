@@ -1,9 +1,7 @@
 package com.workdone.backend.joboffer.orchestration;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.workdone.backend.ai.embedding.LocalHashEmbeddingModel;
+import com.workdone.backend.ai.model.AiConfig;
 import com.workdone.backend.ai.model.OfferAiProperties;
 import com.workdone.backend.ai.storage.JdbcEmbeddingCacheStore;
 import com.workdone.backend.common.config.WorkDoneProperties;
@@ -59,9 +57,11 @@ import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.annotation.PersistenceExceptionTranslationPostProcessor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.orm.jpa.vendor.HibernateJpaDialect;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.util.DigestUtils;
 
@@ -111,15 +111,15 @@ public final class PostgresMatchingProbe {
             context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(source));
             context.registerBean(Clock.class, Clock::systemUTC);
             context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(source));
-            context.registerBean(ObjectMapper.class, () -> new ObjectMapper().registerModule(new JavaTimeModule())
-                    .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS));
+            context.registerBean(HibernateJpaDialect.class);
+            context.registerBean(PersistenceExceptionTranslationPostProcessor.class);
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "matching-fixture", java.util.Map.of("workdone.semantic.enabled", Boolean.toString(!legacy),
                             "workdone.discord.instant.enabled", Boolean.toString(!legacy))));
             var webhook = new WorkDoneProperties.Webhook(!legacy, null);
             context.registerBean(DiscordDestination.class, () -> new DiscordDestination(new WorkDoneProperties(
                     null, null, null, new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null)));
-            context.register(Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
+            context.register(AiConfig.class, Transactions.class, JdbcOfferStore.class, JdbcConfigurationStore.class, ConfigurationJson.class,
                     JdbcCandidateStore.class, CandidateJson.class, StructuredMatching.class, AssessmentHistory.class,
                     SemanticService.class, SemanticCache.class, SemanticWorkerClient.class);
             context.refresh();
@@ -435,11 +435,13 @@ public final class PostgresMatchingProbe {
         var semantic = current.assessment().summary().path("semantic");
         check(semantic.path("candidateVersion").asInt() == approved.version()
                         && semantic.path("offerRevision").asLong() == current.offerRevision()
+                        && !Instant.parse(semantic.path("evaluatedAt").asText()).isAfter(clock.instant())
                         && semantic.path("status").asText().matches("WORKER_UNAVAILABLE|COOLDOWN")
                         && semantic.path("cosine").isNull(),
                 "Unavailable worker prevented deterministic completion or lost semantic provenance");
         checkDigestRejected("current", current, "An instant reservation could be reserved again through digest");
 
+        retryAfterWriteFailure();
         atomic();
         System.out.println("Structured matching verified explicit activation, pinned context, profile isolation, atomic completion and routing.");
     }
@@ -466,6 +468,61 @@ public final class PostgresMatchingProbe {
 
     private long digestCount() {
         return jdbc.queryForObject("SELECT count(*) FROM notification_outbox WHERE route='DIGEST'", Long.class);
+    }
+
+    private void retryAfterWriteFailure() {
+        var incoming = offer("retry").withSourcePlatform("JOBICY");
+        var observed = offers.observe(incoming);
+        var cycle = cycle(List.of(incoming), () -> {});
+        var disabled = new SemanticService(null, null, clock, false,
+                EmbeddingIdentity.MODEL, EmbeddingIdentity.REPRESENTATION, 0, 0);
+        cycle.initializeStructuredMatching(new StructuredMatching(configs, candidates, clock, disabled));
+        var queuedBefore = queued();
+        jdbc.execute("""
+                ALTER TABLE offer_assessment ADD CONSTRAINT fixture_reject_retry
+                    CHECK (offer_id <> '%s'::uuid) NOT VALID
+                """.formatted(observed.offerId()));
+        try {
+            cycle.runIngestion();
+            var report = cycle.lastReport();
+            check(report.completed() && report.duplicates() == 1 && report.processed() == 0
+                            && report.writeFailures() == 1 && report.assessments().assessmentWriteFailures() == 1
+                            && state(observed.offerId(), "processing_state").equals("FAILED")
+                            && history.history(observed.offerId(), observed.revisionId(), Long.MAX_VALUE, 10).isEmpty()
+                            && queued().equals(queuedBefore),
+                    "A failed child write did not roll back the batch and leave retryable work");
+        } finally {
+            jdbc.execute("ALTER TABLE offer_assessment DROP CONSTRAINT fixture_reject_retry");
+        }
+
+        jdbc.update("UPDATE offer_lifecycle SET work_due_at=statement_timestamp() WHERE offer_id=?", observed.offerId());
+        cycle.runIngestion();
+        var report = cycle.lastReport();
+        var current = history.current(observed.offerId()).orElseThrow();
+        check(report.completed() && report.duplicates() == 1 && report.resumed() == 1 && report.processed() == 1
+                        && report.writeFailures() == 0 && report.aiAttempts() == 0
+                        && current.state().equals("CURRENT") && current.offerRevision() == observed.revisionId()
+                        && current.assessment().source().equals("AUTOMATED") && current.assessment().profiles().size() == 2
+                        && current.assessment().summary().path("semantic").path("status").asText().equals("DISABLED"),
+                "Unchanged observation prevented recovery of the original content revision");
+        check(jdbc.queryForObject("""
+                SELECT count(*) FROM offer_assessment a
+                JOIN offer_assessment_batch b ON b.id=a.batch_id
+                JOIN configuration_search_profile p ON p.configuration_revision=b.configuration_revision
+                    AND p.search_profile_id=a.search_profile_id AND p.search_profile_revision=a.search_profile_revision
+                WHERE b.id=? AND a.offer_revision_id=b.offer_revision_id
+                    AND a.configuration_revision=b.configuration_revision
+                    AND a.candidate_profile_version=b.candidate_profile_version
+                """, Integer.class, current.assessment().id()) == 2, "Recovered profile assessments lost their pinned revisions");
+        check(jdbc.queryForObject("""
+                SELECT count(*) FROM offer_content_revision WHERE offer_id=?
+                """, Integer.class, observed.offerId()) == 1, "Recovery duplicated the content revision");
+
+        cycle.runIngestion();
+        check(cycle.lastReport().duplicates() == 1 && cycle.lastReport().processed() == 0
+                        && history.history(observed.offerId(), observed.revisionId(), Long.MAX_VALUE, 10).size() == 1
+                        && queued().equals(queuedBefore),
+                "Duplicate input repeated a successful retry or queued a notification");
     }
 
     private void atomic() throws Exception {

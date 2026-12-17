@@ -25,10 +25,13 @@ import com.workdone.backend.joboffer.storage.OfferStore.ProcessingResult;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -98,7 +101,7 @@ public class OfferIngestionOrchestrator {
             else runLegacy(active, metrics, manual);
             completed = !Thread.currentThread().isInterrupted();
         } catch (RuntimeException e) {
-            log.warn("Ingestion cycle failed ({})", e.getClass().getSimpleName());
+            logFailure("Ingestion cycle failed", "cycle", e);
         } finally {
             try {
                 lastReport = metrics.report(completed);
@@ -149,7 +152,7 @@ public class OfferIngestionOrchestrator {
                 prepared.add(new StructuredWork(claim, row, structured.evaluate(claim.offer(), plan.context())));
             } catch (RuntimeException e) {
                 metrics.assessmentWriteFailures++;
-                fail(claim, metrics, row, e);
+                fail(claim, metrics, row, "structured-evaluate", e);
             }
         }
         var run = structured.semanticRun();
@@ -179,7 +182,7 @@ public class OfferIngestionOrchestrator {
                 }
             } catch (RuntimeException e) {
                 metrics.assessmentWriteFailures++;
-                fail(claim, metrics, work.row(), e);
+                fail(claim, metrics, work.row(), "structured-finish", e);
             }
         }
     }
@@ -253,7 +256,7 @@ public class OfferIngestionOrchestrator {
                     row.increment(CHANGED);
                 }
             } catch (RuntimeException e) {
-                recordFailure(metrics, row, e);
+                recordFailure(metrics, row, "mark-unavailable", e);
             }
         }
         var offers = discovery.offers();
@@ -290,7 +293,7 @@ public class OfferIngestionOrchestrator {
                     }
                 }
             } catch (RuntimeException e) {
-                recordFailure(metrics, row, e);
+                recordFailure(metrics, row, "observe", e);
             }
         }
     }
@@ -318,7 +321,7 @@ public class OfferIngestionOrchestrator {
                     row.increment(MUST_HAVE_FILTERED);
                 }
             } catch (RuntimeException e) {
-                fail(claim, metrics, row, e);
+                fail(claim, metrics, row, "legacy-prepare", e);
             }
         }
         prepared.sort(Comparator.comparing((Prepared work) -> work.offer().matchingScore()).reversed());
@@ -336,7 +339,7 @@ public class OfferIngestionOrchestrator {
                         band, false));
                 if (!completion.stored()) continue;
             } catch (RuntimeException e) {
-                fail(work.claim(), metrics, work.row(), e);
+                fail(work.claim(), metrics, work.row(), "legacy-finish", e);
                 continue;
             }
             metrics.processed++;
@@ -378,21 +381,32 @@ public class OfferIngestionOrchestrator {
         return metrics.providers.row(provider, provider.equals(source) ? null : source);
     }
 
-    private void fail(Claim claim, IngestionMetrics metrics, Row row, RuntimeException error) {
-        if (error instanceof org.springframework.dao.DataAccessException) recordFailure(metrics, row, error);
-        else log.warn("Offer processing failed ({})", error.getClass().getSimpleName());
+    private void fail(Claim claim, IngestionMetrics metrics, Row row, String stage, RuntimeException error) {
+        if (error instanceof DataAccessException) recordFailure(metrics, row, stage, error);
+        else logFailure("Offer processing failed", stage, error);
         try {
             store.fail(claim);
         } catch (RuntimeException e) {
             // A failed failure write leaves the lease available for recovery.
-            recordFailure(metrics, row, e);
+            recordFailure(metrics, row, "mark-failed", e);
         }
     }
 
-    private void recordFailure(IngestionMetrics metrics, Row row, RuntimeException error) {
+    private void recordFailure(IngestionMetrics metrics, Row row, String stage, RuntimeException error) {
         metrics.writeFailures++;
         row.increment(WRITE_FAILURES);
-        log.warn("Offer write failed ({})", error.getClass().getSimpleName());
+        logFailure("Offer write failed", stage, error);
+    }
+
+    private void logFailure(String message, String stage, RuntimeException error) {
+        var cause = NestedExceptionUtils.getMostSpecificCause(error);
+        var origin = java.util.Arrays.stream(cause.getStackTrace())
+                .filter(frame -> frame.getClassName().startsWith("com.workdone.backend."))
+                .findFirst().map(frame -> frame.getClassName() + "." + frame.getMethodName()).orElse("-");
+        var sqlState = cause instanceof SQLException sql ? sql.getSQLState() : null;
+        // Exception messages and full stack traces can contain SQL values and source data.
+        log.warn("{} ({}) stage={} cause={} origin={} sqlState={}", message, error.getClass().getSimpleName(),
+                stage, cause.getClass().getSimpleName(), origin, sqlState);
     }
 
     private record Prepared(Claim claim, JobOfferRecord offer, Row row) {}

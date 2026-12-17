@@ -851,14 +851,24 @@ cmp -s "$scratch/assessment-before.json" "$scratch/assessment-after.json" || fai
 request 400 --header="$owner" "$assessments/$assessment_ref?limit=21"
 request 201 --header="$owner" --post-data='{}' "$assessments/$assessment_ref/evaluate?$assessment_select"
 request 200 --header="$owner" "$assessments/$assessment_ref?limit=1"
-python3 - "$scratch/response" <<'PYTEST'
+manual_assessment_id=$(python3 - "$scratch/response" <<'PYTEST'
 import json
 import sys
 from pathlib import Path
 
 assessment, = json.loads(Path(sys.argv[1]).read_text())
 assert assessment["source"] == "MANUAL" and len(assessment["profiles"]) == 2
+print(assessment["id"])
 PYTEST
+)
+cv_url="$assessments/$assessment_ref/cv-recommendation?assessmentId=$manual_assessment_id"
+assessment_snapshot > "$scratch/assessment-before-cv.json"
+request 200 --header="$owner" "$cv_url"
+cp "$scratch/response" "$scratch/cv-recommendation.json"
+request 200 --header="$owner" "$cv_url"
+cmp -s "$scratch/cv-recommendation.json" "$scratch/response" || fail 'CV recommendation changed for the same assessment'
+assessment_snapshot > "$scratch/assessment-after-cv.json"
+cmp -s "$scratch/assessment-before-cv.json" "$scratch/assessment-after-cv.json" || fail 'CV recommendation changed persistence'
 run_java_probe com.workdone.backend.joboffer.storage.PostgresEmailAlertProbe
 regression_compose up -d --wait --wait-timeout 180 --pull never --force-recreate --no-deps backend-workdone \
     > "$scratch/up.log" 2>&1 || fail 'backend did not restart with structured assessments'

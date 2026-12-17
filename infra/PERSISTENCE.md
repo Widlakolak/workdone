@@ -58,9 +58,24 @@ próba jest dostępna po 1 minucie, następna po 5 minutach. Trzecia próba
 zamyka automatyczne ponawianie. Wygasła dzierżawa pozwala na przejęcie
 pracy z nowym tokenem. Zapis wyniku wymaga aktualnego tokenu i rewizji.
 Obliczenia, odczyt danych zewnętrznych i wysyłka odbywają się poza tymi
-transakcjami. Wewnętrzny requeue udostępnia ponowne przetworzenie
-konkretnej rewizji. Decyzje `APPLIED` i `REJECTED` mogą zmienić wyłącznie
+transakcjami. Niezmieniona obserwacja liczy się jako duplikat, a gotowa
+do wznowienia rewizja jest przydzielana niezależnie od wyniku obserwacji.
+Po wyczerpaniu prób właściciel może użyć
+`POST /api/admin/assessments/{offerId}/revisions/{offerRevision}/requeue`
+dla aktualnej rewizji. Decyzje `APPLIED` i `REJECTED` mogą zmienić wyłącznie
 jawne akcje użytkownika.
+
+W `STRUCTURED_V1` transakcja kończąca zapisuje stan przetwarzania, partię
+ocen, oceny poszczególnych profili, wskaźnik bieżącej partii oraz ewentualną
+rezerwację INSTANT. Błąd na którymkolwiek z tych etapów wycofuje całą
+transakcję kończącą. Osobna aktualizacja oznacza nieudaną próbę, a zapisana
+wcześniej rewizja treści pozostaje dostępna w kolejce.
+
+Pole `completed` w metrykach ingestion oznacza, że cykl dotarł do końca
+bez przerwania lub nieobsłużonego wyjątku. Wynik zapisu poszczególnych
+ofert pokazują `processed`, `writeFailures` oraz
+`assessments.assessmentWriteFailures`. Ostrzeżenie o błędzie podaje etap,
+typ wyjątku, typ przyczyny, metodę aplikacji oraz SQLSTATE, jeśli jest dostępny.
 
 Oferty odrzucone przez lokalny filtr pozostają zapisane ze stanem
 `FILTERED`. Zmiana treści może ponownie umieścić przetworzoną lub odfiltrowaną ofertę
