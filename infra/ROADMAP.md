@@ -153,11 +153,18 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
 
 ### 11C - Application Assistance (w tym tygodniu)
 
-- Dla wyselekcjonowanej oferty automatycznie dobrać konkretne CV z dokumentów
-  kandydata. Rozróżniać CV i pozostałe dokumenty. Profile wyszukiwania
-  opisują obszary zawodowe, a ich liczba jest niezależna od liczby
-  dokumentów (obecnie dziewięciu). Zaprojektować wykorzystanie dokumentów
-  w rekomendacji z uwzględnieniem tego podziału.
+- **Application Assistance 1 — dobór CV (draft).** Dla zapisanej oceny
+  wyselekcjonowanej oferty prywatny endpoint
+  `GET /api/admin/assessments/{offerId}/revisions/{offerRevision}/cv-recommendation?assessmentId=…`
+  wskazuje dostępną rewizję CV albo potrzebę aktualizacji dokumentu. Dobór
+  wykorzystuje profil i język CV, wymagania oferty oraz fakty wyodrębnione
+  z tej rewizji dokumentu. Dodatkowe dokumenty wymagają zatwierdzonego
+  dowodu z konkretnego źródła. Dobór jest lokalny i nie zmienia oceny oferty.
+  Skan profilu uzupełnia metadane także dla starszych dokumentów. Endpoint
+  `GET /api/profile/documents/application` pokazuje klasyfikację i pozycje do
+  sprawdzenia. Właściciel potwierdza typ konkretnej rewizji przez
+  `PUT /api/profile/documents/revisions/{id}/classification?classification=CV`
+  lub `classification=OTHER`.
 - W prywatnym powiadomieniu Discord wskazać wybrane CV, zalecany język
   aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
   na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).

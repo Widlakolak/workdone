@@ -1,6 +1,8 @@
 package com.workdone.backend.profile.storage;
 
 import com.workdone.backend.profile.domain.CandidateDocuments.Observation;
+import com.workdone.backend.profile.domain.CandidateDocuments.ApplicationDocument;
+import com.workdone.backend.profile.domain.CandidateDocuments.Classification;
 import com.workdone.backend.profile.domain.CandidateDocuments.Revision;
 import com.workdone.backend.profile.domain.CandidateDocuments.ScanResult;
 import com.workdone.backend.profile.domain.CandidateDocuments.Source;
@@ -43,6 +45,8 @@ public interface CandidateStore {
     boolean hasRevision(String hash);
     List<Source> sources(int limit, int offset);
     Revision documentRevision(UUID id);
+    List<ApplicationDocument> applicationDocuments();
+    void confirmClassification(UUID revisionId, Classification classification);
     Pointer approve(Approval approval);
     Pointer restore(int version, Restore restore);
     Optional<Pointer> active();

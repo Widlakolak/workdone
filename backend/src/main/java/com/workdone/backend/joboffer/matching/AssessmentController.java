@@ -6,6 +6,7 @@ import com.workdone.backend.joboffer.matching.semantic.SemanticService;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import com.workdone.backend.profile.storage.CandidateConflict;
+import com.workdone.backend.profile.storage.CandidateStore;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
@@ -28,6 +29,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.util.List;
 import java.util.UUID;
+import java.time.ZoneOffset;
 
 @RestController
 @RequestMapping("/api/admin/assessments")
@@ -36,11 +38,13 @@ public class AssessmentController {
     private final OfferStore offers;
     private final StructuredMatching matching;
     private final AssessmentHistory history;
+    private final CandidateStore candidates;
 
     @ModelAttribute
     void disableCache(HttpServletResponse response) { response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store"); }
 
     public record Evaluation(UUID offerId, long offerRevision, Long savedId, AssessmentBatch assessment) {}
+    public record Application(UUID offerId, long offerRevision, long assessmentId, CvRecommendation.Result recommendation) {}
     public record Error(String code) {}
 
     @GetMapping("/semantic")
@@ -59,6 +63,21 @@ public class AssessmentController {
                                                        @RequestParam(defaultValue = "10") int limit) {
         offer(offerId, offerRevision);
         return history.history(offerId, offerRevision, cursor(before, limit), limit);
+    }
+
+    @GetMapping("/{offerId}/revisions/{offerRevision}/cv-recommendation")
+    public Application recommendCv(@PathVariable UUID offerId, @PathVariable long offerRevision,
+                                   @RequestParam long assessmentId) {
+        if (assessmentId < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var offer = offer(offerId, offerRevision);
+        var assessment = history.selection(offerId, offerRevision, assessmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (assessment.status() != AssessmentBatch.Status.RECOMMENDATION)
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var approved = candidates.version(assessment.candidateVersion());
+        var result = CvRecommendation.recommend(offer, candidates.applicationDocuments(), approved.entries(),
+                assessment.evaluatedAt().atOffset(ZoneOffset.UTC).toLocalDate());
+        return new Application(offerId, offerRevision, assessment.id(), result);
     }
 
     @GetMapping("/{offerId}/legacy")

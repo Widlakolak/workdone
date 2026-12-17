@@ -59,6 +59,17 @@ public final class MatchingVocabulary {
         return List.copyOf(values);
     }
 
+    public static List<Role> cvHeadlineRoles(String headline) {
+        var roles = new java.util.LinkedHashSet<>(RoleRecognition.recognizeTitle(headline).roles());
+        String title = fold(headline);
+        if (contains(title, "technical analyst") && contains(title, "sql")
+                || contains(title, "analityk techniczny") && contains(title, "sql")) roles.add(Role.DATA_ANALYST);
+        if (contains(title, "application support")) roles.add(Role.TECHNICAL_SUPPORT);
+        if (contains(title, "integration engineer")) roles.add(Role.INTEGRATION_SPECIALIST);
+        if (contains(title, "java backend") && roles.contains(Role.FULL_STACK_DEVELOPER)) roles.add(Role.BACKEND_DEVELOPER);
+        return List.copyOf(roles);
+    }
+
     static boolean explicitRoleLabel(String title) {
         String label = title.replaceFirst("^(?:(?:junior|mid|senior|regular|mlodszy|starszy) )", "")
                 .replaceFirst("[.!]$", "");

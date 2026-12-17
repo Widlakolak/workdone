@@ -127,13 +127,23 @@ public final class PostgresCandidateProbe {
         check(!store.hasRevision(newKey.sha256()) && source(renamed.relativeRef()).revision().id().equals(original.revision().id()),
                 "Transient parser failure replaced the last usable revision or blocked a future attempt");
 
+        var metadata = new ApplicationMetadata(TextLanguage.EN, List.of());
         var replacement = new Observation(renamed.relativeRef(), SourceState.AVAILABLE, newKey, newBytes.length,
-                new Extraction(DocumentType.CV, ExtractionState.EXTRACTED,
-                        List.of(new CandidateFact.Language("English", Proficiency.B2))));
+                new Extraction(DocumentType.UNKNOWN, ExtractionState.REVIEW_REQUIRED,
+                        List.of(new CandidateFact.Language("English", Proficiency.B2)), List.of(), metadata));
         store.saveScan(store.draft().orElseThrow().revision(), List.of(replacement));
         var newRevision = source(renamed.relativeRef()).revision();
         check(newRevision.documentId().equals(original.revision().documentId()) && !newRevision.id().equals(original.revision().id()),
                 "Modification failed to preserve document identity and exact revisions");
+        var applicationDocument = store.applicationDocuments().getFirst();
+        check(applicationDocument.needsClassification() && applicationDocument.metadata().equals(metadata)
+                && applicationDocument.proposals().equals(replacement.extraction().proposals()), "Missing revision-specific document data");
+        expect(CandidateConflict.class, () -> store.confirmClassification(original.revision().id(), Classification.CV));
+        store.confirmClassification(newRevision.id(), Classification.CV);
+        store.confirmClassification(newRevision.id(), Classification.CV);
+        check(store.applicationDocuments().getFirst().isCv(), "Owner confirmation did not classify the available revision");
+        store.confirmClassification(newRevision.id(), Classification.OTHER);
+        check(!store.applicationDocuments().getFirst().isCv(), "An excluded attachment was still eligible as a CV");
         check(store.active().orElseThrow().equals(initial), "Discovery changed the approved profile");
         check(store.documentRevision(original.revision().id()).firstRelativeRef().equals(original.relativeRef()), "Historical provenance lost");
     }

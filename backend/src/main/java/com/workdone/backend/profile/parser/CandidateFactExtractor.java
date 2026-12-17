@@ -1,15 +1,20 @@
 package com.workdone.backend.profile.parser;
 
+import com.workdone.backend.joboffer.matching.MatchingVocabulary;
+import com.workdone.backend.joboffer.matching.MatchingVocabulary.Role;
+import com.workdone.backend.profile.domain.CandidateDocuments.ApplicationMetadata;
 import com.workdone.backend.profile.domain.CandidateDocuments.Diagnostic;
 import com.workdone.backend.profile.domain.CandidateDocuments.DocumentType;
 import com.workdone.backend.profile.domain.CandidateDocuments.Extraction;
 import com.workdone.backend.profile.domain.CandidateDocuments.ExtractionState;
+import com.workdone.backend.profile.domain.CandidateDocuments.TextLanguage;
 import com.workdone.backend.profile.domain.CandidateFact;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -34,6 +39,8 @@ final class CandidateFactExtractor {
     private static final String CURRENT = "(?:present|current|ongoing|now|today|obecnie|nadal|do dziś|do teraz)";
     private static final Pattern DATE_RANGE = Pattern.compile(
             "(?iu)^(" + DATE_TEXT + ")\\s*(?:[–—-]|\\b(?:to|do)\\b)\\s*(" + DATE_TEXT + "|" + CURRENT + ")$");
+    private static final Pattern INLINE_PERIOD = Pattern.compile(
+            "(?iu)^(.+?)\\s+(" + DATE_TEXT + "\\s*(?:[–—-]|\\b(?:to|do)\\b)\\s*(?:" + DATE_TEXT + "|" + CURRENT + "))$");
     private static final Pattern ROLE = Pattern.compile("(?iuU)\\b(?:developer|programmer|engineer|analyst|tester|architect|manager|"
             + "consultant|specialist|designer|administrator|assistant|programista\\p{L}*|inżynier\\p{L}*|analityk\\p{L}*|"
             + "tester\\p{L}*|architekt\\p{L}*|kierownik\\p{L}*|konsultant\\p{L}*|specjalist\\p{L}*)\\b");
@@ -45,6 +52,8 @@ final class CandidateFactExtractor {
             + "akademia\\p{L}*|szkoła|university|college|institute|school|academy)\\b");
     private static final Pattern COMPLETION_NOTE = Pattern.compile("(?iu)^(.+?)\\s*(?:\\(([^()]+)\\)|\\s+[–—-]\\s+(.+))$");
     private static final Pattern CERTIFICATION = Pattern.compile("(?iuU)\\b(?:certified|certification|certyfikat|certyfikowany)\\b");
+    private static final Pattern CERTIFICATE_TITLE = Pattern.compile(
+            "(?iu)^\\s*(?:certificate of (?:completion|achievement|participation)|certyfikat (?:ukończenia|uczestnictwa))(?:\\s|$)");
     private static final Pattern DEGREE = Pattern.compile("(?iuU)\\b(?:licencjat|magister|inżynier|bachelor|master|phd|degree)\\b");
 
     private enum Section { NONE, EMPLOYMENT, SKILLS, PROJECT, PERSONAL_PROJECT, EDUCATION, COURSE, LANGUAGE, SUMMARY, OTHER }
@@ -55,7 +64,15 @@ final class CandidateFactExtractor {
         var result = new Proposals();
         var section = Section.NONE;
         var known = EnumSet.noneOf(Section.class);
+        var focus = new LinkedHashSet<Role>();
         var lines = new ArrayList<String>();
+        var language = TextLanguage.detect(text);
+        if (text.lines().filter(line -> !line.isBlank()).limit(5).anyMatch(line -> CERTIFICATE_TITLE.matcher(line).find())) {
+            text.lines().limit(40).forEach(line -> result.mentions(line, Context.COURSE, false));
+            language = MatchingVocabulary.fold(text).contains("certyfikat ukonczenia") ? TextLanguage.PL
+                    : MatchingVocabulary.fold(text).contains("certificate of completion") ? TextLanguage.EN : language;
+            return result.extraction(DocumentType.CERTIFICATE, new ApplicationMetadata(language, List.of()));
+        }
         for (String original : text.split("\\R", -1)) {
             // Tabs delimit fields in Word rows and commonly exported PDF/text layouts.
             for (String part : original.split("\\t", -1)) {
@@ -66,35 +83,45 @@ final class CandidateFactExtractor {
                     parse(section, lines, result);
                     lines.clear();
                     section = header;
-                    if (header != Section.OTHER && header != Section.SUMMARY) known.add(header);
+                    if (header != Section.OTHER) known.add(header);
                 } else {
+                    if (section == Section.NONE && lines.size() < 8 && line.length() <= 100
+                            && !SENSITIVE.matcher(line).find())
+                        focus.addAll(MatchingVocabulary.cvHeadlineRoles(line));
                     lines.add(line);
                 }
             }
         }
         parse(section, lines, result);
-        DocumentType type = known.size() > 1 ? DocumentType.CV : switch (known.stream().findFirst().orElse(Section.NONE)) {
+        boolean cv = known.contains(Section.EMPLOYMENT) && (known.contains(Section.SKILLS)
+                || known.contains(Section.SUMMARY) && known.contains(Section.EDUCATION))
+                || !focus.isEmpty() && known.containsAll(EnumSet.of(Section.SUMMARY, Section.SKILLS))
+                && (known.contains(Section.PROJECT) || known.contains(Section.PERSONAL_PROJECT));
+        known.remove(Section.SUMMARY);
+        DocumentType type = cv ? DocumentType.CV : switch (known.size() == 1 ? known.iterator().next() : Section.NONE) {
             case EMPLOYMENT -> DocumentType.EMPLOYMENT;
             case PROJECT, PERSONAL_PROJECT -> DocumentType.PROJECT;
             case EDUCATION -> DocumentType.EDUCATION;
             case COURSE -> DocumentType.CERTIFICATE;
             default -> DocumentType.UNKNOWN;
         };
-        return result.extraction(type);
+        return result.extraction(type, new ApplicationMetadata(language, List.copyOf(focus)));
     }
 
     private static Section heading(String line) {
-        return switch (normalized(line).replace(" & ", " and ").replace(" / ", " and ").replaceFirst("[\\s:.;!?–—-]+$", "")) {
+        return switch (normalized(line).replace(" & ", " and ").replace(" / ", " and ")
+                .replaceFirst("\\s*\\|\\s*\\d{4}$", "").replaceFirst("[\\s:.;!?–—-]+$", "")) {
             case "work experience", "professional experience", "employment history", "career history", "experience", "employment",
                  "doświadczenie", "doświadczenie zawodowe", "historia zatrudnienia", "przebieg zatrudnienia",
                  "przebieg kariery", "kariera zawodowa" -> Section.EMPLOYMENT;
             case "skills", "technologies", "skills and technologies", "technical skills", "core competencies", "tech stack", "tools and technologies",
                  "umiejętności", "technologie", "umiejętności techniczne", "kompetencje", "kompetencje techniczne",
                  "kluczowe kompetencje", "stos technologiczny", "narzędzia i technologie" -> Section.SKILLS;
-            case "projects", "portfolio", "projekty" -> Section.PROJECT;
-            case "personal projects", "projekty własne", "projekty osobiste", "projekty prywatne" -> Section.PERSONAL_PROJECT;
+            case "projects", "portfolio", "projekty", "selected projects", "wybrane projekty" -> Section.PROJECT;
+            case "personal projects", "projekty własne", "projekty osobiste", "projekty prywatne",
+                 "selected personal projects", "wybrane projekty własne" -> Section.PERSONAL_PROJECT;
             case "education", "education and training", "edukacja", "wykształcenie", "edukacja i szkolenia",
-                 "wykształcenie i szkolenia" -> Section.EDUCATION;
+                 "wykształcenie i szkolenia", "education and languages", "wykształcenie, kursy i języki" -> Section.EDUCATION;
             case "courses", "certificates", "certifications", "courses and certifications", "training",
                  "kursy", "certyfikaty", "kursy i certyfikaty", "szkolenia", "szkolenia i certyfikaty" -> Section.COURSE;
             case "languages", "language skills", "języki", "języki obce", "znajomość języków" -> Section.LANGUAGE;
@@ -114,9 +141,25 @@ final class CandidateFactExtractor {
                 result.partial = true;
                 continue;
             }
+            if (section == Section.EDUCATION || section == Section.LANGUAGE) {
+                var inlineLanguages = label(line, "languages?|języki(?: obce)?");
+                if (inlineLanguages != null) {
+                    for (String item : inlineLanguages.split("\\s*[|;,]\\s*"))
+                        result.add(() -> language(item));
+                    continue;
+                }
+            }
+            if (section == Section.EDUCATION) {
+                var languageRow = Arrays.stream(line.split("\\s*\\|\\s*")).map(CandidateFactExtractor::language).toList();
+                if (languageRow.stream().allMatch(item -> item != null && item.proficiency() != Proficiency.UNKNOWN)) {
+                    languageRow.forEach(item -> result.add(() -> item));
+                    continue;
+                }
+            }
             if (line.contains("|") && section != Section.SKILLS && section != Section.SUMMARY
                     && section != Section.NONE && section != Section.OTHER) {
-                result.add(() -> legacy(section, line.split("\\s*\\|\\s*", -1)));
+                if (section == Section.EMPLOYMENT) structured.add(line);
+                else result.add(() -> legacy(section, line.split("\\s*\\|\\s*", -1)));
                 continue;
             }
             if (SENSITIVE.matcher(line).find() && !DATE_RANGE.matcher(line).matches()
@@ -155,6 +198,15 @@ final class CandidateFactExtractor {
     private static void employment(List<String> lines, Proposals result) {
         var fields = new EmploymentFields();
         for (String line : lines) {
+            if (line.contains("|")) {
+                var columns = line.split("\\s*\\|\\s*", -1);
+                var inline = columns.length == 2 ? INLINE_PERIOD.matcher(columns[1]) : null;
+                if (inline != null && inline.matches()) columns = new String[]{columns[0], inline.group(1), inline.group(2)};
+                var row = columns;
+                fields.flush(result);
+                result.add(() -> legacy(Section.EMPLOYMENT, row));
+                continue;
+            }
             if (DATE_RANGE.matcher(line).matches()) {
                 if (fields.period != null) fields.flush(result);
                 fields.period = line;
@@ -409,7 +461,7 @@ final class CandidateFactExtractor {
             return found;
         }
 
-        Extraction extraction(DocumentType type) {
+        Extraction extraction(DocumentType type, ApplicationMetadata application) {
             var proposals = java.util.stream.Stream.concat(facts.stream().distinct(), skills.values().stream())
                     .limit(MAX_PROPOSALS + 1L).toList();
             if (proposals.size() > MAX_PROPOSALS) proposalLimit = true;
@@ -420,7 +472,7 @@ final class CandidateFactExtractor {
             if (unrecognized) diagnostics.add(UNRECOGNIZED_SECTIONS);
             return new Extraction(type, proposals.isEmpty() || partial || unrecognized || proposalLimit
                     ? ExtractionState.REVIEW_REQUIRED : ExtractionState.EXTRACTED,
-                    proposals.stream().limit(MAX_PROPOSALS).toList(), List.copyOf(diagnostics));
+                    proposals.stream().limit(MAX_PROPOSALS).toList(), List.copyOf(diagnostics), application);
         }
     }
 }

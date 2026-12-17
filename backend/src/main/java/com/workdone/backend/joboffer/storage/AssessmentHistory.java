@@ -37,6 +37,7 @@ public class AssessmentHistory {
                             String algorithm, String vocabulary, Instant evaluatedAt, String source,
                             JsonNode summary, List<JsonNode> profiles) {}
     public record Current(long offerRevision, String state, Reference assessment) {}
+    public record Selection(long id, int candidateVersion, Instant evaluatedAt, AssessmentBatch.Status status) {}
     public record Legacy(long id, UUID profileId, int profileRevision, Integer configurationRevision,
                          Integer candidateVersion, Instant evaluatedAt, String source, String algorithm,
                          Double matchingScore, Double priorityScore, String band) {}
@@ -104,6 +105,15 @@ public class AssessmentHistory {
                 ORDER BY id DESC LIMIT ?
                 """, (rs, row) -> read(rs), offerId, offerRevision, before, limit)
                 .stream().map(this::attachProfiles).toList();
+    }
+
+    public Optional<Selection> selection(UUID offerId, long offerRevision, long assessmentId) {
+        return jdbc.query("""
+                SELECT id, candidate_profile_version, evaluated_at, status FROM offer_assessment_batch
+                WHERE offer_id=? AND offer_revision_id=? AND id=?
+                """, (rs, row) -> new Selection(rs.getLong("id"), rs.getInt("candidate_profile_version"),
+                rs.getObject("evaluated_at", OffsetDateTime.class).toInstant(),
+                AssessmentBatch.Status.valueOf(rs.getString("status"))), offerId, offerRevision, assessmentId).stream().findFirst();
     }
 
     public List<Legacy> legacy(UUID offerId, long before, int limit) {

@@ -143,13 +143,13 @@ accept_sql() {
 }
 accept_sql 24 > "$scratch/v24"
 grep -Eq '^flyway[[:space:]]t$' "$scratch/v24"
-accept_sql 26 > "$scratch/before-v26"
-grep -Eq '^flyway[[:space:]]f$' "$scratch/before-v26"
+accept_sql 27 > "$scratch/before-v27"
+grep -Eq '^flyway[[:space:]]f$' "$scratch/before-v27"
 rehearse migrate "$run"
-accept_sql 26 > "$scratch/v26"
-grep -Eq '^flyway[[:space:]]t$' "$scratch/v26"
+accept_sql 27 > "$scratch/v27"
+grep -Eq '^flyway[[:space:]]t$' "$scratch/v27"
 grep -Fq 'Flyway before: 24' "$run/flyway.log"
-grep -Fq 'Flyway validated through: 26' "$run/flyway.log"
+grep -Fq 'Flyway validated through: 27' "$run/flyway.log"
 test -f "$run/flyway.verified"
 grep -Fq 'HNSW cosine query and extensions verified' "$run/migrated.validation"
 grep -Eq '^elapsed_seconds=[0-9]+$' "$run/flyway.timing"
@@ -228,7 +228,7 @@ if [ -n "${GITHUB_SHA:-}" ]; then
         cp "$infra/pg17/$file" "$scratch/tools/"
     done
     sed -e "s|^app_image=.*|app_image=$backend|" -e "s/^app_id=.*/app_id=$id/" \
-        -e "s/^revision=.*/revision=$GITHUB_SHA/" -e 's/^flyway_version=.*/flyway_version=26/' \
+        -e "s/^revision=.*/revision=$GITHUB_SHA/" -e 's/^flyway_version=.*/flyway_version=27/' \
         "$infra/pg17/accept.sh" > "$scratch/tools/accept.sh"
     sha256sum "$run/workdone.dump" "$run/migrated.tsv" > "$scratch/preserved"
     sh "$scratch/tools/rehearse.sh" accept-run "$run"
@@ -241,4 +241,4 @@ test -z "$(d ps -aq --filter "label=com.workdone.vector.reference=$(basename "$r
 [ "$(sql -c 'SELECT count(*) FROM vector_store')" = 2 ]
 test -s "$run/workdone.dump"
 test -d "$run/pgdata"
-printf 'PostgreSQL 15.4 → 17, isolated restore, Flyway V24 → V26 and vector measurement on both copies verified.\n'
+printf 'PostgreSQL 15.4 → 17, isolated restore, Flyway V24 → V27 and vector measurement on both copies verified.\n'
