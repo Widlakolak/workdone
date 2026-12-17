@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.workdone.backend.configuration.SearchProfile.Key.JAVA_BACKEND;
@@ -48,6 +49,10 @@ class GmailLeadPreviewPostgresTest {
                            ('indeed', '1', 'https://example.test/1', 'Java Backend Developer', 'Example_Inc', 'Warsaw'),
                            ('indeed', '2', 'https://example.test/sales', 'Sales Manager', NULL, NULL)
                     """);
+
+            assertThat(GmailLeadPreview.contentSummary(source)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                    GmailLeadPreview.ContentBlock.INDEED_ACCESS_UNCONFIRMED, 3L,
+                    GmailLeadPreview.ContentBlock.LINKEDIN_AUTOMATION_RESTRICTED, 1L));
 
             var filtered = GmailLeadPreview.Filters.parse("--source", "indeed", "--title", "JAVA BACKEND",
                     "--company", "example_", "--location", "WARSAW", "--limit", "1");
@@ -133,6 +138,7 @@ class GmailLeadPreviewPostgresTest {
                     StandardCharsets.UTF_8);
             var outputJson = mapper.readTree(Files.readString(outputFile, StandardCharsets.UTF_8));
             assertThat(outputJson.findValue("location").textValue()).isEqualTo(polish);
+            assertThat(outputJson.findValue("contentBlock").textValue()).isEqualTo("LINKEDIN_AUTOMATION_RESTRICTED");
         } finally {
             admin.execute("DROP DATABASE " + database);
         }

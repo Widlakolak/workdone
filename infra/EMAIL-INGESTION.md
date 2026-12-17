@@ -490,3 +490,117 @@ pozostaje osobnym etapem.
    względem pierwszego przebiegu, bez nowych duplikatów. Nie kopiuj danych
    poczty do raportu. Aby wyłączyć import, usuń przełącznik z powłoki
    i odtwórz backend bez nakładki. Zachowaj bazę i katalog kursorów.
+
+## 09B.23 - dostęp do pełnych opisów
+
+Z katalogu `backend`, z tymi samymi zmiennymi `WORKDONE_GMAIL_DB_*` co dla
+podglądu leadów, uruchom:
+
+```powershell
+.\gradlew.bat --offline --no-daemon -q gmailLeadPreview --args="--content-summary"
+```
+
+Polecenie liczy wszystkie wiersze `UNVERIFIED_INCOMPLETE` w transakcji tylko
+do odczytu. Zwraca wyłącznie liczby według przyczyny. Nie przyjmuje filtrów,
+nie potrzebuje profili, nie uruchamia aplikacji ani nie otwiera adresów z poczty.
+Zwykły podgląd pokazuje tę samą przyczynę w `lead.contentBlock` obok stanu.
+Pole `reason` nadal dotyczy oceny tytułu. Przyczyna wynika z poniższej oceny
+dostępu dla źródła, nie z próby pobrania konkretnego ogłoszenia. Nie zapisujemy
+jej w bazie. Nieznane źródła trafiają do `UNSUPPORTED_SOURCE`.
+
+| Źródło i klucz | Wzorzec URL | Dlaczego wstrzymujemy pobieranie |
+| --- | --- | --- |
+| Indeed, 16 znaków hex | `https://pl.indeed.com/viewjob?jk={id}` | [Warunki Indeed](https://pl.indeed.com/legal) ograniczają automatyczny dostęp. Nie potwierdzono uprawnień do pobierania opisów po jk przez [API partnera](https://docs.indeed.com/). |
+| LinkedIn, liczbowy ID | `https://www.linkedin.com/jobs/view/{id}` | [Ograniczenia automatyzacji](https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions). [Job Posting API](https://learn.microsoft.com/en-us/linkedin/talent/job-postings/api/overview) służy partnerom do publikacji. Nie potwierdzono uprawnienia do odczytu cudzych ogłoszeń. |
+| No Fluff Jobs, slug | `https://nofluffjobs.com/pl/job/{slug}` | [Regulamin, s. 7, ust. 8-9](https://nofluffjobs.com/static/No_Fluff_Jobs_Terms_and_Conditions.pdf#page=7) ogranicza systematyczne pobieranie nawet pojedynczych ogłoszeń. |
+| Just Join IT, slug | `https://justjoin.it/job-offer/{slug}` | [Regulamin użytkownika, pkt 11.3](https://s3.eu-west-1.amazonaws.com/public.justjoin.com/regulations/jjit-users-terms-of-service/Regulamin_justjoin_it_20261104#page=8) wymaga wyraźnej pisemnej zgody na automatyczne pobieranie. |
+
+### Integracja z pipeline
+
+`OfferIngestionOrchestrator` pobiera wyniki `JobProvider` przez
+`fetchPlanned` lub `discover`. Mapery tworzą `JobOfferRecord`, a po
+`OfferEnricher.withSimilarityHint` metoda `JdbcOfferStore.observe` rozpoznaje
+URL, aliasy i identyfikator w przestrzeni dostawcy. `JdbcEmailAlertStore`
+sprawdza tożsamość już przy imporcie. Zgodność identyfikatora nie dowodzi
+kompletności opisu. Przykładowo Jooble mapuje do `rawDescription` fragment
+`snippet`. Podgląd nie wywołuje zapisu ani późniejszego `claimPending`.
+
+Dla wszystkich czterech źródeł potrzebny jest potwierdzony związek między
+kluczem portalu a tablicą pracodawcy i ID konkretnej publikacji w ATS.
+Wiersz V25 nie zawiera takiego powiązania. Firma, tytuł i lokalizacja nie
+wystarczają do przypisania opisu. Identyfikator i URL alertu trzeba zachować
+oddzielnie od tożsamości publikacji ATS.
+
+Po uzyskaniu takiego powiązania i potwierdzeniu zakresu użycia tablicy
+warto zacząć od [Greenhouse](https://developers.greenhouse.io/job-board.html)
+z `content=true`. Istnieją też mapery [Lever](https://github.com/lever/postings-api)
+i [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api).
+`EmployerCareersProvider` korzysta z rejestru tablic z `accessConfirmed`,
+`EmployerBoardClient` buduje URL ze stałych adresów ATS, a `AtsListings`
+normalizuje treść. Do ponownego użycia są limity odpytywania, limit 4 MiB
+na odpowiedź i klient HTTP bez przekierowań (5 s na połączenie, 10 s na
+odpowiedź). Nie przekazuj do klienta adresu ani hosta z alertu. Przed
+włączeniem sprawdź zakres zgody, aktualność ogłoszenia i kompletność treści.
+
+## 09B.24 - lokalna próba Greenhouse
+
+17 grudnia 2026 porównano 162 leady z lokalnym eksportem UTF-8 z 09B.22.
+Źródło, ID, URL, firma i tytuł zgadzały się dla wszystkich rekordów.
+Z 117 pisowni nazw firm pozostało 115 po pominięciu wielkości liter.
+Różne nazwy prawne i marki pozostawiono osobno. To liczba nazw z alertów,
+która może obejmować pośredników. Z 71 nazw przy 89 leadach
+`PRELIMINARY_INTEREST` dla 8 aktywnych profili wybrano dwie firmy
+z publicznymi tablicami Greenhouse, po jednym leadzie na firmę.
+
+| Wynik próby | Liczba |
+| --- | ---: |
+| Sprawdzeni pracodawcy / dostępne tablice | 2 / 2 |
+| Publikacje z pełnym polem opisu według API | 38 + 28 = 66 |
+| Potwierdzone powiązania z leadem | 0 |
+| Niejednoznaczne pary przy zgodnej firmie i dokładnym tytule | 1 |
+| Leady badanych firm bez identycznego tytułu | 1 |
+
+### Jak przeprowadzono próbę
+
+Jednorazowo wywołano lokalnie `EmployerCareersProvider.fetchOffers`
+z produkcyjnym klientem HTTP, `EmployerBoardPollStore` i dwiema pozycjami
+[rejestru tablic](PROVIDERS.md). Dla każdej ustawiono `ats=GREENHOUSE`,
+`maxResults=50` i domyślny odstęp 120 minut. Włączono wyłącznie sprawdzone
+tablice na czas próby publicznego [GET list jobs](https://docs.greenhouse.io/job-board.html#list-jobs).
+Nie włączono cyklicznego pobierania. Przy powtórzeniu sprawdź dostęp i zasady
+retencji osobno dla każdej tablicy. Listę pracodawców, konfigurację i podgląd
+poszczególnych publikacji przechowuj poza historią Git.
+
+Oba żądania z `content=true` zakończyły się powodzeniem. Provider zwrócił
+wszystkie 66 pozycji bez odrzuceń i pominięć. Sprawdzono unikalność pary
+(tablica, ID) i URL. Każda pozycja miała tytuł, ID, URL oraz opis z pola
+`content` liczący po normalizacji przez `AtsListings` od 3140 do 11326
+znaków, poniżej limitu 24 000. Za pełny opis uznano treść udostępnioną
+przez ATS. Nie weryfikowano zgodności każdego opisu ze stroną firmy ani
+dalszej dostępności rekrutacji. Wynik dotyczy dwóch tablic w chwili próby.
+Lever i Ashby pozostały poza próbką.
+
+### Tożsamość i import ręczny
+
+Porównano kanoniczne URL ze wszystkimi 162 leadami. Nie było wspólnych
+adresów. Klucz publikacji Greenhouse obejmuje `greenhouse:{slug}` i ID.
+Żaden lead nie miał tej przestrzeni nazw. W bazie importu nie było ofert,
+aliasów URL, tożsamości dostawców ani ręcznych importów. Nie otrzymano
+potwierdzenia konkretnej pary od użytkownika. W jedynej parze o zgodnej
+firmie i tytule zgadzał się też kraj. Pozostawiono ją do weryfikacji.
+Nie otwierano adresów z alertów.
+
+Dla wybranego leadu sprawdzono lokalnie `ManualOfferRequest.fromText`
+z oryginalnym URL i bez opisu. Po normalizacji wynik to
+`DESCRIPTION_OR_STRUCTURED_DETAILS`. W istniejącym API
+`POST /api/admin/offers/import` taki wniosek tworzy lub zwraca szkic.
+Po potwierdzeniu publikacji przez użytkownika można zachować URL leadu,
+podać dozwolony opis i bieżącą wersję szkicu przy
+`POST /api/admin/offers/imports/{importId}/complete`.
+Sam URL ATS nie ustanawia aliasu dla adresu portalu.
+
+`ManualOfferImports` zapisuje ofertę osobno. `JdbcEmailAlertStore`
+sprawdza tożsamość przy imporcie alertu. Ukończenie szkicu nie zmienia
+istniejącego wiersza `email_alert_lead` ani nie zapisuje relacji lead-ATS.
+W próbie nie wysłano żądania zapisu szkicu ani oferty. W bazie zmieniły
+się jedynie okna odpytywania tablic.
