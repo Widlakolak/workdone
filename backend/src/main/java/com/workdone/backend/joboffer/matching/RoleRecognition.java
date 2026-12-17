@@ -116,6 +116,10 @@ final class RoleRecognition {
         return new RoleRecognition().recognize(fold(title), false);
     }
 
+    static List<String> alternativeBackendTechnologies(String title) {
+        return OTHER_BACKEND.matcher(fold(title)).results().map(java.util.regex.MatchResult::group).distinct().toList();
+    }
+
     static boolean roleField(String text) {
         return ROLE_FIELD.matcher(text).matches();
     }

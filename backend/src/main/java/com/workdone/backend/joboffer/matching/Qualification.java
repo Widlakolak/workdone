@@ -113,7 +113,7 @@ public final class Qualification {
         return new Component(score / weight, supported, contradicted, unknown, true, known > 0, 100.0 * known / (known + unknown));
     }
 
-    private static Finding matchSkill(OfferRequirements.Skill item, ApprovedEvidence approved) {
+    static Finding matchSkill(OfferRequirements.Skill item, ApprovedEvidence approved) {
         var alternatives = new ArrayList<Finding>();
         for (String needed : item.alternatives()) {
             var exact = approved.evidenceFor(needed);
@@ -177,7 +177,7 @@ public final class Qualification {
         }, List.of(entry.entry()));
     }
 
-    private static Finding experience(OfferRequirements.Experience item, ApprovedEvidence approved,
+    static Finding experience(OfferRequirements.Experience item, ApprovedEvidence approved,
                                       List<Role> relevantRoles, LocalDate asOf, Preferences.Experience policy) {
         var scope = item.roles().isEmpty() ? relevantRoles : item.roles();
         if (Boolean.TRUE.equals(item.alternative())) {
@@ -216,7 +216,7 @@ public final class Qualification {
                 actual.entries(), minimum, maximum);
     }
 
-    private static Finding language(OfferRequirements.Language item, ApprovedEvidence approved) {
+    static Finding language(OfferRequirements.Language item, ApprovedEvidence approved) {
         var facts = approved.languages().stream().filter(fact -> fact.value().name().equals(item.language())).toList();
         if (item.minimum() == CandidateFact.Proficiency.UNKNOWN) {
             if (facts.isEmpty()) return finding(item.id(), "LANGUAGE_KNOWLEDGE_UNKNOWN", State.UNKNOWN, 50, List.of());
@@ -232,7 +232,7 @@ public final class Qualification {
                 qualifies ? State.SUPPORTED : State.CONTRADICTED, qualifies ? 100 : 0, List.of(first.entry()));
     }
 
-    private static Finding degree(OfferRequirements.Degree item, ApprovedEvidence approved, List<Role> roles,
+    static Finding degree(OfferRequirements.Degree item, ApprovedEvidence approved, List<Role> roles,
                                   Preferences.Experience policy, LocalDate asOf) {
         var facts = approved.education().stream().filter(fact -> fact.value().degree() != null
                 && fact.value().completion() == CandidateFact.Completion.COMPLETED

@@ -2,6 +2,9 @@ package com.workdone.backend.profile;
 
 import com.workdone.backend.profile.domain.CandidateDocuments.Revision;
 import com.workdone.backend.profile.domain.CandidateDocuments.Source;
+import com.workdone.backend.profile.domain.CandidateDocuments.ApplicationMetadata;
+import com.workdone.backend.profile.domain.CandidateDocuments.Classification;
+import com.workdone.backend.profile.domain.CandidateDocuments.DocumentType;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.profile.storage.CandidateConflict;
 import com.workdone.backend.profile.storage.CandidateJson;
@@ -54,6 +57,22 @@ public class ProfileController {
 
     @GetMapping("/documents/revisions/{id}")
     public Revision document(@PathVariable UUID id) { return store.documentRevision(id); }
+
+    public record ApplicationDocumentStatus(String name, UUID documentId, UUID revisionId, DocumentType detectedType,
+                                            ApplicationMetadata metadata, Classification confirmation, boolean needsClassification) {}
+
+    @GetMapping("/documents/application")
+    public List<ApplicationDocumentStatus> applicationDocuments() {
+        return store.applicationDocuments().stream().map(document -> new ApplicationDocumentStatus(document.relativeRef(),
+                document.revision().documentId(), document.revision().id(), document.revision().documentType(),
+                document.metadata(), document.confirmation(), document.needsClassification())).toList();
+    }
+
+    @PutMapping("/documents/revisions/{id}/classification")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void confirmClassification(@PathVariable UUID id, @RequestParam Classification classification) {
+        store.confirmClassification(id, classification);
+    }
 
     @GetMapping("/draft")
     public CandidateStore.Draft draft() {

@@ -36,6 +36,7 @@ public class JdbcCandidateStore implements CandidateStore {
     static final int WRITER_LOCK = 574403011;
     public static final int REPRESENTATION_VERSION = 1;
     private static final TypeReference<List<CandidateFact>> PROPOSALS = new TypeReference<>() {};
+    private static final TypeReference<ApplicationMetadata> APPLICATION = new TypeReference<>() {};
     private static final TypeReference<List<Entry>> ENTRIES = new TypeReference<>() {};
     private static final String DOCUMENT_FIELDS = """
             r.id, r.document_id, r.content_sha256, r.byte_count, r.detected_at, r.format,
@@ -154,10 +155,11 @@ public class JdbcCandidateStore implements CandidateStore {
         if (extraction == null) throw new IllegalStateException("Missing candidate extraction");
         var id = jdbc.queryForObject("""
                 INSERT INTO candidate_document_revision (document_id, content_sha256, byte_count, format,
-                    document_type, extraction_state, parser_version, first_relative_ref, proposals)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb) RETURNING id
+                    document_type, extraction_state, parser_version, first_relative_ref, proposals, application_metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb) RETURNING id
                 """, UUID.class, document, observation.key().sha256(), observation.byteCount(), observation.key().format().name(),
-                extraction.type().name(), extraction.state().name(), PARSER_VERSION, observation.relativeRef(), json.write(extraction.proposals(), PROPOSALS));
+                extraction.type().name(), extraction.state().name(), PARSER_VERSION, observation.relativeRef(),
+                json.write(extraction.proposals(), PROPOSALS), extraction.application() == null ? null : json.write(extraction.application()));
         return new Content(id, observation.key().format(), extraction);
     }
 
@@ -185,6 +187,43 @@ public class JdbcCandidateStore implements CandidateStore {
     public Revision documentRevision(UUID id) {
         return jdbc.query("SELECT " + DOCUMENT_FIELDS + " FROM candidate_document_revision r WHERE r.id=?",
                 (rs, row) -> document(rs), id).stream().findFirst().orElseThrow(() -> new CandidateConflict(MISSING));
+    }
+
+    @Override
+    public List<ApplicationDocument> applicationDocuments() {
+        return jdbc.query("SELECT " + DOCUMENT_FIELDS + """
+                , s.relative_ref, r.application_metadata::text, c.classification, r.proposals::text
+                FROM (SELECT revision_id, min(relative_ref COLLATE "C") AS relative_ref FROM candidate_document_source
+                    WHERE state='AVAILABLE' GROUP BY revision_id) s
+                JOIN candidate_document_revision r ON r.id=s.revision_id
+                LEFT JOIN candidate_document_classification c ON c.revision_id=r.id
+                ORDER BY s.relative_ref
+                """, (rs, row) -> {
+            String metadata = rs.getString("application_metadata");
+            String classification = rs.getString("classification");
+            return new ApplicationDocument(rs.getString("relative_ref"), document(rs),
+                    metadata == null ? null : json.read(metadata, APPLICATION),
+                    classification == null ? null : Classification.valueOf(classification),
+                    json.read(rs.getString("proposals"), PROPOSALS));
+        });
+    }
+
+    @Override
+    @Transactional
+    public void confirmClassification(UUID revisionId, Classification classification) {
+        if (classification == null) throw new CandidateConflict(VALIDATION);
+        lock();
+        var target = jdbc.query("""
+                SELECT r.application_metadata IS NOT NULL FROM candidate_document_revision r
+                WHERE r.id=? AND EXISTS (SELECT 1 FROM candidate_document_source s
+                    WHERE s.revision_id=r.id AND s.state='AVAILABLE')
+                """, (rs, row) -> rs.getBoolean(1), revisionId).stream().findFirst()
+                .orElseThrow(() -> new CandidateConflict(MISSING));
+        if (classification == Classification.CV && !target) throw new CandidateConflict(VALIDATION);
+        jdbc.update("""
+                INSERT INTO candidate_document_classification (revision_id, classification) VALUES (?, ?)
+                ON CONFLICT (revision_id) DO UPDATE SET classification=EXCLUDED.classification
+                """, revisionId, classification.name());
     }
 
     @Override

@@ -1,9 +1,12 @@
 package com.workdone.backend.profile.parser;
 
+import com.workdone.backend.joboffer.matching.MatchingVocabulary.Role;
 import com.workdone.backend.profile.domain.CandidateDocuments.Diagnostic;
+import com.workdone.backend.profile.domain.CandidateDocuments.DocumentType;
 import com.workdone.backend.profile.domain.CandidateDocuments.ExtractionState;
 import com.workdone.backend.profile.domain.CandidateDocuments.Format;
 import com.workdone.backend.profile.domain.CandidateDocuments.SourceState;
+import com.workdone.backend.profile.domain.CandidateDocuments.TextLanguage;
 import com.workdone.backend.profile.domain.CandidateFact;
 import com.workdone.backend.profile.domain.CandidateReview;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -197,6 +200,35 @@ class CandidateDocumentTest {
         assertThatThrownBy(() -> CvDocumentParser.parse(Format.DOCX, docx("<root/>", 0)))
                 .isInstanceOfSatisfying(CvDocumentParser.Limit.class,
                         error -> assertThat(error.reason()).isEqualTo(Diagnostic.UNSUPPORTED_LAYOUT));
+    }
+
+    @Test
+    void distinguishesApplicationMetadataFromSpokenLanguagesAndAmbiguousDocuments() {
+        var extractor = new CandidateFactExtractor();
+        var cv = extractor.extract("""
+                Application Support & Integration Engineer
+                Profil zawodowy
+                Rozwijam oraz utrzymuję aplikacje.
+                Doświadczenie zawodowe
+                Fikcyjne Studio | Support Engineer 03.2020 – 05.2024
+                Umiejętności techniczne
+                SQL
+                Wybrane projekty własne | 2026
+                Git
+                Wykształcenie, kursy i języki
+                Języki: polski – ojczysty | angielski – zaawansowany (C1)
+                """);
+        assertThat(cv.type()).isEqualTo(DocumentType.CV);
+        assertThat(cv.application().language()).isEqualTo(TextLanguage.PL);
+        assertThat(cv.application().focus()).containsExactlyInAnyOrder(Role.TECHNICAL_SUPPORT, Role.INTEGRATION_SPECIALIST);
+        assertThat(cv.proposals()).anyMatch(fact -> fact instanceof Employment job
+                && new DateValue("2020-03", Precision.MONTH).equals(job.start()))
+                .contains(new Language("English", Proficiency.C1), new Language("Polish", Proficiency.NATIVE));
+        assertThat(extractor.extract("Certificate of Completion\nThis is to certify successful training in Java."
+                + "\nTechnical Skills\nJava").type()).isEqualTo(DocumentType.CERTIFICATE);
+        assertThat(extractor.extract("Experience\nEducation\nA copied profile without extractable work").type())
+                .isEqualTo(DocumentType.UNKNOWN);
+        assertThat(Format.fromName("profile.png")).isNull();
     }
 
     @Test
