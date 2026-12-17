@@ -41,6 +41,7 @@ class AssessmentEngineTest {
     @ParameterizedTest
     @CsvSource({"Developer,Programista,SOFTWARE_DEVELOPER",
             "Software Engineer,Inżynier oprogramowania,SOFTWARE_DEVELOPER",
+            "Software Developer in Test (automated),SDET,QA_AUTOMATION",
             "Backend Developer,Programista back-end,BACKEND_DEVELOPER",
             "Integration Specialist,Specjalista ds. integracji,INTEGRATION_SPECIALIST",
             "Data Analyst,ANALITYK DANYCH,DATA_ANALYST", "QA Tester,Tester oprogramowania,QA_TESTER",

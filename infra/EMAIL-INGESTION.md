@@ -678,3 +678,98 @@ tablicy Greenhouse, Lever lub Ashby po potwierdzeniu tożsamości pracodawcy,
 dostępu i retencji. Porównywać liczbę nowych publikacji z właściwym profilem,
 dostępną lokalizacją i potwierdzonymi wymaganiami. Dwie tablice tego samego
 ATS nie wystarczają do porównania skuteczności dostawców.
+
+## 09B.26 - plan i oceny STRUCTURED_V1
+
+### Konfiguracja lokalna
+
+Prywatna kopia zmienia wyłącznie `criteria` ośmiu aktywnych profili.
+Weryfikacja przez `ConfigurationStore` i `Revision.effective` z migawką
+05D.4F potwierdziła zgodność preferencji. Lokalizacja, wynagrodzenie,
+doświadczenie i formy współpracy nadal pochodzą z ustawień globalnych.
+W pliku źródłowym nie było kryteriów profili. Globalne `keywords`,
+`required` i `preferred` były puste, wykluczenia pozostały dziedziczone.
+
+W kopii `keywords` zawierają frazy dla ról, `preferred` kompetencje,
+a jawne `required: []` wyłącza dziedziczenie przyszłych wymagań globalnych.
+Nie stwierdzono podstaw do dodawania wymagań bezwzględnych. Spring Boot
+jest preferencją profilu Java. Obowiązkowa grupa Spring w LEGACY nie
+stanowi globalnego kryterium STRUCTURED_V1.
+
+`ProfileApplicability` może przypisać profil na podstawie roli. Przy
+dopuszczalnym dopasowaniu zastępczym słowa i kompetencje mogą też
+rozszerzać zbiór ofert. Tylko OTHER_INCOME sprawdza wtedy wszystkie
+wpisy `required`. Preferencja nie potwierdza kompetencji kandydata.
+
+### Plan bez wywołań sieciowych
+
+`StructuredMatching.pin` dał 0 kontekstów przed zmianą i 56 po zmianie
+(8 profili po 7 rynków, limit 12 na profil i 64 łącznie). Sprawdzono
+`SearchPlanner.plan` na implementacjach dostawców z ustawieniami
+testowymi odpowiadającymi domyślnym parametrom zapytań. Tabela pokazuje
+plan przy włączeniu danego dostawcy. Nie sprawdza dostępu ani limitów
+konta. Liczba grup w planie nie określa liczby żądań HTTP.
+
+| Dostawca | Konteksty | Grupy | Ograniczenia na cykl |
+| --- | ---: | ---: | --- |
+| Employer Careers | 49 | 1 | do 6 tablic, 12 żądań, 50 ofert na tablicę, 150 razem, odstęp min. 120 min |
+| Freelancehunt | 7 | 1 | do 3 stron i 30 projektów, domyślnie co 120 min |
+| Jobicy | 8 | 1 | zdalne, 1 żądanie co godzinę, domyślnie 50 wyników |
+| Remotive | 8 | 1 | zdalne, 1 żądanie co 6 godzin, 100 wyników |
+| RSS | 56 | 1 | po jednym odczycie unikatowego aktywnego kanału, 100 ofert razem |
+| Jooble | 56 | 4 | do 3 stron po 50 na zapytanie, do 6 żądań i 200 ofert razem |
+| SOLID.Jobs | 56 | 1 | własny plan 4 zapytań IT, do 2 stron po 25, 120 ofert razem, co godzinę |
+
+Jooble i wewnętrzny plan SOLID.Jobs połączyły po jednym powtórzeniu
+i pominęły po 51 kontekstów. Wszystkie cztery zapytania przypadły
+pierwszemu profilowi Java, niezależnie od priorytetów. SOLID.Jobs
+przekazuje kod kraju jako miasto. Jooble łączy frazy spacjami.
+Employer Careers wykorzystuje do 64 fraz do ustalenia kolejności.
+Jobicy i Remotive używają filtrów dostawcy, RSS listy kanałów,
+a Freelancehunt identyfikatorów umiejętności. Samo dodanie fraz
+nie zapewnia równomiernego pokrycia. Nie zmieniano planera.
+
+### Porównanie lokalne
+
+Po usunięciu bazy 09B.25 zachowały się ID, adresy, tytuły, pracodawcy
+i lokalizacje wszystkich 66 publikacji. Brak opisów i pełnych metadanych.
+Nie odpytywano ponownie tablic. W izolowanym PostgreSQL 17 z pgvector
+i migracjami do V25 odtworzono rekordy przez mapper Greenhouse i podano
+stałą listę do `OfferIngestionOrchestrator`. Użyto zatwierdzonego kontekstu
+05D.4F z wyłączoną semantyką, AI i wysyłką. Wyniki pipeline odczytano
+z `AssessmentHistory`. Dla pierwotnych profili bez planu możliwy był
+tylko podgląd.
+
+| Próba | Bez profilu | Z profilem | Wynik |
+| --- | ---: | ---: | --- |
+| 09B.25, pełne opisy, podgląd | 62 | 4 | 4 REVIEW_REQUIRED, 1 DIGEST i 3 TRACKING |
+| Bez opisów, oryginał, podgląd v4 | 62 | 4 | 4 RECOMMENDATION |
+| Bez opisów, kopia, pipeline v4 | 62 | 4 | 4 RECOMMENDATION, wszystkie TRACKING |
+| Bez opisów, kopia, pipeline v5 | 61 | 5 | 5 RECOMMENDATION, wszystkie TRACKING |
+
+Przy v4 zmiana konfiguracji uruchomiła pipeline, a przypisania profili
+pozostały identyczne dla wszystkich 66 ID. Przy v5 doszedł jeden profil
+QA_TESTING dla „Software Developer in Test (automated)”. Brak treści
+usuwa dowody o wymaganiach. Zmiana stanu względem 09B.25 nie dowodzi
+poprawy kwalifikacji. W obu importach zapisano po 66 rewizji i zestawów
+ocen. Powtórki dały po 66 duplikatów bez nowych ocen i konfliktów.
+
+### Osobna próba HTML
+
+Poprzedni mapper ucinał zakodowany HTML po 24 000 znakach. Wzorce
+w `OfferText.text` pomijały długie atrybuty. Teraz dla Greenhouse
+dekodujemy zewnętrzną warstwę, rozpoznajemy znaczniki wzorcem używanym
+do ekstrakcji wymagań, a encje tekstowe dekodujemy wewnątrz bloków.
+Nagłówki i elementy list zachowują osobne wiersze. Limit odpowiedzi
+pozostaje równy 4 MiB. Pole powyżej 256 Ki znaków pomijamy. Do 24 000
+znaków tekstu zachowujemy pełne wiersze. Pierwszy wiersz dłuższy
+od limitu oznacza brak opisu.
+
+Dla 17 ID oznaczonych w raporcie jako zawierające HTML podstawiono
+ten sam syntetyczny fragment z długim atrybutem listy. W dwóch przebiegach
+pipeline przy v4 i tej samej kopii profili pozostałości znaczników spadły
+z 17 do 0. W obu wariantach wszystkie rekordy zachowały obowiązkową
+alternatywę Java lub Kotlin i preferowany SQL. Żaden nie otrzymał profilu.
+To kontrola jednego mechanizmu błędu. Nie ustalono, ile z oryginalnych
+opisów było uciętych ani jak normalizacja zmieniłaby ich oceny.
+W żadnej próbie nie było prób AI ani wpisów w kolejce powiadomień.

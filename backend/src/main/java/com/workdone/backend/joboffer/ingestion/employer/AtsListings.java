@@ -9,7 +9,6 @@ import com.workdone.backend.common.model.SourceMetadata.CompensationKind;
 import com.workdone.backend.common.model.SourceMetadata.Pay;
 import com.workdone.backend.joboffer.eligibility.OfferText;
 import com.workdone.backend.joboffer.storage.OfferIdentity;
-import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -36,7 +35,7 @@ final class AtsListings {
         var departments = names(node.path("departments"));
         var offices = names(node.path("offices"));
         return offer(board, id(node), text(node, "title", 240), node.path("absolute_url").textValue(),
-                text(node.path("location"), "name", 160), description(node.path("content"), true),
+                text(node.path("location"), "name", 160), OfferText.escapedHtmlDescription(node.path("content").textValue()),
                 null, timestamp(node, "updated_at"), departments, offices, null, null, null, null, null, null, null);
     }
 
@@ -49,7 +48,7 @@ final class AtsListings {
             for (int i = 0; i < Math.min(sections.size(), 24) && normalized.length() < MAX_DESCRIPTION; i++) {
                 var section = sections.get(i);
                 append(normalized, text(section, "text", 160));
-                append(normalized, description(section.path("content"), false));
+                append(normalized, description(section.path("content")));
             }
         }
         append(normalized, preferred(node, "additionalPlain", "additional"));
@@ -207,15 +206,12 @@ final class AtsListings {
     }
 
     private static String preferred(JsonNode node, String plain, String html) {
-        var description = description(node.path(plain), false);
-        return description == null ? description(node.path(html), false) : description;
+        var description = description(node.path(plain));
+        return description == null ? description(node.path(html)) : description;
     }
 
-    private static String description(JsonNode node, boolean encoded) {
-        String text = node.textValue();
-        if (text == null) return null;
-        text = text.substring(0, Math.min(MAX_DESCRIPTION, text.length()));
-        return OfferText.externalDescription(encoded ? HtmlUtils.htmlUnescape(text) : text);
+    private static String description(JsonNode node) {
+        return OfferText.externalDescription(node.textValue());
     }
 
     private static void append(StringBuilder result, String part) {

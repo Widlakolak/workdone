@@ -29,7 +29,8 @@ czeka na zatwierdzenie. Metryki są dostępne w
 
 ## Wymagania i dowody
 
-Słownik `pl-en-v4` grupuje pełne frazy po normalizacji Unicode, wielkości
+Od wersji `pl-en-v5` fraza „Software Developer in Test” wskazuje `QA_AUTOMATION`, tak jak SDET.
+Słownik grupuje pełne frazy po normalizacji Unicode, wielkości
 liter, polskich znaków i łączników. Dłuższy alias ma pierwszeństwo. Typowe
 pary to Developer i Programista oraz Software Engineer i Inżynier
 oprogramowania. Java, JavaScript i wymagania dotyczące konkretnych wersji
