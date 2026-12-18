@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 /** Extracts incomplete leads from decoded No Fluff Jobs alert HTML. */
 public final class NoFluffJobsAlertParser extends EmailAlertParser {
 
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     private static final String TITLE = "h1.posting-content__title";
     private static final String TRACKING_HOST = "mail-link.nofluffjobs.com";
@@ -72,6 +72,10 @@ public final class NoFluffJobsAlertParser extends EmailAlertParser {
         if (href.length() > MAX_TRACKING_URL_CHARS) return null;
         try {
             var wrapper = URI.create(href);
+            if (isHttpsHost(wrapper, JOB_HOST)) {
+                return href.getBytes(StandardCharsets.UTF_8).length <= MAX_DESTINATION_BYTES
+                        ? destinationSlug(wrapper) : null;
+            }
             if (!isHttpsHost(wrapper, TRACKING_HOST)) return null;
             var clickPath = CLICK_PATH.matcher(wrapper.getRawPath());
             if (!clickPath.matches() || !CLICK_PATH.matcher(wrapper.getPath()).matches()) return null;
@@ -81,15 +85,17 @@ public final class NoFluffJobsAlertParser extends EmailAlertParser {
             byte[] decoded = Base64.getUrlDecoder().decode(encoded);
             if (decoded.length > MAX_DESTINATION_BYTES) return null;
             String target = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(decoded)).toString();
-            if (target.codePoints().anyMatch(Character::isISOControl)) return null;
-
-            var destination = URI.create(target);
-            if (!isHttpsHost(destination, JOB_HOST)) return null;
-            var path = LISTING_PATH.matcher(destination.getRawPath());
-            return path.matches() ? path.group(1) : null;
+            return destinationSlug(URI.create(target));
         } catch (IllegalArgumentException | CharacterCodingException ex) {
             return null;
         }
+    }
+
+    private static String destinationSlug(URI destination) {
+        if (!isHttpsHost(destination, JOB_HOST)
+                || destination.toString().codePoints().anyMatch(Character::isISOControl)) return null;
+        var path = LISTING_PATH.matcher(destination.getRawPath());
+        return path.matches() ? path.group(1) : null;
     }
 
     private static boolean isHttpsHost(URI uri, String host) {

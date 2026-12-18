@@ -44,19 +44,23 @@ bezpośrednio po `div.salary-tech-container`, dostarczają firmy i lokalizacji.
 Brakujące lub niejednoznaczne wartości pozostają nieznane. Wynagrodzenie
 wyznacza pozycję metadanych w karcie i nie trafia do leada.
 
-Parser sprawdza adres HTTPS `mail-link.nofluffjobs.com/click/{segment1}/{segment2}/{segment3}`
-i lokalnie dekoduje `segment2` z URL-safe Base64 do UTF-8. Akceptuje cel
-HTTPS o dokładnym hoście `nofluffjobs.com` i ścieżce `/pl/job/{slug}`.
-Zwraca `https://nofluffjobs.com/pl/job/{slug}` bez parametrów i fragmentu.
+Parser w wersji 2 przyjmuje bezpośredni adres `https://nofluffjobs.com/pl/job/{slug}`
+oraz link HTTPS `mail-link.nofluffjobs.com/click/{segment1}/{segment2}/{segment3}`.
+W drugim formacie lokalnie dekoduje `segment2` z URL-safe Base64 do UTF-8.
+W obu formatach sprawdza dokładny host `nofluffjobs.com` i ścieżkę
+`/pl/job/{slug}`. Zwraca `https://nofluffjobs.com/pl/job/{slug}` bez parametrów
+i fragmentu.
 W przestrzeni `nofluffjobs` slug jest kluczem ścieżki zgodnym z `OfferIdentity`.
 Zmiana sluga zmienia klucz, więc parser nie zakłada trwałego ID portalu.
 
 Obowiązują limity 256 Ki jednostek UTF-16 na HTML, 100 kart na wiadomość,
-8192 znaków na link, 2000 bajtów na zdekodowany adres i 255 znaków na slug.
+8192 znaków na link trackingowy, 2000 bajtów UTF-8 na adres docelowy w obu
+formatach i 255 znaków na slug.
 Powtórzenia tej samej karty są scalane, a sprzeczne karty o tym samym
 slugu są pomijane. Testy używają wyłącznie syntetycznych kart i linków.
-Parser działa lokalnie na przekazanym HTML. Ręczny import Gmail
-korzysta z niego od 09B.17.
+Parser działa lokalnie na przekazanym HTML, bez żądań HTTP, przekierowań
+i pobierania opisów ofert. Nowe leady mają stan `UNVERIFIED_INCOMPLETE`.
+Ręczny import Gmail korzysta z niego od 09B.17.
 
 ## Parser Just Join IT (09B.18)
 
@@ -200,6 +204,20 @@ albo które odrzucono na tej stronie. Kursor przechowuje ich skróty SHA-256
 do czasu przejścia dalej, dzięki czemu kolejne próby pobrania mogą objąć
 pozostałe wiadomości. W następnym skanie te pozycje znów można przetworzyć.
 Po dojściu do końca kursor znika.
+
+Przy aktualizacji parsera No Fluff Jobs z 1 na 2 import pod dotychczasową
+blokadą sprawdza poprawność pliku `.nofluffjobs` dla tego samego aliasu.
+Zaczyna od pierwszej strony, bez tokenu strony i bez odroczonych ID z wersji 1.
+Wpisy wersji 1 pozostają w V25. Wersja 2 ponownie przetwarza dostępne
+wiadomości, w tym zapisane jako `NO_LEADS`. Istniejąca deduplikacja leadów
+obowiązuje między wersjami, a zatwierdzone wpisy wersji 2 pozwalają pominąć
+pobranie treści przy kolejnym przebiegu. Limity stron i prób FULL obowiązują
+także podczas ponownego skanowania.
+
+Po udanym przebiegu import atomowo zapisuje kursor z wersją parsera 2 albo
+usuwa plik po dojściu do końca skanu. Przerwany przebieg przejścia zachowuje
+kursor wersji 1 i już zatwierdzone wpisy w bazie. Obcy lub uszkodzony kursor
+powoduje błąd odczytu. Kursory innych źródeł są obsługiwane niezależnie.
 
 Przy pierwszym odczycie kursora zapisanego dla stron po 5 ID import
 zaczyna od najnowszych wiadomości i pomija wyniki zapisane w V25.
@@ -490,6 +508,13 @@ pozostaje osobnym etapem.
    względem pierwszego przebiegu, bez nowych duplikatów. Nie kopiuj danych
    poczty do raportu. Aby wyłączyć import, usuń przełącznik z powłoki
    i odtwórz backend bez nakładki. Zachowaj bazę i katalog kursorów.
+
+Przy aktualizacji z parsera No Fluff Jobs 1 do 2 zachowaj dotychczasowy alias,
+bazę i katalog kursorów. Jeżeli NFJ jest włączony, sprawdź w kolejnym cyklu
+brak `CURSOR_UNAVAILABLE` oraz agregaty wyników według wersji parsera.
+Sprawdź kontynuację po wyczerpaniu limitu i stan `UNVERIFIED_INCOMPLETE`
+nowych leadów NFJ. Liczba nowych leadów zależy od wiadomości dostępnych
+pod etykietą i zawartości bazy.
 
 ## 09B.23 - dostęp do pełnych opisów
 
