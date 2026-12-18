@@ -290,6 +290,21 @@ URL, tożsamość portal/ID i wybrane metadane niepełnej oferty. Zapis jest
 atomowy i używa tej samej blokady co pełne oferty. Szczegóły kontraktu i
 ponownego przetwarzania opisują [Alerty e-mail](EMAIL-INGESTION.md#trwała-deduplikacja-09b9).
 
+### V28 - przekazanie leada No Fluff Jobs
+
+V25 zapisuje historię alertu i tożsamość leada. V28 dodaje tabelę
+`nfj_lead_handoff`, aby zapamiętać skrót znormalizowanego żądania i wynik
+przekazania. Klucze obce wiążą wpis z leadem oraz konkretną rewizją jego
+oferty. Migracja zachowuje wszystkie wiersze V25 i ich stan. Import Gmail
+nadal zapisuje `UNVERIFIED_INCOMPLETE` jako stan danych z alertu.
+
+Wspólna blokada tożsamości serializuje przekazania i obserwacje ofert.
+Powiązanie oraz zapis oferty, jej tożsamości, rewizji i cyklu życia są w tej
+samej transakcji. Po jej zatwierdzeniu pipeline może podjąć nową rewizję
+źródłową (`PROVIDER`). Ocena i ewentualny zapis w outboxie podlegają zwykłym
+regułom. Powtórzenie zwraca zapisaną rewizję również po zmianie bieżącej
+rewizji oferty. [API i odbiór](EMAIL-INGESTION.md#pilotaż-przekazania-jednej-oferty-no-fluff-jobs).
+
 ## V9 i okno przełączenia
 
 V1–V8 są zachowane. Podczas V9 zostaje dodana jedna migawka

@@ -160,12 +160,19 @@ public record ManualOfferRequest(
 
     public List<String> missing() {
         String content = offerDescription();
-        long letters = content == null ? 0 : content.codePoints().filter(Character::isLetterOrDigit).limit(48).count();
-        if (sourceUrl == null) return letters < 48 ? List.of("DESCRIPTION") : List.of();
+        if (sourceUrl == null) return hasDescriptionContent(content, 48) ? List.of() : List.of("DESCRIPTION");
         boolean structured = title != null && (employerLocation != null || candidateLocation != null
                 || workMode != null || employmentTypes != null || seniority != null || salaryText != null
                 || salary != null || technologies != null || project != null);
-        return letters >= 24 || structured ? List.of() : List.of("DESCRIPTION_OR_STRUCTURED_DETAILS");
+        return hasDescriptionContent(content, 24) || structured ? List.of() : List.of("DESCRIPTION_OR_STRUCTURED_DETAILS");
+    }
+
+    public boolean hasFullDescription() {
+        return hasDescriptionContent(description, 48);
+    }
+
+    private static boolean hasDescriptionContent(String text, int minimum) {
+        return text != null && text.codePoints().filter(Character::isLetterOrDigit).limit(minimum).count() == minimum;
     }
 
     public JobOfferRecord toOffer(TechStackExtractor extractor) {
