@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.List;
 
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
@@ -41,13 +42,11 @@ final class GmailImportPass {
             scope = parser.providerNamespace() + ":" + scope;
         }
         String prefix = scope + parser.version() + "\n";
-        String previousPrefix = parser.version() == 2
-                && ("nofluffjobs".equals(parser.providerNamespace()) || "linkedin".equals(parser.providerNamespace()))
-                ? scope + "1\n" : null;
+        List<String> previousPrefixes = previousPrefixes(parser, scope);
         Path lockFile = cursor.resolveSibling(cursor.getFileName() + ".lock");
         try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Import cursor is in use");
-            Cursor start = readCursor(cursor, prefix, previousPrefix);
+            Cursor start = readCursor(cursor, prefix, previousPrefixes);
             try {
                 var run = importer.run(parser, tokenFile, alias, start);
                 saveCursor(cursor, prefix, run.cursor());
@@ -59,13 +58,24 @@ final class GmailImportPass {
         }
     }
 
-    private static Cursor readCursor(Path cursor, String prefix, String previousPrefix) throws IOException {
+    private static List<String> previousPrefixes(EmailAlertParser parser, String scope) {
+        if ("linkedin".equals(parser.providerNamespace()) && parser.version() == 3) {
+            return List.of(scope + "2\n", scope + "1\n");
+        }
+        if (parser.version() == 2
+                && ("nofluffjobs".equals(parser.providerNamespace()) || "linkedin".equals(parser.providerNamespace()))) {
+            return List.of(scope + "1\n");
+        }
+        return List.of();
+    }
+
+    private static Cursor readCursor(Path cursor, String prefix, List<String> previousPrefixes) throws IOException {
         try (var input = Files.newInputStream(cursor)) {
             int limit = prefix.length() + MAX_CURSOR_BYTES;
             byte[] data = input.readNBytes(limit + 1);
             if (data.length > limit) throw new IOException("Invalid import cursor");
             String contents = new String(data, StandardCharsets.UTF_8);
-            boolean previous = previousPrefix != null && contents.startsWith(previousPrefix);
+            boolean previous = previousPrefixes.stream().anyMatch(contents::startsWith);
             if (!previous && !contents.startsWith(prefix)) {
                 throw new IOException("Cursor source, mailbox or parser version differs");
             }

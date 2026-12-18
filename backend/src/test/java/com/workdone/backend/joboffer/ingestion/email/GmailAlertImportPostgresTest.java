@@ -58,11 +58,13 @@ class GmailAlertImportPostgresTest {
     private static final String LINKEDIN_SENDER = "jobs-noreply@linkedin.com";
     private static final String LINKEDIN_HTML = """
             <div data-test-id="job-card">
-              <a class="text-md leading-regular text-color-brand"
+              <a class="font-bold text-md leading-regular text-system-blue-50"
                  href="https://www.linkedin.com/comm/jobs/view/%s?trackingId=fixture">Java Engineer</a>
+              <a href="https://www.linkedin.com/comm/jobs/view/%s">Zobacz ofertę</a>
+              <a href="https://www.linkedin.com/comm/jobs/view/%s">Więcej informacji</a>
               <p class="text-system-gray-100 text-sm">Example Co · Warsaw</p>
             </div>
-            """.formatted(LINKEDIN_JOB);
+            """.formatted(LINKEDIN_JOB, LINKEDIN_JOB, LINKEDIN_JOB);
     private static final EmailAlertParser INDEED = new IndeedJobAlertParser();
     private static final EmailAlertParser LINKEDIN = new LinkedInJobAlertParser();
     private static final EmailAlertParser NO_FLUFF_JOBS = new NoFluffJobsAlertParser();
@@ -463,21 +465,26 @@ class GmailAlertImportPostgresTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"nofluffjobs:fixture-inbox:1\nv2\nold-page", "linkedin:other-inbox:1\nv2\nold-page",
-            "linkedin:fixture-inbox:3\nv2\nold-page", "linkedin:fixture-inbox:1\nv2\ninvalid token"})
+            "linkedin:fixture-inbox:4\nv2\nold-page", "linkedin:fixture-inbox:1\nv2\ninvalid token"})
     void rejectsUnrecognizedOrInvalidLinkedInCursors(String state) throws IOException {
         var cursor = Files.writeString(temp.resolve("cursor.linkedin"), state);
         assertThatThrownBy(() -> run(LINKEDIN)).isInstanceOf(IOException.class);
         assertThat(Files.readString(cursor)).isEqualTo(state);
     }
 
-    @Test
-    void recoversLinkedInNoLeadsAndRetriesTransitionWithoutTouchingNfj() throws IOException {
-        String state = "linkedin:" + MAILBOX + ":1\nv2\nold-page";
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void recoversLinkedInNoLeadsAndRetriesTransitionWithoutTouchingNfj(int previousVersion) throws IOException {
+        String state = "linkedin:" + MAILBOX + ":" + previousVersion + "\nv2\nold-page";
         var cursor = Files.writeString(temp.resolve("cursor.linkedin"), state);
         String nfjState = "nofluffjobs:" + MAILBOX + ":2\nv2\nnfj-page";
         var nfjCursor = Files.writeString(temp.resolve("cursor.nofluffjobs"), nfjState);
-        var legacy = MessageKey.forGmail(MAILBOX, "shared-id", 1);
+        var legacy = MessageKey.forGmail(MAILBOX, "shared-id", previousVersion, "linkedin");
         var nfjKey = MessageKey.forGmail(MAILBOX, "shared-id", 2);
+        assertThat(key(LINKEDIN, "shared-id").messageIdSha256()).isNotEqualTo(nfjKey.messageIdSha256());
+        if (previousVersion == 2) {
+            assertThat(legacy.messageIdSha256()).isNotEqualTo(nfjKey.messageIdSha256());
+        }
         var legacyResult = alerts.complete(legacy,
                 LINKEDIN.parseCompleted(LINKEDIN_SENDER, "<p>Empty</p>").orElseThrow()).result();
         var nfjResult = alerts.complete(nfjKey, NO_FLUFF_JOBS.parseCompleted(NO_FLUFF_JOBS_SENDER,
@@ -610,7 +617,7 @@ class GmailAlertImportPostgresTest {
         var linkedIn = run(LINKEDIN);
         assertThat(linkedIn.bodyFetches()).isEqualTo(5);
         assertThat(linkedIn.bodyLimitReached()).isOne();
-        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":2\nv2\nlinkedin-page");
+        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":3\nv2\nlinkedin-page");
         assertThat(Files.readString(cursorFile)).isEqualTo(legacyCursor);
 
         openMailbox();

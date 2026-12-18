@@ -63,6 +63,17 @@ class LinkedInJobAlertParserTest {
     }
 
     @Test
+    void selectsNewTitleLinkAmongThreeLinksToTheSameJob() {
+        String html = card("job-card",
+                "<a class='font-bold text-md leading-regular text-system-blue-50' href='" + BASE + "1'>"
+                        + "Java Engineer</a>"
+                        + "<a href='" + BASE + "1'>Zobacz ofertę</a>"
+                        + "<a href='" + BASE + "1'>Więcej informacji</a>");
+
+        assertThat(parser.parse(SENDER, html)).containsExactly(lead("1", "Java Engineer", null, null));
+    }
+
+    @Test
     void rejectsUnrecognizedAndMalformedUrlsIncludingEmbeddedListingUrls() {
         for (String href : new String[]{
                 "http://www.linkedin.com/comm/jobs/view/1", "//www.linkedin.com/comm/jobs/view/1",
