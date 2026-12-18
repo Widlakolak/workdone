@@ -58,6 +58,11 @@ rozpoznał i pokazał. Nie traktować braku ofert jako dowodu jakości filtra.
 Odbiór 08: ustalone preferencje, raport bazowy i konkretne przyczyny
 pominięć, wskazana kolejność integracji. Nie wymaga nowego panelu webowego.
 
+W cyklu z 18 grudnia o 10:00 Europe/Warsaw Jooble zwrócił zero ofert z dwóch
+poprawnych zapytań, a Remotive pominął zapytanie z powodu `RATE_LIMIT_COOLDOWN`.
+Oba źródła wymagają dalszej diagnostyki.
+[Wyniki dostawców w odbiorze PR #73](DEPLOYMENT.md#odzyskanie-ofert-18-grudnia-2026).
+
 ## 09 — więcej wartościowych źródeł
 
 - **09A — odbiór już istniejących integracji.** Najpierw SOLID.Jobs,
@@ -98,8 +103,10 @@ pominięć, wskazana kolejność integracji. Nie wymaga nowego panelu webowego.
 
 ### 10A — porównanie LEGACY i STRUCTURED_V1 na rzeczywistych ofertach
 
-Produkcja pozostaje LEGACY. Dotychczasowy [odbiór jakości 05D](MATCHING-QUALITY.md)
-nie uzasadnia automatycznego przełączenia: wcześniejsze HOLDOUT/Independent
+W [odbiorze PR #73](DEPLOYMENT.md#odbiór-produkcyjny-pr-73) potwierdzono
+działanie automatycznego zapisu ocen w produkcyjnym cyklu `STRUCTURED_V1`.
+Wcześniejszy [odbiór jakości 05D](MATCHING-QUALITY.md) pozostaje punktem
+odniesienia do walidacji. Próby HOLDOUT/Independent
 nie zawierały ELIGIBLE + RELEVANT, a Top 5 HOLDOUT v2 zawierało trzy
 INELIGIBLE przy wymaganym zerze. Nie resetować tych wyników.
 
@@ -126,6 +133,21 @@ dla grup z dostateczną liczbą kandydatów i nie gorzej niż LEGACY, z podaniem
 liczby grup oraz trafień. Przy braku dodatnich przypadków metryka jest
 nierozstrzygnięta. Przegląd ręczny i pomiary per obszar są obowiązkowe;
 wartości progów nie są deklaracją obecnej skuteczności.
+
+#### Obserwacje po odbiorze PR #73
+
+W chwili odbioru 18 grudnia 2026 zapisane były 82 automatyczne oceny.
+`NO_APPLICABLE_PROFILE` wystąpiło 78 razy (95,1%), `EXCLUDED` 4 razy (4,9%),
+a `RECOMMENDATION` ani razu. Przyczyny wysokiego udziału
+`NO_APPLICABLE_PROFILE` wymagają analizy kodu i danych.
+
+- Sprawdzić kompletność opisów ofert oraz normalizację HTML i encji HTML.
+- Sprawdzić rozpoznawanie Java, Spring Boot, REST i SQL oraz stanowisk
+  Java Developer i Java Engineer.
+- Zweryfikować klasyfikację seniority, lokalizacji i trybu pracy.
+- Sprawdzić deduplikację między źródłami i dostępność ofert z polskiego rynku.
+- Ocenić kompletność danych pozyskiwanych z dokumentów kandydata,
+  klasyfikację dokumentu CV DevOps Data Engineer i trafność rankingu CV.
 
 ### 10B — poprawa rzeczywistych przyczyn pominięć
 
@@ -166,7 +188,8 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
   `PUT /api/profile/documents/revisions/{id}/classification?classification=CV`
   lub `classification=OTHER`.
 
-  Odbiór PR #72 na QNAP z 17 grudnia 2026:
+  Pierwotny odbiór [PR #72](https://github.com/Widlakolak/workdone/pull/72)
+  na QNAP z 17 grudnia 2026:
 
   | Obszar | Wynik |
   | --- | --- |
@@ -175,14 +198,20 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
   | Ręczne rekomendacje CV | PASS |
   | Powtarzalność rekomendacji | PASS |
   | Odporność na restart QNAP | PASS |
-  | Automatyczne przetwarzanie ofert w `STRUCTURED_V1` | FAIL - osobny hotfix |
+  | Automatyczne przetwarzanie ofert w `STRUCTURED_V1` | FAIL - naprawione w PR #73 |
 
-- W prywatnym powiadomieniu Discord wskazać wybrane CV, zalecany język
+  [Odbiór PR #73](DEPLOYMENT.md#odbiór-produkcyjny-pr-73) z 18 grudnia
+  potwierdził automatyczny zapis ocen. [Regresja doboru CV](DEPLOYMENT.md#regresja-doboru-cv-11c1)
+  utrzymała pozytywny wynik odbioru funkcjonalnego 11C.1.
+
+- **11C.2 - wsparcie aplikowania przez Discord.** W prywatnym powiadomieniu
+  Discord wskazać wybrane CV, zalecany język
   aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
   na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).
   Uzasadnić wybór, wskazać braki względem wymagań i podać krótkie wskazówki
   do aplikacji na podstawie zatwierdzonych faktów o kandydacie.
-- Po zaakceptowaniu oferty przez użytkownika wygenerować na żądanie gotowy,
+- **11C.3 - list motywacyjny na żądanie.** Po zaakceptowaniu oferty
+  przez użytkownika wygenerować gotowy,
   spersonalizowany Cover Letter do rekrutera przez istniejący mechanizm
   Discord. Korzystać wyłącznie z zatwierdzonych faktów o kandydacie, bez
   dopisywania doświadczenia. Wykorzystać istniejące mechanizmy AI i kontroli
