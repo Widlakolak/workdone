@@ -543,15 +543,45 @@ Sprawdź kontynuację po wyczerpaniu limitu i stan `UNVERIFIED_INCOMPLETE`
 nowych leadów NFJ. Liczba nowych leadów zależy od wiadomości dostępnych
 pod etykietą i zawartości bazy.
 
-Przy odbiorze LinkedIn v3 zachowaj alias, bazę i katalog kursorów. Kliknij
-„Szukaj ofert” między terminami crona i porównaj liczniki z logu
-`Gmail source=linkedin` z agregatami bazy przed i po cyklu. Sprawdź przyrost
-`email_alert_lead` dla `provider_namespace='linkedin'` oraz wpisy LinkedIn v3
-w `email_alert_message`. NFJ pozostaje przy wersji 2 i własnym kursorze.
-Wcześniejsze wpisy `NO_LEADS` LinkedIn v1 i v2 pozostają w bazie. Jeśli import
-osiągnie limit, wznów go przyciskiem. Kolejne pełne skany powinny pomijać
-zapisane wiadomości LinkedIn v3
-(`alreadyProcessed`) i zachować liczbę zapisanych ofert przy tej samej zawartości etykiety.
+Po wdrożeniu PR #79 (commit `1b878a7`) odebrano LinkedIn v3 na QNAP.
+Pod etykietą `WorkDone/Oferty` było około 103 wiadomości LinkedIn. Pierwsze
+kliknięcie „Szukaj ofert” pobrało 5 wiadomości: 4 `PARSED` i 1 `NO_LEADS`,
+zapisując 24 nowe leady. Drugie kliknięcie wykazało 5 `alreadyProcessed`,
+pobrało kolejnych 5 wiadomości i sparsowało 5; zapisano 27 nowych leadów,
+a 3 wystąpienia rozpoznano jako duplikaty. Oba przebiegi zakończyły się bez
+błędów i konfliktów. PostgreSQL potwierdził 51 leadów LinkedIn w stanie
+`UNVERIFIED_INCOMPLETE`. Skan osiągnął limit pobrań i może być kontynuowany
+w zwykłych cyklach.
+
+NFJ i LinkedIn pozostały aktywne. Zachowano alias skrzynki i wszystkie kursory.
+Wcześniejsze wyniki `NO_LEADS` LinkedIn v1 i v2 pozostają w bazie; dalsze
+cykle pomijają zatwierdzone wyniki v3 przez `alreadyProcessed`. Odbiór
+potwierdza liczniki i stan leadów, nie kompletność względem wszystkich
+wiadomości dostępnych pod etykietą.
+
+### Końcowy odbiór produkcyjny czterech źródeł (09B.22)
+
+Na QNAP w ostatnim miesiącu było 122 alerty Indeed i około 105 alertów
+Just Join IT. Dwa przebiegi Indeed przetworzyły 10 wiadomości, zapisały
+98 leadów i rozpoznały 15 duplikatów. Drugi przebieg pominął 5 wcześniej
+zapisanych wiadomości. W tych przebiegach nie było błędów ani konfliktów;
+w późniejszym wspólnym przebiegu Indeed zgłosił jeden konflikt tożsamości.
+
+Dwa przebiegi Just Join IT przetworzyły 10 wiadomości, zapisały 27 leadów
+i rozpoznały 2 duplikaty. Drugi przebieg pominął 5 wcześniej zapisanych
+wiadomości. Nie było błędów ani konfliktów.
+
+Końcowy odczyt PostgreSQL wykazał 160 leadów No Fluff Jobs, 129 LinkedIn,
+155 Indeed i 27 Just Join IT, łącznie 471 leadów w stanie
+`UNVERIFIED_INCOMPLETE`. Wszystkie cztery źródła uruchomiono wspólnie
+przyciskiem „Szukaj ofert”; listę źródeł utrwalono w `.env`. Zachowano
+harmonogram, alias skrzynki, bazę i katalog kursorów. PostgreSQL nie był
+restartowany.
+
+Odbiór 09B.22 obejmuje pobranie alertów, zapis leadów i wznowienie importu.
+Automatyczne uzupełnianie opisów, ocena ofert i dostawa Gmail → Discord
+pozostają otwarte. Liczby alertów pod etykietą nie są miarą kompletności
+przetworzonego skanu.
 
 ### Pilotaż przekazania jednej oferty No Fluff Jobs
 
