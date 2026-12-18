@@ -138,14 +138,19 @@ liczby grup oraz trafień. Przy braku dodatnich przypadków metryka jest
 nierozstrzygnięta. Przegląd ręczny i pomiary per obszar są obowiązkowe;
 wartości progów nie są deklaracją obecnej skuteczności.
 
-Warto rozważyć przyciski „Otworzyłbym” i „Pominąłbym” przy prywatnym
-podglądzie leadów. Mogłyby zebrać jawne preferencje do późniejszej analizy,
-ale nie są etykietą rzeczywistej aplikacji ani wyniku rekrutacji. Brak
-kliknięcia oznacza brak sygnału, nie odrzucenie. Jeśli powstanie taki zapis,
-powinien zachować źródło, lead i wersję przypiętego profilu, nie zmieniać
-oceny ani progów i pozwalać użytkownikowi wycofać sygnał. Najpierw ocenić
-użyteczność i wielkość zebranej próby; nie używać pojedynczych kliknięć do
-automatycznego uczenia ani zmian reguł.
+Przy prywatnym podglądzie leadów rozważyć przyciski „Otworzyłbym” i
+„Pominąłbym”. Zapis decyzji powinien zawierać tożsamość leada, czas oraz
+wersję reguł i przypiętego profilu, które zdecydowały o pokazaniu pozycji.
+Przy pominięciu można dodać opcjonalny powód, np. rola, seniority,
+lokalizacja, wygaśnięcie albo za mało danych. Brak kliknięcia oznacza brak
+sygnału, nie odrzucenie; użytkownik powinien móc wycofać decyzję.
+
+Takie decyzje mierzą, czy lista wskazuje oferty warte otwarcia. Nie są
+etykietami rzeczywistej aplikacji ani wyniku rekrutacji - te dane należy
+rejestrować osobno. Najpierw ocenić jakość rankingu na zebranej próbce.
+Ewentualne uczenie rozważyć dopiero przy odpowiedniej liczbie decyzji i
+walidacji na odrębnej próbce; nie wprowadzać automatycznych zmian preferencji
+ani reguł na podstawie pojedynczych kliknięć.
 
 #### Obserwacje po odbiorze PR #73
 
