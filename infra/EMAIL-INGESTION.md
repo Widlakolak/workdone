@@ -543,15 +543,21 @@ Sprawdź kontynuację po wyczerpaniu limitu i stan `UNVERIFIED_INCOMPLETE`
 nowych leadów NFJ. Liczba nowych leadów zależy od wiadomości dostępnych
 pod etykietą i zawartości bazy.
 
-Przy odbiorze LinkedIn v3 zachowaj alias, bazę i katalog kursorów. Kliknij
-„Szukaj ofert” między terminami crona i porównaj liczniki z logu
-`Gmail source=linkedin` z agregatami bazy przed i po cyklu. Sprawdź przyrost
-`email_alert_lead` dla `provider_namespace='linkedin'` oraz wpisy LinkedIn v3
-w `email_alert_message`. NFJ pozostaje przy wersji 2 i własnym kursorze.
-Wcześniejsze wpisy `NO_LEADS` LinkedIn v1 i v2 pozostają w bazie. Jeśli import
-osiągnie limit, wznów go przyciskiem. Kolejne pełne skany powinny pomijać
-zapisane wiadomości LinkedIn v3
-(`alreadyProcessed`) i zachować liczbę zapisanych ofert przy tej samej zawartości etykiety.
+Po wdrożeniu PR #79 (commit `1b878a7`) odebrano LinkedIn v3 na QNAP.
+Pod etykietą `WorkDone/Oferty` było około 103 wiadomości LinkedIn. Pierwsze
+kliknięcie „Szukaj ofert” pobrało 5 wiadomości: 4 `PARSED` i 1 `NO_LEADS`,
+zapisując 24 nowe leady. Drugie kliknięcie wykazało 5 `alreadyProcessed`,
+pobrało kolejnych 5 wiadomości i sparsowało 5; zapisano 27 nowych leadów,
+a 3 wystąpienia rozpoznano jako duplikaty. Oba przebiegi zakończyły się bez
+błędów i konfliktów. PostgreSQL potwierdził 51 leadów LinkedIn w stanie
+`UNVERIFIED_INCOMPLETE`. Skan osiągnął limit pobrań i może być kontynuowany
+w zwykłych cyklach.
+
+NFJ i LinkedIn pozostały aktywne. Zachowano alias skrzynki i wszystkie kursory.
+Wcześniejsze wyniki `NO_LEADS` LinkedIn v1 i v2 pozostają w bazie; dalsze
+cykle pomijają zatwierdzone wyniki v3 przez `alreadyProcessed`. Odbiór
+potwierdza liczniki i stan leadów, nie kompletność względem wszystkich
+wiadomości dostępnych pod etykietą.
 
 ### Pilotaż przekazania jednej oferty No Fluff Jobs
 
