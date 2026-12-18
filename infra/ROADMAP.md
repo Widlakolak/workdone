@@ -260,6 +260,16 @@ przeszukiwania, nie gwarancja odpowiedzi pracodawców.
 
 ### Dalszy rozwój etapu 11
 
+- **Decyzje przy leadach Gmail w Discordzie.** Na prywatnej liście dodać
+  przy każdej pozycji przyciski „Otworzyłbym” i „Pominąłbym”. Zapisać decyzję
+  z tożsamością leada, czasem i wersją reguł, które zdecydowały o pokazaniu
+  pozycji. Przy pominięciu rozważyć opcjonalny powód, np. rola, seniority,
+  lokalizacja, wygaśnięcie albo za mało danych. Brak kliknięcia pozostawić
+  bez etykiety. Decyzje służą do oceny, czy lista pokazuje oferty warte
+  otwarcia. Faktyczne aplikacje i wyniki rekrutacji rejestrować osobno.
+  Najpierw porównać jakość rankingu na zebranej próbce. Uczenie modelu
+  rozważyć po zebraniu odpowiedniej liczby decyzji i walidacji na odrębnej
+  próbce, bez automatycznych zmian preferencji.
 - **Recruitment Analytics i ML (po uruchomieniu historii i śledzenia rekrutacji).**
   Analizować skuteczność CV, profili wyszukiwania, źródeł ofert i Cover Letter
   na podstawie rzeczywistych wyników rekrutacji. Wykorzystać te wyniki jako
