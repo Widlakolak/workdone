@@ -516,6 +516,70 @@ Sprawdź kontynuację po wyczerpaniu limitu i stan `UNVERIFIED_INCOMPLETE`
 nowych leadów NFJ. Liczba nowych leadów zależy od wiadomości dostępnych
 pod etykietą i zawartości bazy.
 
+### Pilotaż przekazania jednej oferty No Fluff Jobs
+
+Na QNAP potwierdzono 59 leadów NFJ w stanie `UNVERIFIED_INCOMPLETE` oraz
+wznowienie importu po restarcie. Do pilotażu wybierz jeden zapisany lead
+`nofluffjobs` po jego `external_id` i ręcznie zweryfikuj publikację pod
+zapisanym `canonical_url`.
+
+Wyślij `POST /api/admin/offers/gmail/nofluffjobs/{externalId}/handoff`
+z `X-WorkDone-Owner-Token` i `Content-Type: application/json`. W polu
+`description` podaj pełny opis zweryfikowanej publikacji. Możesz dołączyć
+pola oferty z [importu ręcznego](MANUAL-IMPORT.md). Przy pominięciu `title`,
+`company` lub `employerLocation` aplikacja użyje dostępnych danych z leada.
+Tożsamość NFJ i URL pochodzą z bazy. Pola `sourceUrl` i `sourcePlatform`
+są zarezerwowane. Po normalizacji opis musi zawierać co najmniej 48 liter
+lub cyfr. Kompletność publikacji potwierdza osoba przekazująca ofertę.
+
+| HTTP | Wynik |
+| --- | --- |
+| `201` | `CREATED` z `offerId`, `offerRevision` i `canonicalUrl`. Rewizja trafia do kolejki oceny. |
+| `200` | `EXISTING`, gdy zgodna tożsamość ma już bieżącą rewizję z tym samym opisem po normalizacji żądania. Pozostałe pola istniejącej rewizji, jej ocena i dostawa są zachowane. Przy powtórzeniu `replayed: true` i te same identyfikatory oraz pierwotny wynik. |
+| `400` | M.in. `INVALID_DESCRIPTION` dla pustego lub zbyt krótkiego opisu, `INVALID_SOURCE_OVERRIDE` dla próby podania źródła. |
+| `404` | `LEAD_NOT_FOUND` dla nieistniejącej tożsamości NFJ. |
+| `409` | `OFFER_IDENTITY_OR_CONTENT_CONFLICT` przy rozbieżnych właścicielach tożsamości lub innym opisie bieżącej oferty, także gdy jest pusty. `LEAD_HANDOFF_CONTENT_CONFLICT` przy zmianie treści poprawnego, wcześniej zapisanego żądania. |
+
+#### Odbiór produkcyjny jednej oferty
+
+1. Po dostępności wersji z V28 wybierz jeden rzeczywisty lead bez wpisu w
+   `nfj_lead_handoff`. Zachowaj lokalnie plik `nfj-offer.json` z pełnym opisem
+   i przekaż ofertę. Powtórz to samo żądanie i sprawdź `200`, `replayed: true`
+   oraz ten sam `offerId` i `offerRevision`.
+
+   ```sh
+   curl -fsS -X POST -H "X-WorkDone-Owner-Token: $OWNER_TOKEN" \
+     -H 'Content-Type: application/json' --data-binary @nfj-offer.json \
+     "$WORKDONE_URL/api/admin/offers/gmail/nofluffjobs/$NFJ_EXTERNAL_ID/handoff"
+   ```
+
+2. Po zwykłym cyklu oceny w aktywnym trybie `STRUCTURED_V1` odczytaj poniższe
+   dane, podstawiając `external_id` jako zmienną `nfj_external_id` w `psql`.
+   Zapisz identyfikator oferty, rewizji i oceny oraz `status` oceny. Numer
+   rewizji powinien odpowiadać wynikowi POST.
+
+   ```sql
+   SELECT h.offer_id, r.id AS revision_id, a.id AS assessment_id,
+          a.status, a.route_instant, a.route_pending, a.route_digest,
+          l.processing_state, l.recommendation_band, l.notifications_allowed,
+          n.id AS notification_id, n.route, n.state AS outbox_state, n.message_id, n.last_error
+   FROM nfj_lead_handoff h
+   JOIN offer_content_revision r ON r.offer_id = h.offer_id AND r.id = h.offer_revision
+   JOIN offer_lifecycle l ON l.offer_id = h.offer_id
+   LEFT JOIN offer_assessment_batch a ON a.offer_id = h.offer_id AND a.offer_revision_id = r.id
+   LEFT JOIN notification_item i ON i.offer_id = h.offer_id AND i.revision_id = r.id
+   LEFT JOIN notification_outbox n ON n.id = i.notification_id
+   WHERE h.provider_namespace = 'nofluffjobs' AND h.external_id = :'nfj_external_id'
+   ORDER BY a.id DESC, n.id DESC;
+   ```
+
+3. Jeżeli ocena i aktywna konfiguracja kwalifikują ofertę do dostawy, po
+   zwykłym cyklu odpowiedniej trasy potwierdź `SENT` w outboxie oraz wiadomość
+   z tą ofertą na właściwym kanale Discord. Jeśli oferta nie kwalifikuje się,
+   zapisz konkretny powód z oceny lub reguły routingu i pozostaw odbiór
+   dostawy otwarty. Jeżeli kwalifikuje się, ale brakuje `SENT`, zapisz bieżący
+   stan i `last_error`. Do odbioru obowiązują zwykłe progi i reguły outboxa.
+
 ## 09B.23 - dostęp do pełnych opisów
 
 Z katalogu `backend`, z tymi samymi zmiennymi `WORKDONE_GMAIL_DB_*` co dla

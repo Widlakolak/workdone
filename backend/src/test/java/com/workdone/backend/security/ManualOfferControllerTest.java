@@ -3,6 +3,7 @@ package com.workdone.backend.security;
 import com.workdone.backend.joboffer.manual.ManualOfferController;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.storage.ManualOfferImports;
+import com.workdone.backend.joboffer.storage.NfjLeadHandoff;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -29,6 +30,7 @@ class ManualOfferControllerTest {
     private static final String TOKEN = "synthetic-owner-for-manual-import-tests";
     private static final String HEADER = "X-WorkDone-Owner-Token";
     private static final String OFFERS = "/api/admin/offers";
+    private static final String HANDOFF = OFFERS + "/gmail/nofluffjobs/java-test/handoff";
     private static final UUID ID = UUID.fromString("12345678-4321-4321-4321-123456789012");
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -37,6 +39,7 @@ class ManualOfferControllerTest {
 
     @Autowired private MockMvc mvc;
     @MockitoBean private ManualOfferImports imports;
+    @MockitoBean private NfjLeadHandoff handoff;
 
     @Test
     void rejectsAnonymousAndInvalidOwnersOnAllRoutes() throws Exception {
@@ -45,12 +48,25 @@ class ManualOfferControllerTest {
             mvc.perform(get(uri).header(HEADER, TOKEN + "x")).andExpect(status().isUnauthorized());
         }
         for (String uri : List.of(OFFERS + "/import", OFFERS + "/imports/" + ID + "/complete?expectedDraftVersion=1",
-                OFFERS + "/imports/" + ID + "/cancel", OFFERS + "/" + ID + "/revisions?expectedRevision=1")) {
+                OFFERS + "/imports/" + ID + "/cancel", OFFERS + "/" + ID + "/revisions?expectedRevision=1", HANDOFF)) {
             mvc.perform(post(uri).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
             mvc.perform(post(uri).header(HEADER, TOKEN + "x").contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isUnauthorized());
         }
-        verifyNoInteractions(imports);
+        verifyNoInteractions(imports, handoff);
+    }
+
+    @Test
+    void authorizedHandoffReturnsTheRevisionAndReplayStatus() throws Exception {
+        String url = "https://nofluffjobs.com/pl/job/java-test";
+        when(handoff.submit(eq("java-test"), any())).thenReturn(
+                new NfjLeadHandoff.Result(ID, 17L, url, NfjLeadHandoff.Outcome.CREATED, false),
+                new NfjLeadHandoff.Result(ID, 17L, url, NfjLeadHandoff.Outcome.CREATED, true));
+        var request = post(HANDOFF).header(HEADER, TOKEN).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"description\":\"A verified description of the job and the skills needed to carry it out.\"}");
+        mvc.perform(request).andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.offerRevision").value(17)).andExpect(jsonPath("$.canonicalUrl").value(url));
+        mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.replayed").value(true));
     }
 
     @Test

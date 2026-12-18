@@ -1,6 +1,7 @@
 package com.workdone.backend.joboffer.manual;
 
 import com.workdone.backend.joboffer.storage.ManualOfferImports;
+import com.workdone.backend.joboffer.storage.NfjLeadHandoff;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ public class ManualOfferController {
     static final int MAX_BODY_BYTES = 64 * 1024;
     private final ManualOfferImports imports;
     private final ManualOfferJson json;
+    private final NfjLeadHandoff nfjLeadHandoff;
 
     @ModelAttribute
     void privateResponse(HttpServletResponse response) {
@@ -41,6 +43,15 @@ public class ManualOfferController {
     @PostMapping(value = "/import", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ManualOfferImports.Result> create(HttpServletRequest request) throws IOException {
         return response(imports.create(payload(request)));
+    }
+
+    @PostMapping(value = "/gmail/nofluffjobs/{externalId}/handoff", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<NfjLeadHandoff.Result> handoff(@PathVariable String externalId, HttpServletRequest request)
+            throws IOException {
+        var result = nfjLeadHandoff.submit(externalId, payload(request));
+        var status = !result.replayed() && result.observation() == NfjLeadHandoff.Outcome.CREATED
+                ? HttpStatus.CREATED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(result);
     }
 
     @GetMapping("/imports")

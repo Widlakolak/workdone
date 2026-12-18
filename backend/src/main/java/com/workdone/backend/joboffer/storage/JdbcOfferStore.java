@@ -83,7 +83,7 @@ public class JdbcOfferStore implements OfferStore {
         var identity = OfferIdentity.of(offer.sourceUrl(), namespace, offer.externalId());
         if (identity == null) return Observation.ignored(ObservationState.INVALID);
         lockIdentity();
-        return observe(offer, identity, null);
+        return observe(offer, identity, null, false);
     }
 
     @Override
@@ -105,7 +105,7 @@ public class JdbcOfferStore implements OfferStore {
         var unavailable = prior.withSourceUrl(current.actionableUrl())
                 .withSourceMetadata(metadata.withEmployerPosting(metadata.employerPosting().unlisted()));
         var activeIdentity = OfferIdentity.of(current.actionableUrl(), namespace, null);
-        return activeIdentity != null && observe(unavailable, activeIdentity, null).state() == ObservationState.UPDATED;
+        return activeIdentity != null && observe(unavailable, activeIdentity, null, false).state() == ObservationState.UPDATED;
     }
 
     // Shared by full offers, manual imports and email alerts until their transactions finish.
@@ -147,10 +147,15 @@ public class JdbcOfferStore implements OfferStore {
     Observation observeManual(JobOfferRecord offer, String textKey, UUID target, Long expectedRevision) {
         var identity = offer.sourceUrl() == null ? null : OfferIdentity.of(offer.sourceUrl(), null, null);
         if (offer.sourceUrl() != null && identity == null) return Observation.ignored(ObservationState.INVALID);
-        return observe(offer, identity, new ManualObservation(textKey, target, expectedRevision));
+        return observe(offer, identity, new ManualObservation(textKey, target, expectedRevision), false);
     }
 
-    private Observation observe(JobOfferRecord offer, OfferIdentity identity, ManualObservation manual) {
+    /** Called under the identity lock, in the same transaction as the handoff receipt. */
+    Observation observeVerifiedLead(JobOfferRecord offer, OfferIdentity identity) {
+        return observe(offer, identity, null, true);
+    }
+
+    private Observation observe(JobOfferRecord offer, OfferIdentity identity, ManualObservation manual, boolean verifiedLead) {
         boolean isManual = manual != null;
         var opportunity = offer.opportunity();
         boolean marketplace = !isManual && opportunity != null && opportunity.origin() == Opportunity.Origin.MARKETPLACE_CLASSIFIED;
@@ -162,7 +167,7 @@ public class JdbcOfferStore implements OfferStore {
                 (rs, row) -> rs.getObject(1, UUID.class), offer.sourceUrl()).stream().findFirst().orElse(null);
         UUID providerMatch = providerOwner(identity);
         UUID urlMatch = exact;
-        if (identity != null && (exact == null || isManual || direct)) {
+        if (identity != null && (exact == null || isManual || direct || verifiedLead)) {
             var owners = canonicalOwners(identity);
             if (owners.size() > 1) return Observation.ignored(ObservationState.CONFLICT);
             if (urlMatch == null && !owners.isEmpty()) urlMatch = owners.getFirst();
@@ -189,6 +194,13 @@ public class JdbcOfferStore implements OfferStore {
         }
         if (!isManual && current != null && current.conflictsWith(identity)) {
             return Observation.ignored(ObservationState.CONFLICT);
+        }
+        if (verifiedLead && current != null) {
+            if (!Objects.equals(current.description(), offer.rawDescription())) {
+                return Observation.ignored(ObservationState.CONFLICT);
+            }
+            registerIdentity(offer, identity, offerId, exact, providerMatch);
+            return new Observation(ObservationState.UNCHANGED, offerId, current.revision());
         }
 
         boolean currentManual = current != null && current.provenance() == JobOfferRecord.Provenance.MANUAL;
@@ -240,11 +252,7 @@ public class JdbcOfferStore implements OfferStore {
                     VALUES (?, ?, ?, NULL)
                     """, offerId, "offer:" + offerId, offer.sourceUrl());
         }
-        if (identity != null && exact == null) jdbc.update("INSERT INTO offer_url_alias VALUES (?, ?, ?)",
-                offer.sourceUrl(), identity.canonicalUrl(), offerId);
-        if (identity != null && identity.externalId() != null && providerMatch == null) {
-            jdbc.update("INSERT INTO offer_provider_identity VALUES (?, ?, ?)", identity.namespace(), identity.externalId(), offerId);
-        }
+        if (identity != null) registerIdentity(offer, identity, offerId, exact, providerMatch);
         if (isManual && identity == null && textMatch == null) {
             jdbc.update("INSERT INTO manual_offer_text_identity (content_hash, offer_id) VALUES (?, ?)", manual.textKey(), offerId);
         }
@@ -297,6 +305,14 @@ public class JdbcOfferStore implements OfferStore {
                 """, revision, offer.sourceUrl(), current.reprocessable() ? "PENDING" : "UNKNOWN",
                 current.reprocessable() ? "UNCLASSIFIED" : "UNKNOWN", current.reprocessable(), offerId);
         return new Observation(ObservationState.UPDATED, offerId, revision);
+    }
+
+    private void registerIdentity(JobOfferRecord offer, OfferIdentity identity, UUID offerId, UUID exact, UUID providerMatch) {
+        if (exact == null) jdbc.update("INSERT INTO offer_url_alias VALUES (?, ?, ?)",
+                offer.sourceUrl(), identity.canonicalUrl(), offerId);
+        if (identity.externalId() != null && providerMatch == null) {
+            jdbc.update("INSERT INTO offer_provider_identity VALUES (?, ?, ?)", identity.namespace(), identity.externalId(), offerId);
+        }
     }
 
     boolean exists(UUID offerId) {
