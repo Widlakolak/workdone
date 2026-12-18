@@ -138,6 +138,15 @@ liczby grup oraz trafień. Przy braku dodatnich przypadków metryka jest
 nierozstrzygnięta. Przegląd ręczny i pomiary per obszar są obowiązkowe;
 wartości progów nie są deklaracją obecnej skuteczności.
 
+Warto rozważyć przyciski „Otworzyłbym” i „Pominąłbym” przy prywatnym
+podglądzie leadów. Mogłyby zebrać jawne preferencje do późniejszej analizy,
+ale nie są etykietą rzeczywistej aplikacji ani wyniku rekrutacji. Brak
+kliknięcia oznacza brak sygnału, nie odrzucenie. Jeśli powstanie taki zapis,
+powinien zachować źródło, lead i wersję przypiętego profilu, nie zmieniać
+oceny ani progów i pozwalać użytkownikowi wycofać sygnał. Najpierw ocenić
+użyteczność i wielkość zebranej próby; nie używać pojedynczych kliknięć do
+automatycznego uczenia ani zmian reguł.
+
 #### Obserwacje po odbiorze PR #73
 
 W chwili odbioru 18 grudnia 2026 zapisane były 82 automatyczne oceny.
