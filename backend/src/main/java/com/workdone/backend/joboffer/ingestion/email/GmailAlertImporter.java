@@ -52,7 +52,9 @@ final class GmailAlertImporter {
             String next = GmailReadOnlyClient.checkedPageToken(page.nextToken());
             if (next != null && !visited.add(next)) throw Failure.repeatedPageToken();
 
-            var keys = page.ids().stream().map(id -> MessageKey.forGmail(mailboxKey, id, parser.version())).toList();
+            var keys = page.ids().stream()
+                    .map(id -> MessageKey.forGmail(mailboxKey, id, parser.version(), parser.providerNamespace()))
+                    .toList();
             deferred.retainAll(keys.stream().map(MessageKey::messageIdSha256).toList());
             for (int i = 0; i < keys.size(); i++) {
                 var key = keys.get(i);

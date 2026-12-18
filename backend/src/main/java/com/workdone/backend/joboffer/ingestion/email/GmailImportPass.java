@@ -41,7 +41,8 @@ final class GmailImportPass {
             scope = parser.providerNamespace() + ":" + scope;
         }
         String prefix = scope + parser.version() + "\n";
-        String previousPrefix = "nofluffjobs".equals(parser.providerNamespace()) && parser.version() == 2
+        String previousPrefix = parser.version() == 2
+                && ("nofluffjobs".equals(parser.providerNamespace()) || "linkedin".equals(parser.providerNamespace()))
                 ? scope + "1\n" : null;
         Path lockFile = cursor.resolveSibling(cursor.getFileName() + ".lock");
         try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
@@ -84,7 +85,7 @@ final class GmailImportPass {
                         throw new IOException("Invalid import cursor");
                     }
                 }
-                // Replay NFJ with the new parser, including messages deferred by v1.
+                // Replay with the new parser, including messages deferred by v1.
                 return previous ? Cursor.START : new Cursor(token, deferred);
             } catch (GmailReadOnlyClient.Failure e) {
                 throw new IOException("Invalid import cursor");
