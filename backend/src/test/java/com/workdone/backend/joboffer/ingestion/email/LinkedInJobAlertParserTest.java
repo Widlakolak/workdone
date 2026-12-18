@@ -8,6 +8,7 @@ class LinkedInJobAlertParserTest {
 
     private static final String SENDER = "jobs-noreply@linkedin.com";
     private static final String BASE = "https://www.linkedin.com/comm/jobs/view/";
+    private static final String DIRECT = "https://www.linkedin.com/jobs/view/";
     private static final String META = "<p class='text-system-gray-100 text-sm'>%s</p>";
     private final LinkedInJobAlertParser parser = new LinkedInJobAlertParser();
 
@@ -52,6 +53,16 @@ class LinkedInJobAlertParserTest {
     }
 
     @Test
+    void canonicalizesAndDeduplicatesDirectAndCommLinks() {
+        String html = card("job-card", title(DIRECT + "1/?tracking=fixture#section", "Java"))
+                + card("job-card", title(DIRECT + "2", "QA"))
+                + card("job-card", title(BASE + "1", "Java"))
+                + card("job-card", title(DIRECT + "1", "Java"));
+        assertThat(parser.parse(SENDER, html)).containsExactly(
+                lead("1", "Java", null, null), lead("2", "QA", null, null));
+    }
+
+    @Test
     void rejectsUnrecognizedAndMalformedUrlsIncludingEmbeddedListingUrls() {
         for (String href : new String[]{
                 "http://www.linkedin.com/comm/jobs/view/1", "//www.linkedin.com/comm/jobs/view/1",
@@ -59,7 +70,9 @@ class LinkedInJobAlertParserTest {
                 "https://user@www.linkedin.com/comm/jobs/view/1", "https://www.linkedin.com:443/comm/jobs/view/1",
                 "https://www.linkedin.com/redir?url=" + BASE + "1", BASE + "?id=1", BASE + "1/extra",
                 BASE + "%31", BASE + "+1", BASE + "１２", BASE + "1a", BASE + "../view/1", BASE + "1?bad=%",
-                BASE + "1?tracking=" + "a".repeat(8192)}) {
+                BASE + "1?tracking=" + "a".repeat(8192),
+                "https://www.linkedin.com.example.org/jobs/view/1", "http://www.linkedin.com/jobs/view/1",
+                DIRECT + "invalid", DIRECT + "%31", DIRECT + "1".repeat(256), DIRECT + "1/extra"}) {
             assertThat(parser.parse(SENDER, card("job-card", title(href, "QA")))).as("URL %.80s", href).isEmpty();
         }
     }

@@ -288,7 +288,8 @@ class GmailAlertImportPostgresTest {
         openMailbox();
         listFor(LINKEDIN, null, null, "linkedin-first", "linkedin-repeat", "wrong-indeed", "lookalike");
         body("linkedin-first", "LinkedIn Jobs <JOBS-NOREPLY@LINKEDIN.COM>", "text/html", LINKEDIN_HTML);
-        body("linkedin-repeat", "jobalerts-noreply@linkedin.com", "text/html", LINKEDIN_HTML);
+        body("linkedin-repeat", "jobalerts-noreply@linkedin.com", "text/html",
+                LINKEDIN_HTML.replace("/comm/jobs/view/", "/jobs/view/"));
         body("wrong-indeed", SENDER, "text/html", LINKEDIN_HTML);
         body("lookalike", "LinkedIn Jobs <jobs-noreply@lınkedın.com>", "text/html", LINKEDIN_HTML);
         assertThat(run(LINKEDIN)).isEqualTo(new GmailAlertImporter.Report(1, 4, 0, 4, 0, 2, 2, 0, 0, 2, 1, 1, 0, 0, 0, 0));
@@ -460,6 +461,63 @@ class GmailAlertImportPostgresTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_message", Long.class)).isEqualTo(2);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"nofluffjobs:fixture-inbox:1\nv2\nold-page", "linkedin:other-inbox:1\nv2\nold-page",
+            "linkedin:fixture-inbox:3\nv2\nold-page", "linkedin:fixture-inbox:1\nv2\ninvalid token"})
+    void rejectsUnrecognizedOrInvalidLinkedInCursors(String state) throws IOException {
+        var cursor = Files.writeString(temp.resolve("cursor.linkedin"), state);
+        assertThatThrownBy(() -> run(LINKEDIN)).isInstanceOf(IOException.class);
+        assertThat(Files.readString(cursor)).isEqualTo(state);
+    }
+
+    @Test
+    void recoversLinkedInNoLeadsAndRetriesTransitionWithoutTouchingNfj() throws IOException {
+        String state = "linkedin:" + MAILBOX + ":1\nv2\nold-page";
+        var cursor = Files.writeString(temp.resolve("cursor.linkedin"), state);
+        String nfjState = "nofluffjobs:" + MAILBOX + ":2\nv2\nnfj-page";
+        var nfjCursor = Files.writeString(temp.resolve("cursor.nofluffjobs"), nfjState);
+        var legacy = MessageKey.forGmail(MAILBOX, "shared-id", 1);
+        var nfjKey = MessageKey.forGmail(MAILBOX, "shared-id", 2);
+        var legacyResult = alerts.complete(legacy,
+                LINKEDIN.parseCompleted(LINKEDIN_SENDER, "<p>Empty</p>").orElseThrow()).result();
+        var nfjResult = alerts.complete(nfjKey, NO_FLUFF_JOBS.parseCompleted(NO_FLUFF_JOBS_SENDER,
+                noFluffJobsCard("https://nofluffjobs.com/pl/job/java-developer-fixture")).orElseThrow()).result();
+        assertThat(legacyResult.outcome()).isEqualTo(EmailAlertParser.Outcome.NO_LEADS);
+        assertThat(nfjResult.insertedCount()).isOne();
+
+        String direct = LINKEDIN_HTML.replace("/comm/jobs/view/", "/jobs/view/").replace("?trackingId", "/?trackingId");
+        openMailbox();
+        listFor(LINKEDIN, null, null, "shared-id", "remaining");
+        body("shared-id", LINKEDIN_SENDER, "text/html", direct);
+        gmail.expect(requestTo(messageUrl("remaining"))).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        assertThatThrownBy(() -> run(LINKEDIN)).isInstanceOfSatisfying(
+                GmailReadOnlyClient.Failure.class, failure -> assertThat(failure.rateLimited()).isTrue());
+        gmail.verify();
+        assertThat(Files.readString(cursor)).isEqualTo(state);
+        assertThat(alerts.findProcessed(key(LINKEDIN, "shared-id")).orElseThrow().insertedCount()).isOne();
+        assertThat(alerts.findProcessed(key(LINKEDIN, "remaining"))).isEmpty();
+
+        openMailbox();
+        listFor(LINKEDIN, null, null, "shared-id", "remaining");
+        body("remaining", LINKEDIN_SENDER, "text/html", LINKEDIN_HTML);
+        var retry = run(LINKEDIN);
+        assertThat(retry.alreadyProcessed()).isOne();
+        assertThat(retry.bodyFetches()).isOne();
+        assertThat(retry.duplicates()).isOne();
+        assertThat(cursor).doesNotExist();
+        assertThat(Files.readString(nfjCursor)).isEqualTo(nfjState);
+        assertThat(alerts.findProcessed(legacy)).contains(legacyResult);
+        assertThat(alerts.findProcessed(nfjKey)).contains(nfjResult);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_lead", Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_message", Long.class)).isEqualTo(4);
+
+        openMailbox();
+        listFor(NO_FLUFF_JOBS, "nfj-page", null, "shared-id");
+        var nfj = run(NO_FLUFF_JOBS);
+        assertThat(nfj.alreadyProcessed()).isOne();
+        assertThat(nfj.bodyFetches()).isZero();
+    }
+
     private static String noFluffJobsCard(String url) {
         return """
                 <a href="%s">
@@ -552,7 +610,7 @@ class GmailAlertImportPostgresTest {
         var linkedIn = run(LINKEDIN);
         assertThat(linkedIn.bodyFetches()).isEqualTo(5);
         assertThat(linkedIn.bodyLimitReached()).isOne();
-        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":1\nv2\nlinkedin-page");
+        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":2\nv2\nlinkedin-page");
         assertThat(Files.readString(cursorFile)).isEqualTo(legacyCursor);
 
         openMailbox();
@@ -782,7 +840,7 @@ class GmailAlertImportPostgresTest {
     private static MessageKey key(String id) { return key(INDEED, id); }
 
     private static MessageKey key(EmailAlertParser parser, String id) {
-        return MessageKey.forGmail(MAILBOX, id, parser.version());
+        return MessageKey.forGmail(MAILBOX, id, parser.version(), parser.providerNamespace());
     }
 
     private static DriverManagerDataSource source(String db) {

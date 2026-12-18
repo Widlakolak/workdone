@@ -36,11 +36,18 @@ public class JdbcEmailAlertStore {
 
         /** The mailbox key is a stable configured alias, independent of email address and credentials. */
         public static MessageKey forGmail(String mailboxKey, String gmailId, int parserVersion) {
+            return forGmail(mailboxKey, gmailId, parserVersion, "");
+        }
+
+        public static MessageKey forGmail(String mailboxKey, String gmailId, int parserVersion, String providerNamespace) {
             if (gmailId == null || !gmailId.matches("[A-Za-z0-9_-]{1,256}")) {
                 throw new IllegalArgumentException("Invalid Gmail message ID");
             }
+            // V25 shares version numbers across providers. Preserve existing hashes, including NFJ v2.
+            String hashInput = "linkedin".equals(providerNamespace) && parserVersion >= 2
+                    ? "linkedin:" + gmailId : gmailId;
             try {
-                var hash = MessageDigest.getInstance("SHA-256").digest(gmailId.getBytes(StandardCharsets.UTF_8));
+                var hash = MessageDigest.getInstance("SHA-256").digest(hashInput.getBytes(StandardCharsets.UTF_8));
                 return new MessageKey(mailboxKey, HexFormat.of().formatHex(hash), parserVersion);
             } catch (NoSuchAlgorithmException e) {
                 throw new IllegalStateException("SHA-256 unavailable", e);
