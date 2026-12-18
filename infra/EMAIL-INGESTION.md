@@ -559,6 +559,30 @@ cykle pomijają zatwierdzone wyniki v3 przez `alreadyProcessed`. Odbiór
 potwierdza liczniki i stan leadów, nie kompletność względem wszystkich
 wiadomości dostępnych pod etykietą.
 
+### Końcowy odbiór produkcyjny czterech źródeł (09B.22)
+
+Na QNAP w ostatnim miesiącu było 122 alerty Indeed i około 105 alertów
+Just Join IT. Dwa przebiegi Indeed przetworzyły 10 wiadomości, zapisały
+98 leadów i rozpoznały 15 duplikatów. Drugi przebieg pominął 5 wcześniej
+zapisanych wiadomości. W tych przebiegach nie było błędów ani konfliktów;
+w późniejszym wspólnym przebiegu Indeed zgłosił jeden konflikt tożsamości.
+
+Dwa przebiegi Just Join IT przetworzyły 10 wiadomości, zapisały 27 leadów
+i rozpoznały 2 duplikaty. Drugi przebieg pominął 5 wcześniej zapisanych
+wiadomości. Nie było błędów ani konfliktów.
+
+Końcowy odczyt PostgreSQL wykazał 160 leadów No Fluff Jobs, 129 LinkedIn,
+155 Indeed i 27 Just Join IT, łącznie 471 leadów w stanie
+`UNVERIFIED_INCOMPLETE`. Wszystkie cztery źródła uruchomiono wspólnie
+przyciskiem „Szukaj ofert”; listę źródeł utrwalono w `.env`. Zachowano
+harmonogram, alias skrzynki, bazę i katalog kursorów. PostgreSQL nie był
+restartowany.
+
+Odbiór 09B.22 obejmuje pobranie alertów, zapis leadów i wznowienie importu.
+Automatyczne uzupełnianie opisów, ocena ofert i dostawa Gmail → Discord
+pozostają otwarte. Liczby alertów pod etykietą nie są miarą kompletności
+przetworzonego skanu.
+
 ### Pilotaż przekazania jednej oferty No Fluff Jobs
 
 Na QNAP potwierdzono 59 leadów NFJ w stanie `UNVERIFIED_INCOMPLETE` oraz
