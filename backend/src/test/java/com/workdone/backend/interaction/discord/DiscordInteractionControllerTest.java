@@ -180,6 +180,33 @@ class DiscordInteractionControllerTest {
     }
 
     @Test
+    void justJoinLeadsRequiresOwnerAndControlChannelAndEditsThePrivateDeferredReply() throws Exception {
+        String action = "config|just_join_leads";
+        String trigger = """
+                {"type":3,"id":"765","guild_id":"222","channel_id":"333","application_id":"432","token":"test-token",
+                 "member":{"user":{"id":"111"}},"data":{"custom_id":"%s"}}
+                """.formatted(action);
+        var response = Map.<String, Object>of("content", "lead preview",
+                "embeds", List.of(Map.of("title", "Java Backend Developer", "url", "https://justjoin.it/job-offer/java")),
+                "allowed_mentions", Map.of("parse", List.of()));
+        var started = new CountDownLatch(1);
+        when(offers.read(action)).thenAnswer(call -> {
+            started.countDown();
+            return response;
+        });
+
+        mvc.perform(signed(trigger.replace("\"111\"", "\"999\""), NOW)).andExpect(status().isForbidden());
+        mvc.perform(signed(trigger.replace("\"333\"", "\"444\""), NOW)).andExpect(status().isForbidden());
+        verifyNoInteractions(offers, replies);
+
+        mvc.perform(signed(trigger, NOW)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value(5)).andExpect(jsonPath("$.data.flags").value(64));
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        verify(replies, timeout(5000)).editOriginal("432", "test-token", response);
+        verify(offers).read(action);
+    }
+
+    @Test
     void concurrentDuplicateCallbacksExecuteOneAction() throws Exception {
         when(service.handleCustomId(ACTION)).thenReturn("updated");
         var start = new CountDownLatch(1);

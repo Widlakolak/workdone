@@ -63,7 +63,9 @@ public class DiscordNotifier {
                         Map.of("type", 1, "components", List.of(
                                 Map.of("type", 2, "style", 1, "label", "📄 Skille z CV", "custom_id", "config|use_cv_skills"),
                                 Map.of("type", 2, "style", 4, "label", "🔄 Odśwież CV", "custom_id", "config|refresh_cv"),
-                                Map.of("type", 2, "style", 1, "label", "Ręczne do decyzji", "custom_id", "offer|pending")
+                                Map.of("type", 2, "style", 1, "label", "Ręczne do decyzji", "custom_id", "offer|pending"),
+                                Map.of("type", 2, "style", 1, "label", "Leady Just Join IT",
+                                        "custom_id", "config|just_join_leads")
                         )),
                         Map.of("type", 1, "components", List.of(
                                 Map.of("type", 2, "style", 2, "label", "Lokalne 70", "custom_id", "config|semantic|70"),
