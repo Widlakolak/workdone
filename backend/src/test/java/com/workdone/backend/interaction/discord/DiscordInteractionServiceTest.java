@@ -71,7 +71,7 @@ class DiscordInteractionServiceTest {
             ",Import Gmail jest wyłączony.",
             "ACCEPTED,Zlecenie importu Gmail przyjęte.",
             "RUNNING,Import Gmail już trwa.",
-            "RETRY_LATER,Import Gmail oczekuje po HTTP 429 (Retry-After)."
+            "RETRY_LATER,Import Gmail wstrzymany po HTTP 429. Spróbuj ponownie później."
     })
     void searchReportsGmailAndStillRunsOfferCycle(GmailImportScheduler.Submission result, String status) {
         var scheduler = Mockito.mock(GmailImportScheduler.class);

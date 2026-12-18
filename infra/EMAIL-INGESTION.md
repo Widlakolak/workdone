@@ -446,9 +446,11 @@ sprawdza nadawcę. Etykieta ogranicza zapytania aplikacji, zakres OAuth
 obejmuje całą skrzynkę. HTTP 429 na dowolnym etapie kończy cykl całej
 skrzynki bez zmiany kursora bieżącego źródła. Harmonogram i Discord
 pomijają zlecenia przed upływem `Retry-After` (sekundy lub data HTTP).
-Bez poprawnego nagłówka można ponowić import przy kolejnym zleceniu.
-Termin jest przechowywany w pamięci
-procesu i nie przetrwa restartu. Wątek nie czeka. Inni dostawcy API
+Przy brakującym lub niepoprawnym nagłówku albo dacie HTTP, która już
+minęła, oba wejścia czekają co najmniej do następnego terminu crona Gmail
+w strefie harmonogramu. Przy wyłączonym cronie (`WORKDONE_GMAIL_CRON=-`)
+lub braku następnego terminu przerwa wynosi 15 minut. Termin jest
+przechowywany w pamięci procesu i nie przetrwa restartu. Wątek nie czeka. Inni dostawcy API
 działają niezależnie.
 
 Pozostałe błędy OAuth, HTTP 401/403 i błędy listowania kończą przebieg
@@ -510,8 +512,9 @@ pozostaje osobnym etapem.
    Prywatna odpowiedź podaje przyjęcie cyklu ofert i osobno stan Gmail.
    Przy przyjętym zleceniu sprawdź w logach backendu `Gmail source=`
    dla skonfigurowanych źródeł oraz zwykłe zakończenie cyklu ofert.
-   Porównaj agregaty z kroku 3. W razie HTTP 429 w logach ponów
-   zlecenie po upływie `Retry-After`. Do tego sprawdzenia wystarczy
+   Porównaj agregaty z kroku 3. Po HTTP 429 prywatna odpowiedź
+   sygnalizuje wstrzymanie Gmail. Ponów zlecenie po upływie
+   `Retry-After` lub po opisanej wyżej przerwie. Do tego sprawdzenia wystarczy
    przycisk, bez zmiany crona i restartu backendu.
 5. Po osiągnięciu limitu sprawdź obecność kursora bez wypisywania zawartości.
    Przy uzgodnionym restarcie backendu potwierdź kontynuację. Po zakończeniu

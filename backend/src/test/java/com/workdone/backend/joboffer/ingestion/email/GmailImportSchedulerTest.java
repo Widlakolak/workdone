@@ -3,6 +3,8 @@ package com.workdone.backend.joboffer.ingestion.email;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -11,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.concurrent.CountDownLatch;
@@ -22,7 +25,9 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
+import static org.springframework.test.web.client.ExpectedCount.twice;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
@@ -38,6 +43,44 @@ class GmailImportSchedulerTest {
         context.run(app -> assertThat(app).doesNotHaveBean(GmailImportScheduler.class));
         context.withPropertyValues("workdone.gmail.enabled=false")
                 .run(app -> assertThat(app).doesNotHaveBean(GmailImportScheduler.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'0 15 */2 * * *',6300", "-,900"})
+    void manualSubmissionAfter429WithoutHeaderWaitsForNextCronOrCooldown(
+            String cron, long waitSeconds, @TempDir Path temp) throws Exception {
+        var token = Files.writeString(temp.resolve("token.json"), """
+                {"client_id":"fixture","client_secret":"fixture","refresh_token":"fixture",
+                 "scopes":["https://www.googleapis.com/auth/gmail.readonly"]}
+                """);
+        var builder = RestClient.builder();
+        var server = MockRestServiceServer.bindTo(builder).build();
+        var calls = new AtomicInteger();
+        server.expect(twice(), requestTo("https://oauth2.googleapis.com/token")).andRespond(request -> {
+            calls.incrementAndGet();
+            return withStatus(TOO_MANY_REQUESTS).createResponse(request);
+        });
+        var clock = mock(Clock.class);
+        // 00:30 in Warsaw, with the next cron tick at 02:15.
+        var start = Instant.parse("2025-12-31T23:30:00Z");
+        when(clock.instant()).thenReturn(start);
+        var scheduler = new GmailImportScheduler(builder, mock(JdbcEmailAlertStore.class), clock, "indeed",
+                token.toString(), temp.resolve("cursor").toString(), "fixture", cron, "Europe/Warsaw");
+        try {
+            assertThat(scheduler.submit()).isEqualTo(GmailImportScheduler.Submission.ACCEPTED);
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(
+                    () -> assertThat(scheduler.submit()).isEqualTo(GmailImportScheduler.Submission.RETRY_LATER));
+            when(clock.instant()).thenReturn(start.plusSeconds(waitSeconds - 1));
+            assertThat(scheduler.submit()).isEqualTo(GmailImportScheduler.Submission.RETRY_LATER);
+            scheduler.schedule();
+            assertThat(calls.get()).isOne();
+
+            when(clock.instant()).thenReturn(start.plusSeconds(waitSeconds));
+            assertThat(scheduler.submit()).isEqualTo(GmailImportScheduler.Submission.ACCEPTED);
+            server.verify(Duration.ofSeconds(5));
+        } finally {
+            scheduler.stop();
+        }
     }
 
     @Test

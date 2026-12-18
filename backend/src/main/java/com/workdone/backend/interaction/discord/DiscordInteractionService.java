@@ -55,7 +55,7 @@ public class DiscordInteractionService {
         String gmailStatus = gmail.map(scheduler -> switch (scheduler.submit()) {
             case ACCEPTED -> "Zlecenie importu Gmail przyjęte.";
             case RUNNING -> "Import Gmail już trwa.";
-            case RETRY_LATER -> "Import Gmail oczekuje po HTTP 429 (Retry-After).";
+            case RETRY_LATER -> "Import Gmail wstrzymany po HTTP 429. Spróbuj ponownie później.";
             case UNAVAILABLE -> "Import Gmail chwilowo niedostępny.";
         }).orElse("Import Gmail jest wyłączony.");
         return "Przyjęto zlecenie cyklu ofert.\n" + gmailStatus;
