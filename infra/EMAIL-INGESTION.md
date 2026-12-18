@@ -407,6 +407,21 @@ W pierwotnym eksporcie JSON uszkodzone znaki wystąpiły w 74 rekordach.
 Podgląd tytułów
 nie zmienia klasyfikatora, scoringu ani danych historycznych.
 
+### Odbiór podglądu leadów Just Join IT w Discordzie (PR #81)
+
+Po wdrożeniu PR #81 na QNAP akcja „Leady Just Join IT” zwróciła prywatnie
+dwa zapisane leady, z firmą, lokalizacją i informacją „bez pełnego opisu,
+aktualność niezweryfikowana”. Potwierdzono działanie listy i otwarcie
+kanonicznych linków:
+
+- [Akamai - Backend Software Engineer Java](https://justjoin.it/job-offer/akamai-technologies-backend-software-engineer-java--krakow-java)
+- [Exatel - Test Automation](https://justjoin.it/job-offer/exatel-s-a--test-automation-warszawa-testing-639c6601)
+
+Obie oferty uznano za interesujące, ale Akamai nie jest ofertą juniorską,
+a Exatel nie jest ofertą Java. To rozróżnia poprawne wyświetlenie leadów
+od trafności selekcji względem oczekiwanego poziomu i technologii. Próba
+obejmuje tylko dwa leady, więc nie uzasadnia zmiany reguł dopasowania.
+
 ### Diagnostyka i eksport UTF-8 na Windows (09B.22)
 
 Klient Gmail dekoduje Base64URL i HTML według charset MIME (domyślnie
