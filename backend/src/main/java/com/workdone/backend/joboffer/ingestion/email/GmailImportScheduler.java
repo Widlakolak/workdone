@@ -19,26 +19,28 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 @Component
 @Profile("!test")
 @ConditionalOnProperty(name = "workdone.gmail.enabled", havingValue = "true")
-final class GmailImportScheduler {
+public final class GmailImportScheduler {
+    public enum Submission { ACCEPTED, RUNNING, RETRY_LATER, UNAVAILABLE }
+
     private static final Logger log = LoggerFactory.getLogger(GmailImportScheduler.class);
     // Keep the shared Spring scheduler free. Skip ticks while the previous pass is running.
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
-            new SynchronousQueue<>(), Thread.ofPlatform().daemon().name("gmail-import").factory(),
-            new ThreadPoolExecutor.DiscardPolicy());
+            new ArrayBlockingQueue<>(1), Thread.ofPlatform().daemon().name("gmail-import").factory());
     private final GmailAlertImporter importer;
     private final List<EmailAlertParser> parsers;
     private final Path tokenFile;
     private final Path cursorFile;
     private final String mailbox;
     private final Clock clock;
-    private Instant retryAt = Instant.MIN;
+    private volatile Instant retryAt = Instant.MIN;
+    private boolean running;
 
     GmailImportScheduler(@Qualifier("jobProviderRestClientBuilder") RestClient.Builder builder,
                          JdbcEmailAlertStore store, Clock clock,
@@ -60,7 +62,26 @@ final class GmailImportScheduler {
 
     @Scheduled(cron = "${workdone.gmail.cron}", zone = "${workdone.scheduling.zone-id}")
     void schedule() {
-        worker.execute(this::importSources);
+        submit();
+    }
+
+    public synchronized Submission submit() {
+        if (worker.isShutdown()) return Submission.UNAVAILABLE;
+        if (running) return Submission.RUNNING;
+        if (clock.instant().isBefore(retryAt)) return Submission.RETRY_LATER;
+        running = true;
+        worker.execute(this::runSubmittedImport);
+        return Submission.ACCEPTED;
+    }
+
+    private void runSubmittedImport() {
+        try {
+            importSources();
+        } finally {
+            synchronized (this) {
+                running = false;
+            }
+        }
     }
 
     void importSources() {
@@ -89,7 +110,7 @@ final class GmailImportScheduler {
     }
 
     @PreDestroy
-    void stop() {
+    synchronized void stop() {
         worker.shutdownNow();
     }
 }

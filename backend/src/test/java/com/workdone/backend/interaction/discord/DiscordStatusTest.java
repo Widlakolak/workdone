@@ -52,7 +52,8 @@ class DiscordStatusTest {
         when(outbox.snapshot()).thenReturn(outbox(List.of()));
         when(ai.overview()).thenReturn(AI);
         var reporting = new OperationalReporting(ingestion, new ProviderErrorMetrics(), outbox, ai);
-        var service = new DiscordInteractionService(config, candidate, ingestion, notifications, reporting);
+        var service = new DiscordInteractionService(config, candidate, ingestion, notifications, reporting,
+                java.util.Optional.empty());
 
         assertThat(service.requiresBackground(DiscordInteractionService.STATUS_ACTION)).isFalse();
         assertThat(service.handleCustomId(DiscordInteractionService.STATUS_ACTION))

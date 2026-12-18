@@ -434,17 +434,20 @@ Nie zmieniano danych w bazie ani serializacji w aplikacji.
 Domyślnie `WORKDONE_GMAIL_ENABLED=false`. Po włączeniu poza profilem `test`
 Spring uruchamia zadanie co dwie godziny o minucie 15 w strefie harmonogramu
 (Europe/Warsaw). Można ustawić `WORKDONE_GMAIL_CRON`. Jeden wątek obsługuje
-kolejno źródła z `WORKDONE_GMAIL_SOURCES`. Kolejny termin w trakcie pracy
-jest pomijany. Na źródło przypada jedno odświeżenie OAuth, jeden odczyt
+kolejno źródła z `WORKDONE_GMAIL_SOURCES`. Harmonogram i przycisk
+„Szukaj ofert” w kanale sterowania Discord zlecają pracę temu samemu
+wątkowi. W trakcie importu kolejne zlecenia są pomijane. Na źródło
+przypada jedno odświeżenie OAuth, jeden odczyt
 etykiet, do 2 stron po 25 ID oraz łącznie do 5 prób FULL. Daje to najwyżej
 36 żądań w cyklu dla czterech źródeł.
 
 Klient używa `gmail.readonly`, etykiety `WorkDone/Oferty` i ponownie
 sprawdza nadawcę. Etykieta ogranicza zapytania aplikacji, zakres OAuth
 obejmuje całą skrzynkę. HTTP 429 na dowolnym etapie kończy cykl całej
-skrzynki bez zmiany kursora bieżącego źródła. Spring pomija terminy przed
-upływem `Retry-After` (sekundy lub data HTTP). Bez poprawnego nagłówka
-próbuje przy następnym terminie. Termin jest przechowywany w pamięci
+skrzynki bez zmiany kursora bieżącego źródła. Harmonogram i Discord
+pomijają zlecenia przed upływem `Retry-After` (sekundy lub data HTTP).
+Bez poprawnego nagłówka można ponowić import przy kolejnym zleceniu.
+Termin jest przechowywany w pamięci
 procesu i nie przetrwa restartu. Wątek nie czeka. Inni dostawcy API
 działają niezależnie.
 
@@ -502,7 +505,15 @@ pozostaje osobnym etapem.
    FROM email_alert_lead GROUP BY provider_namespace, state;
    ```
 
-4. Po osiągnięciu limitu sprawdź obecność kursora bez wypisywania zawartości.
+4. Po wdrożeniu wersji z przyciskiem, między terminami crona kliknij
+   „Szukaj ofert” jako uprawniony użytkownik w kanale sterowania.
+   Prywatna odpowiedź podaje przyjęcie cyklu ofert i osobno stan Gmail.
+   Przy przyjętym zleceniu sprawdź w logach backendu `Gmail source=`
+   dla skonfigurowanych źródeł oraz zwykłe zakończenie cyklu ofert.
+   Porównaj agregaty z kroku 3. W razie HTTP 429 w logach ponów
+   zlecenie po upływie `Retry-After`. Do tego sprawdzenia wystarczy
+   przycisk, bez zmiany crona i restartu backendu.
+5. Po osiągnięciu limitu sprawdź obecność kursora bez wypisywania zawartości.
    Przy uzgodnionym restarcie backendu potwierdź kontynuację. Po zakończeniu
    skanu przy niezmienionej etykiecie oczekuj wzrostu `alreadyProcessed`
    względem pierwszego przebiegu, bez nowych duplikatów. Nie kopiuj danych

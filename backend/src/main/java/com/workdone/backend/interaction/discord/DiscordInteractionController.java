@@ -165,8 +165,11 @@ public class DiscordInteractionController {
         try {
             response.setStatus(HttpServletResponse.SC_OK);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            String acknowledgement = DiscordInteractionService.SEARCH_ACTION.equals(action)
+                    ? interactionService.acknowledgeSearch()
+                    : "Action accepted. Processing will continue in the background.";
             response.getOutputStream().write(objectMapper.writeValueAsBytes(
-                    ephemeral("Action accepted. Processing will continue in the background.")));
+                    ephemeral(acknowledgement)));
             response.flushBuffer();
             Thread.ofVirtual().start(() -> {
                 try {

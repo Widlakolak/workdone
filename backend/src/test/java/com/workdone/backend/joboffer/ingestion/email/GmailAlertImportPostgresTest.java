@@ -210,6 +210,7 @@ class GmailAlertImportPostgresTest {
         assertThat(temp.resolve("cursor.linkedin.lock")).doesNotExist();
         if (delay > 0) {
             org.mockito.Mockito.when(clock.instant()).thenReturn(start.plusSeconds(delay - 1));
+            assertThat(scheduler.submit()).isEqualTo(GmailImportScheduler.Submission.RETRY_LATER);
             scheduler.importSources();
             gmail.verify();
         }

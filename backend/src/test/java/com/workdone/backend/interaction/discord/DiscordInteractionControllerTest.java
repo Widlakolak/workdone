@@ -217,6 +217,26 @@ class DiscordInteractionControllerTest {
     }
 
     @Test
+    void searchRequiresOwnerAndControlChannelAndReturnsBothStatusesPrivately() throws Exception {
+        String search = DiscordInteractionService.SEARCH_ACTION;
+        mvc.perform(signed(action("123", "999", GUILD, CHANNEL, search), NOW))
+                .andExpect(status().isForbidden());
+        mvc.perform(signed(action("123", OWNER, GUILD, "999", search), NOW))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+
+        String message = "Przyjęto zlecenie cyklu ofert.\nZlecenie importu Gmail przyjęte.";
+        when(service.requiresBackground(search)).thenReturn(true);
+        when(service.acknowledgeSearch()).thenReturn(message);
+        mvc.perform(signed(action("123", OWNER, GUILD, CHANNEL, search), NOW))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.type").value(4))
+                .andExpect(jsonPath("$.data.flags").value(64))
+                .andExpect(jsonPath("$.data.content").value(message));
+        verify(service, timeout(5000)).handleBackgroundAction(search);
+        verify(service).acknowledgeSearch();
+    }
+
+    @Test
     void modalRequiresSignedOwnerAndControlChannel() throws Exception {
         String trigger = action("123", OWNER, GUILD, CHANNEL, "offer|import");
         mvc.perform(post(PATH).content(trigger)).andExpect(status().isUnauthorized());

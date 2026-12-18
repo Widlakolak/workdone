@@ -4,12 +4,16 @@ import com.workdone.backend.interaction.OperationalReporting;
 import com.workdone.backend.joboffer.orchestration.OfferIngestionOrchestrator;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.DynamicConfigService;
+import com.workdone.backend.joboffer.ingestion.email.GmailImportScheduler;
 import com.workdone.backend.joboffer.notification.OfferNotifications;
 import org.junit.jupiter.api.Test;
 import com.workdone.backend.common.config.WorkDoneProperties;
 import com.workdone.backend.configuration.InMemoryConfigurationStore;
 import org.mockito.Mockito;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,7 +25,7 @@ class DiscordInteractionServiceTest {
         config.init();
         var service = new DiscordInteractionService(config,
                 Mockito.mock(CandidateProfileService.class), Mockito.mock(OfferIngestionOrchestrator.class),
-                Mockito.mock(OfferNotifications.class), Mockito.mock(OperationalReporting.class));
+                Mockito.mock(OfferNotifications.class), Mockito.mock(OperationalReporting.class), Optional.empty());
 
         assertThat(service.handleCustomId("config|instant|0.8")).contains("0–100");
         assertThat(service.handleCustomId("config|digest|100")).contains("instant > digest");
@@ -41,7 +45,7 @@ class DiscordInteractionServiceTest {
         OfferNotifications discordNotifier = Mockito.mock(OfferNotifications.class);
 
         DiscordInteractionService service = new DiscordInteractionService(dynamicConfig, profileService, orchestrator, discordNotifier,
-                Mockito.mock(OperationalReporting.class));
+                Mockito.mock(OperationalReporting.class), Optional.empty());
         String result = service.handleCustomId("config|use_cv_skills");
 
         assertThat(result).contains("Słowa kluczowe dostawców zmienia się w konfiguracji wyszukiwania");
@@ -57,8 +61,30 @@ class DiscordInteractionServiceTest {
         Mockito.when(profileService.refreshProfile()).thenReturn(false);
 
         DiscordInteractionService service = new DiscordInteractionService(dynamicConfig, profileService, orchestrator, discordNotifier,
-                Mockito.mock(OperationalReporting.class));
+                Mockito.mock(OperationalReporting.class), Optional.empty());
         assertThat(service.requiresBackground("config|refresh_cv")).isTrue();
         assertThat(service.handleBackgroundAction("config|refresh_cv")).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            ",Import Gmail jest wyłączony.",
+            "ACCEPTED,Zlecenie importu Gmail przyjęte.",
+            "RUNNING,Import Gmail już trwa.",
+            "RETRY_LATER,Import Gmail oczekuje po HTTP 429 (Retry-After)."
+    })
+    void searchReportsGmailAndStillRunsOfferCycle(GmailImportScheduler.Submission result, String status) {
+        var scheduler = Mockito.mock(GmailImportScheduler.class);
+        var orchestrator = Mockito.mock(OfferIngestionOrchestrator.class);
+        if (result != null) Mockito.when(scheduler.submit()).thenReturn(result);
+        var service = new DiscordInteractionService(Mockito.mock(DynamicConfigService.class),
+                Mockito.mock(CandidateProfileService.class), orchestrator, Mockito.mock(OfferNotifications.class),
+                Mockito.mock(OperationalReporting.class), result == null ? Optional.empty() : Optional.of(scheduler));
+
+        assertThat(service.requiresBackground(DiscordInteractionService.SEARCH_ACTION)).isTrue();
+        assertThat(service.acknowledgeSearch()).isEqualTo("Przyjęto zlecenie cyklu ofert.\n" + status);
+        Mockito.verifyNoInteractions(orchestrator);
+        assertThat(service.handleBackgroundAction(DiscordInteractionService.SEARCH_ACTION)).isTrue();
+        Mockito.verify(orchestrator).runManualIngestion();
     }
 }
