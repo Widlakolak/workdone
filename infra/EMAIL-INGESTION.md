@@ -542,14 +542,23 @@ lub cyfr. Kompletność publikacji potwierdza osoba przekazująca ofertę.
 
 #### Odbiór produkcyjny jednej oferty
 
-1. Po dostępności wersji z V28 wybierz jeden rzeczywisty lead bez wpisu w
-   `nfj_lead_handoff`. Zachowaj lokalnie plik `nfj-offer.json` z pełnym opisem
-   i przekaż ofertę. Powtórz to samo żądanie i sprawdź `200`, `replayed: true`
-   oraz ten sam `offerId` i `offerRevision`.
+1. Po dostępności wersji z V28 wybierz do odbioru dostawy jeden rzeczywisty
+   lead bez wpisu w `nfj_lead_handoff` i bez odpowiadającej mu oferty w bazie.
+   Zachowaj lokalnie plik `nfj-offer.json` z pełnym opisem i sprawdź, czy
+   przekazanie zwraca HTTP `201` i `observation: CREATED`. Przy `200 EXISTING`
+   wybierz do próby dostawy inny lead. Dla oferty utworzonej w tej próbie
+   powtórz to samo żądanie i sprawdź `200`, `replayed: true` oraz ten sam
+   `offerId` i `offerRevision`. Uruchom polecenie w kontekście Compose
+   działającego backendu. Nagłówek ze środowiska kontenera trafia do `curl`
+   przez stdin.
 
    ```sh
-   curl -fsS -X POST -H "X-WorkDone-Owner-Token: $OWNER_TOKEN" \
-     -H 'Content-Type: application/json' --data-binary @nfj-offer.json \
+   docker compose exec -T backend-workdone sh -c '
+     set +x
+     : "${WORKDONE_OWNER_TOKEN:?Brak tokenu w środowisku backendu}"
+     printf "X-WorkDone-Owner-Token: %s\n" "$WORKDONE_OWNER_TOKEN"
+   ' | curl -q -fsS --header @- -H 'Content-Type: application/json' \
+     --data-binary @nfj-offer.json --write-out '\nHTTP %{http_code}\n' \
      "$WORKDONE_URL/api/admin/offers/gmail/nofluffjobs/$NFJ_EXTERNAL_ID/handoff"
    ```
 

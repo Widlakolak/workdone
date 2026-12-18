@@ -14,11 +14,17 @@ import com.workdone.backend.configuration.LegacySettings;
 import com.workdone.backend.configuration.NotificationSettings;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.configuration.SettingsSnapshot;
+import com.workdone.backend.joboffer.analysis.OfferFingerprintFactory;
+import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.manual.ManualOfferJson;
+import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
+import com.workdone.backend.joboffer.storage.NfjLeadHandoff;
 import com.workdone.backend.joboffer.storage.OfferStore;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.flywaydb.core.Flyway;
@@ -174,7 +180,9 @@ class NotificationPostgresTest {
         context.register(Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
                 DiscordDestination.class, ConfigurationJson.class, JdbcConfigurationStore.class,
                 NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
-                DiscordDelivery.class, OfferNotifications.class, NotificationReporting.class);
+                DiscordDelivery.class, OfferNotifications.class, NotificationReporting.class,
+                NfjLeadHandoff.class, ManualOfferJson.class, TechStackExtractor.class, OfferEnricher.class,
+                OfferFingerprintFactory.class);
         context.refresh();
         offers = context.getBean(OfferStore.class);
         queue = context.getBean(NotificationOutbox.class);
@@ -422,6 +430,40 @@ class NotificationPostgresTest {
         assertThat(state(lease.id())).isEqualTo("CANCELLED");
         assertThat(details(first)).containsEntry("discord_channel_id", "111");
         assertThat(queue.begin(queue.claim()).endpoint().address()).isEqualTo("555");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void eligibleNfjHandoffQueuesOneInstantItemAndReplayKeepsIt() {
+        var active = activate(Map.of(JAVA_BACKEND, instant("111", 20)), null);
+        DB.update("""
+                INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title)
+                VALUES ('nofluffjobs', 'java-fixture', 'https://nofluffjobs.com/pl/job/java-fixture', 'Java Engineer')
+                """);
+        var handoff = context.getBean(NfjLeadHandoff.class);
+        var request = ManualOfferRequest.fromText(null,
+                "Build and maintain Java and Spring services. The role includes API design and integration testing.").normalize();
+        var created = handoff.submit("java-fixture", request);
+        assertThat(created.observation()).isEqualTo(NfjLeadHandoff.Outcome.CREATED);
+        var claim = offers.claimPending().stream().filter(c -> c.offerId().equals(created.offerId())).findFirst().orElseThrow();
+        assertThat(claim.revisionId()).isEqualTo(created.offerRevision());
+
+        finishStructured(claim, active, INSTANT, JAVA_BACKEND);
+        var queued = DB.queryForMap("""
+                SELECT n.id, n.route, n.state, a.offer_revision_id
+                FROM notification_item i
+                JOIN notification_outbox n ON n.id=i.notification_id
+                JOIN offer_assessment_batch a ON a.id=i.assessment_id
+                WHERE i.offer_id=? AND i.revision_id=?
+                """, created.offerId(), created.offerRevision());
+        assertThat(queued).containsEntry("route", "INSTANT").containsEntry("state", "QUEUED")
+                .containsEntry("offer_revision_id", created.offerRevision());
+
+        var replay = handoff.submit("java-fixture", request);
+        assertThat(replay).isEqualTo(new NfjLeadHandoff.Result(created.offerId(), created.offerRevision(),
+                created.canonicalUrl(), created.observation(), true));
+        assertThat(id(claim)).isEqualTo((Long) queued.get("id"));
+        assertThat(state(id(claim))).isEqualTo("QUEUED");
         assertThat(requests).isEmpty();
     }
 
