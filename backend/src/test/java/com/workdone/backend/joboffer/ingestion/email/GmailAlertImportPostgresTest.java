@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
@@ -24,9 +25,12 @@ import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.net.URLEncoder;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
@@ -316,66 +320,151 @@ class GmailAlertImportPostgresTest {
     void importsNoFluffJobsWithAnIsolatedCursorAndSkipsProcessedBodies() throws IOException {
         var linkedInCursor = temp.resolve("cursor.linkedin");
         var noFluffJobsCursor = temp.resolve("cursor.nofluffjobs");
+        var justJoinItCursor = temp.resolve("cursor.justjoinit");
         String indeedState = MAILBOX + ":1\nv2\nindeed-page";
         String linkedInState = "linkedin:" + MAILBOX + ":1\nv2\nlinkedin-page";
+        String justJoinItState = "justjoinit:" + MAILBOX + ":1\nv2\njustjoinit-page";
         Files.writeString(cursorFile, indeedState);
         Files.writeString(linkedInCursor, linkedInState);
+        Files.writeString(justJoinItCursor, justJoinItState);
         String url = "https://nofluffjobs.com/pl/job/" + LINKEDIN_JOB;
+        String recoveredUrl = "https://nofluffjobs.com/pl/job/java-developer-example-lodz";
         String encoded = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString((url + "?utm_source=fixture").getBytes(StandardCharsets.UTF_8));
-        String html = """
-                <a href="https://mail-link.nofluffjobs.com/click/fixture/%s/signature">
-                  <h1 class="posting-content__title">Java Engineer</h1>
-                  <div class="salary-tech-container"></div>
-                  <div><span>Example Co</span></div>
-                  <div><span>Warsaw</span></div>
-                </a>
-                """.formatted(encoded);
+        String trackingHtml = noFluffJobsCard("https://mail-link.nofluffjobs.com/click/fixture/" + encoded + "/signature");
+        String directHtml = noFluffJobsCard(url + "?utm_source=fixture#apply");
 
         jdbc.update("""
                 INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title)
                 VALUES ('linkedin', ?, ?, 'LinkedIn lead')
                 """, LINKEDIN_JOB, "https://www.linkedin.com/jobs/view/" + LINKEDIN_JOB);
         String[] ids = {"nfj-1", "nfj-2", "nfj-3", "nfj-4", "wrong-sender", "nfj-5"};
+        var missedV1 = MessageKey.forGmail(MAILBOX, ids[0], 1);
+        var parsedV1 = MessageKey.forGmail(MAILBOX, ids[1], 1);
+        var historicalMiss = alerts.complete(missedV1,
+                NO_FLUFF_JOBS.parseCompleted(NO_FLUFF_JOBS_SENDER, "").orElseThrow()).result();
+        var historicalLead = alerts.complete(parsedV1,
+                NO_FLUFF_JOBS.parseCompleted(NO_FLUFF_JOBS_SENDER, trackingHtml).orElseThrow()).result();
+        assertThat(historicalMiss.outcome()).isEqualTo(NO_LEADS);
+        assertThat(historicalLead.insertedCount()).isOne();
+        Files.writeString(noFluffJobsCursor, "nofluffjobs:" + MAILBOX + ":1\nv2\nold-page\n"
+                + missedV1.messageIdSha256());
+
         openMailbox();
-        listFor(NO_FLUFF_JOBS, null, null, ids);
-        for (int i = 0; i < 4; i++) body(ids[i], NO_FLUFF_JOBS_SENDER, "text/html", html);
-        body("wrong-sender", LINKEDIN_SENDER, "text/html", html);
+        listFor(NO_FLUFF_JOBS, null, "nfj-next", ids);
+        body(ids[0], NO_FLUFF_JOBS_SENDER, "text/html", noFluffJobsCard(recoveredUrl));
+        body(ids[1], NO_FLUFF_JOBS_SENDER, "text/html", directHtml);
+        body(ids[2], NO_FLUFF_JOBS_SENDER, "text/html", trackingHtml);
+        body(ids[3], NO_FLUFF_JOBS_SENDER, "text/html", directHtml);
+        body("wrong-sender", LINKEDIN_SENDER, "text/html", directHtml);
         var first = run(NO_FLUFF_JOBS);
         assertThat(first.inserted()).isOne();
         assertThat(first.duplicates()).isEqualTo(3);
         assertThat(first.rejected()).isOne();
         assertThat(first.bodyFetches()).isEqualTo(5);
         assertThat(first.bodyLimitReached()).isOne();
-        assertThat(Files.readString(noFluffJobsCursor)).startsWith("nofluffjobs:" + MAILBOX + ":1\nv2\n");
-        assertThat(alerts.findProcessed(key(NO_FLUFF_JOBS, "wrong-sender"))).isEmpty();
+        var rejectedKey = key(NO_FLUFF_JOBS, "wrong-sender");
+        assertThat(Files.readString(noFluffJobsCursor)).isEqualTo("nofluffjobs:" + MAILBOX + ":2\nv2\n\n"
+                + rejectedKey.messageIdSha256());
+        assertThat(alerts.findProcessed(rejectedKey)).isEmpty();
+        assertThat(alerts.findProcessed(missedV1)).contains(historicalMiss);
+        assertThat(alerts.findProcessed(parsedV1)).contains(historicalLead);
+        assertThat(alerts.findProcessed(MessageKey.forGmail(MAILBOX, ids[0], 2)).orElseThrow().insertedCount()).isOne();
+        assertThat(alerts.findProcessed(MessageKey.forGmail(MAILBOX, ids[1], 2)).orElseThrow().duplicateCount()).isOne();
 
         openMailbox();
-        listFor(NO_FLUFF_JOBS, null, null, ids);
-        body("nfj-5", NO_FLUFF_JOBS_SENDER, "text/html", html);
+        listFor(NO_FLUFF_JOBS, null, "nfj-next", ids);
+        body("nfj-5", NO_FLUFF_JOBS_SENDER, "text/html", directHtml);
+        listFor(NO_FLUFF_JOBS, "nfj-next", null, "nfj-6");
+        body("nfj-6", NO_FLUFF_JOBS_SENDER, "text/html", directHtml);
         var resumed = run(NO_FLUFF_JOBS);
         assertThat(resumed.alreadyProcessed()).isEqualTo(4);
-        assertThat(resumed.bodyFetches()).isOne();
-        assertThat(resumed.duplicates()).isOne();
+        assertThat(resumed.pages()).isEqualTo(2);
+        assertThat(resumed.bodyFetches()).isEqualTo(2);
+        assertThat(resumed.duplicates()).isEqualTo(2);
         assertThat(noFluffJobsCursor).doesNotExist();
 
         openMailbox();
-        listFor(NO_FLUFF_JOBS, null, null, "nfj-1", "nfj-2", "nfj-3", "nfj-4", "nfj-5");
+        listFor(NO_FLUFF_JOBS, null, null, "nfj-1", "nfj-2", "nfj-3", "nfj-4", "nfj-5", "nfj-6");
         var replay = run(NO_FLUFF_JOBS);
-        assertThat(replay.alreadyProcessed()).isEqualTo(5);
+        assertThat(replay.alreadyProcessed()).isEqualTo(6);
         assertThat(replay.bodyFetches()).isZero();
+        assertThat(replay.duplicates()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_message", Long.class)).isEqualTo(8);
 
         assertThat(Files.readString(cursorFile)).isEqualTo(indeedState);
         assertThat(Files.readString(linkedInCursor)).isEqualTo(linkedInState);
+        assertThat(Files.readString(justJoinItCursor)).isEqualTo(justJoinItState);
         assertThat(jdbc.queryForList(
                 "SELECT provider_namespace FROM email_alert_lead WHERE external_id=?", String.class, LINKEDIN_JOB))
                 .containsExactlyInAnyOrder("linkedin", "nofluffjobs");
         assertThat(jdbc.queryForMap("""
                 SELECT canonical_url, title, company, location, state
-                FROM email_alert_lead WHERE provider_namespace='nofluffjobs'
-                """)).containsEntry("canonical_url", url)
+                FROM email_alert_lead WHERE provider_namespace='nofluffjobs' AND external_id=?
+                """, LINKEDIN_JOB)).containsEntry("canonical_url", url)
                 .containsEntry("title", "Java Engineer").containsEntry("company", "Example Co")
                 .containsEntry("location", "Warsaw").containsEntry("state", "UNVERIFIED_INCOMPLETE");
+        assertThat(jdbc.queryForList("""
+                SELECT canonical_url FROM email_alert_lead
+                WHERE provider_namespace='nofluffjobs' AND state='UNVERIFIED_INCOMPLETE'
+                """, String.class)).containsExactlyInAnyOrder(url, recoveredUrl);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"linkedin:fixture-inbox:1\nv2\nold-page", "nofluffjobs:other-inbox:1\nv2\nold-page",
+            "nofluffjobs:fixture-inbox:3\nv2\nold-page", "nofluffjobs:fixture-inbox:1\nv2\nold-page\nbroken",
+            "nofluffjobs:fixture-inbox:1\nv2\ninvalid token"})
+    void rejectsUnrecognizedOrInvalidNoFluffJobsCursors(String state) throws IOException {
+        var cursor = Files.writeString(temp.resolve("cursor.nofluffjobs"), state);
+        assertThatThrownBy(() -> run(NO_FLUFF_JOBS)).isInstanceOf(IOException.class);
+        assertThat(Files.readString(cursor)).isEqualTo(state);
+    }
+
+    @Test
+    void retriesNoFluffJobsVersionTransitionAfterPartialImport() throws IOException {
+        String state = "nofluffjobs:" + MAILBOX + ":1\nv2\nold-page";
+        var cursor = Files.writeString(temp.resolve("cursor.nofluffjobs"), state);
+        try (var channel = FileChannel.open(temp.resolve("cursor.nofluffjobs.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE); var lock = channel.lock()) {
+            assertThatThrownBy(() -> run(NO_FLUFF_JOBS)).isInstanceOf(OverlappingFileLockException.class);
+            assertThat(Files.readString(cursor)).isEqualTo(state);
+        }
+
+        String html = noFluffJobsCard("https://nofluffjobs.com/pl/job/java-developer-fixture");
+        String remaining = noFluffJobsCard("https://nofluffjobs.com/pl/job/qa-engineer-fixture");
+        openMailbox();
+        listFor(NO_FLUFF_JOBS, null, null, "committed", "remaining");
+        body("committed", NO_FLUFF_JOBS_SENDER, "text/html", html);
+        gmail.expect(requestTo(messageUrl("remaining"))).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        assertThatThrownBy(() -> run(NO_FLUFF_JOBS)).isInstanceOfSatisfying(
+                GmailReadOnlyClient.Failure.class, failure -> assertThat(failure.rateLimited()).isTrue());
+        gmail.verify();
+        assertThat(Files.readString(cursor)).isEqualTo(state);
+        assertThat(alerts.findProcessed(key(NO_FLUFF_JOBS, "committed"))).isPresent();
+        assertThat(alerts.findProcessed(key(NO_FLUFF_JOBS, "remaining"))).isEmpty();
+
+        openMailbox();
+        listFor(NO_FLUFF_JOBS, null, null, "committed", "remaining");
+        body("remaining", NO_FLUFF_JOBS_SENDER, "text/html", remaining);
+        var retry = run(NO_FLUFF_JOBS);
+        assertThat(retry.alreadyProcessed()).isOne();
+        assertThat(retry.bodyFetches()).isOne();
+        assertThat(retry.inserted()).isOne();
+        assertThat(retry.duplicates()).isZero();
+        assertThat(cursor).doesNotExist();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_lead", Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_message", Long.class)).isEqualTo(2);
+    }
+
+    private static String noFluffJobsCard(String url) {
+        return """
+                <a href="%s">
+                  <h1 class="posting-content__title">Java Engineer</h1>
+                  <div class="salary-tech-container"></div>
+                  <div><span>Example Co</span></div>
+                  <div><span>Warsaw</span></div>
+                </a>
+                """.formatted(url);
     }
 
     @Test

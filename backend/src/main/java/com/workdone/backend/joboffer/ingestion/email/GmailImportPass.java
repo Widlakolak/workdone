@@ -34,33 +34,40 @@ final class GmailImportPass {
     static GmailAlertImporter.Report importOnce(GmailAlertImporter importer, EmailAlertParser parser,
                                                 Path tokenFile, String alias, Path cursorFile) throws IOException {
         Path cursor = cursorFile.toAbsolutePath().normalize();
-        String prefix = alias + ":" + parser.version() + "\n";
+        String scope = alias + ":";
         // Keep the paths and identity prefixes already used by Indeed and LinkedIn.
         if (!"indeed".equals(parser.providerNamespace())) {
             cursor = cursor.resolveSibling(cursor.getFileName() + "." + parser.providerNamespace());
-            prefix = parser.providerNamespace() + ":" + prefix;
+            scope = parser.providerNamespace() + ":" + scope;
         }
+        String prefix = scope + parser.version() + "\n";
+        String previousPrefix = "nofluffjobs".equals(parser.providerNamespace()) && parser.version() == 2
+                ? scope + "1\n" : null;
         Path lockFile = cursor.resolveSibling(cursor.getFileName() + ".lock");
         try (var channel = FileChannel.open(lockFile, CREATE, WRITE); var lock = channel.tryLock()) {
             if (lock == null) throw new IOException("Import cursor is in use");
+            Cursor start = readCursor(cursor, prefix, previousPrefix);
             try {
-                var run = importer.run(parser, tokenFile, alias, readCursor(cursor, prefix));
+                var run = importer.run(parser, tokenFile, alias, start);
                 saveCursor(cursor, prefix, run.cursor());
                 return run.report();
             } catch (GmailReadOnlyClient.Failure e) {
-                if (e.savedTokenRejected()) saveCursor(cursor, prefix, Cursor.START);
+                if (start.pageToken() != null && e.savedTokenRejected()) saveCursor(cursor, prefix, Cursor.START);
                 throw e;
             }
         }
     }
 
-    private static Cursor readCursor(Path cursor, String prefix) throws IOException {
+    private static Cursor readCursor(Path cursor, String prefix, String previousPrefix) throws IOException {
         try (var input = Files.newInputStream(cursor)) {
             int limit = prefix.length() + MAX_CURSOR_BYTES;
             byte[] data = input.readNBytes(limit + 1);
             if (data.length > limit) throw new IOException("Invalid import cursor");
             String contents = new String(data, StandardCharsets.UTF_8);
-            if (!contents.startsWith(prefix)) throw new IOException("Cursor source, mailbox or parser version differs");
+            boolean previous = previousPrefix != null && contents.startsWith(previousPrefix);
+            if (!previous && !contents.startsWith(prefix)) {
+                throw new IOException("Cursor source, mailbox or parser version differs");
+            }
             String payload = contents.substring(prefix.length());
             try {
                 if (!payload.startsWith(CURSOR_VERSION)) {
@@ -77,7 +84,8 @@ final class GmailImportPass {
                         throw new IOException("Invalid import cursor");
                     }
                 }
-                return new Cursor(token, deferred);
+                // Replay NFJ with the new parser, including messages deferred by v1.
+                return previous ? Cursor.START : new Cursor(token, deferred);
             } catch (GmailReadOnlyClient.Failure e) {
                 throw new IOException("Invalid import cursor");
             }
