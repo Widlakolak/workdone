@@ -10,6 +10,7 @@ import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.JustJoinLeadPreview;
 import com.workdone.backend.joboffer.matching.Qualification;
 import com.workdone.backend.joboffer.matching.StructuredMatching;
 import com.workdone.backend.joboffer.notification.DiscordDestination;
@@ -76,6 +77,7 @@ class DiscordOfferPostgresTest {
                     profile.profile(), List.of(), false)));
             return matching;
         });
+        context.registerBean(JustJoinLeadPreview.class, () -> mock(JustJoinLeadPreview.class));
         context.register(Transactions.class, DiscordOfferActions.class, DiscordOfferWrites.class,
                 ManualOfferImports.class, ManualOfferJson.class, JdbcOfferStore.class, DiscordDestination.class,
                 OfferEnricher.class, OfferFingerprintFactory.class, TechStackExtractor.class);
