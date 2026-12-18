@@ -5,6 +5,7 @@ import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.joboffer.manual.ManualOfferException;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.JustJoinLeadPreview;
 import com.workdone.backend.joboffer.matching.Qualification;
 import com.workdone.backend.joboffer.matching.StructuredMatching;
 import com.workdone.backend.joboffer.storage.JdbcOfferStore;
@@ -38,13 +39,15 @@ class DiscordOfferActions {
     private final JdbcOfferStore offers;
     private final StructuredMatching matching;
     private final DiscordOfferWrites writes;
+    private final JustJoinLeadPreview justJoinLeads;
 
     DiscordOfferActions(ManualOfferImports imports, JdbcOfferStore offers, StructuredMatching matching,
-                        DiscordOfferWrites writes) {
+                        DiscordOfferWrites writes, JustJoinLeadPreview justJoinLeads) {
         this.imports = imports;
         this.offers = offers;
         this.matching = matching;
         this.writes = writes;
+        this.justJoinLeads = justJoinLeads;
     }
 
     static Map<String, Object> modal(String customId) {
@@ -62,7 +65,8 @@ class DiscordOfferActions {
     }
 
     static boolean isRead(String customId) {
-        return PENDING.equals(customId) || pendingCursor(customId) != null || versionedId(customId, VIEW) != null;
+        return PENDING.equals(customId) || pendingCursor(customId) != null || versionedId(customId, VIEW) != null
+                || JustJoinLeadPreview.DISCORD_ACTION.equals(customId);
     }
 
     Map<String, Object> submit(String interactionId, String customId, JsonNode components) {
@@ -116,6 +120,7 @@ class DiscordOfferActions {
     }
 
     Map<String, Object> read(String customId) {
+        if (JustJoinLeadPreview.DISCORD_ACTION.equals(customId)) return justJoinLeads.discordMessage();
         var target = versionedId(customId, VIEW);
         if (target != null) return assessment(target.id(), target.version(), "Oferta ręczna");
         var page = offers.manualForDecision(pendingCursor(customId), PAGE_SIZE + 1);

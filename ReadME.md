@@ -186,6 +186,12 @@ URL pozwala zapisać szkic. Wróć do zapisanych ofert przez **Ręczne do decyzj
 **Do decyzji** w panelu nadal rezerwuje powiadomienia o ofertach dostawców.
 [Szczegóły importu, oceny i obsługi starszych przycisków](infra/MANUAL-IMPORT.md#import-i-decyzje-w-discordzie).
 
+**Leady Just Join IT** pokazuje do 5 tytułów z wstępnym sygnałem dopasowania.
+Akcja czyta próbkę do 100 zapisanych leadów `UNVERIFIED_INCOMPLETE`,
+uporządkowanych rosnąco po `external_id`, i używa profili przypiętych do
+aktywnej konfiguracji. Każdy tytuł otwiera kanoniczny link. Lista nie zawiera
+pełnego opisu i nie weryfikuje aktualności ogłoszenia.
+
 ### Najważniejsze akcje
 - `config|status`
 - `config|refresh_cv`
