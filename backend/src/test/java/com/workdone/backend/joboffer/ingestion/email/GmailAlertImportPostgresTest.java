@@ -124,7 +124,7 @@ class GmailAlertImportPostgresTest {
         body("utf8", LINKEDIN_SENDER, "text/html", LINKEDIN_HTML.replace("Warsaw", polish));
 
         var scheduler = new GmailImportScheduler(builder, alerts, Clock.systemUTC(), "indeed,justjoinit,nofluffjobs,linkedin",
-                tokenFile.toString(), cursorFile.toString(), MAILBOX);
+                tokenFile.toString(), cursorFile.toString(), MAILBOX, "-", "UTC");
         scheduler.importSources();
         gmail.verify();
         assertThat(jdbc.queryForObject("SELECT location FROM email_alert_lead WHERE state='UNVERIFIED_INCOMPLETE'",
@@ -186,13 +186,14 @@ class GmailAlertImportPostgresTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"list,120,120", "body,'Wed, 01 Jan 2025 00:02:00 GMT',120", "list,,0", "body,invalid,0"})
+    @CsvSource({"list,120,120", "body,'Wed, 01 Jan 2025 00:02:00 GMT',120",
+            "list,,600", "body,invalid,600", "list,0,0"})
     void rateLimitStopsMailboxUntilNextEligibleTick(String stage, String header, long delay) throws IOException {
         var clock = org.mockito.Mockito.mock(Clock.class);
         Instant start = Instant.parse("2025-01-01T00:00:00Z");
         org.mockito.Mockito.when(clock.instant()).thenReturn(start);
         var scheduler = new GmailImportScheduler(builder, alerts, clock, "indeed,linkedin",
-                tokenFile.toString(), cursorFile.toString(), MAILBOX);
+                tokenFile.toString(), cursorFile.toString(), MAILBOX, "0 */10 * * * *", "UTC");
         String saved = MAILBOX + ":" + INDEED.version() + "\nv2\nresume";
         Files.writeString(cursorFile, saved);
         openMailbox();
@@ -210,6 +211,7 @@ class GmailAlertImportPostgresTest {
         assertThat(temp.resolve("cursor.linkedin.lock")).doesNotExist();
         if (delay > 0) {
             org.mockito.Mockito.when(clock.instant()).thenReturn(start.plusSeconds(delay - 1));
+            assertThat(scheduler.submit()).isEqualTo(GmailImportScheduler.Submission.RETRY_LATER);
             scheduler.importSources();
             gmail.verify();
         }
@@ -229,14 +231,16 @@ class GmailAlertImportPostgresTest {
         try (var channel = java.nio.channels.FileChannel.open(temp.resolve("cursor.lock"),
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
              var lock = channel.lock()) {
-            new GmailImportScheduler(builder, alerts, Clock.systemUTC(), "indeed", tokenFile.toString(), cursorFile.toString(), MAILBOX)
+            new GmailImportScheduler(builder, alerts, Clock.systemUTC(), "indeed",
+                    tokenFile.toString(), cursorFile.toString(), MAILBOX, "-", "UTC")
                     .importSources();
             gmail.verify();
         }
         openMailbox();
         list("resume", null, "resumed");
         body("resumed", SENDER, "text/html", HTML);
-        new GmailImportScheduler(builder, alerts, Clock.systemUTC(), "indeed", tokenFile.toString(), cursorFile.toString(), MAILBOX)
+        new GmailImportScheduler(builder, alerts, Clock.systemUTC(), "indeed",
+                tokenFile.toString(), cursorFile.toString(), MAILBOX, "-", "UTC")
                 .importSources();
         gmail.verify();
         assertThat(cursorFile).doesNotExist();
