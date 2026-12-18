@@ -275,7 +275,7 @@ Do zwykłego wdrożenia nie używaj `down -v`, `--remove-orphans`,
 
 Przed przełączeniem zapisać kopię bazy i odnotować aktywną konfigurację,
 wersję profilu oraz stan kolejki. Historyczny odbiór objął V18 → V24.
-Aktualny backend migruje do V25.
+Zakres tego odbioru kończył się na V25.
 V14 dodaje SOLID.Jobs, a V15 Freelancehunt do
 trwałych okien odpytywania. V16 dodaje harmonogram tablic pracodawców
 i blokady poszczególnych originów ATS. V17 zapisuje partie ocen
@@ -301,7 +301,7 @@ ingestion i udane odtworzenie PG15.4/V18 z archiwum na QNAP.
 Scoring z gotowych wektorów i lokalna inferencja LEGACY na syntetycznej
 bazie PG17/V24 mają odrębne zaliczone próby. Zależności biznesowych od
 wyszukiwania nie wykryto w sprawdzonym zakresie.
-[07C.2 zakończono 15.12.2026](pg17/07C2-results.md): produkcja działa na
+[07C.2 zakończono 15.12.2026](pg17/07C2-results.md): produkcję uruchomiono na
 PG17.10, pgvector 0.8.2, V24 i `be75e31`, dispatcher jest włączony.
 Zachowano stary PGDATA i obrazy. Obowiązuje [procedura odzyskiwania po
 wznowieniu zapisów](pg17/README.md#rollback), bez bezpośredniego downgrade.
@@ -319,6 +319,118 @@ sprzątania po migracji.** Produkcyjny klaster działa w katalogu
 przed ewentualną aktywacją.
 [Lista prób na QNAP](PROVIDERS.md#odroczony-odbiór-produkcyjny)
 
+
+## Odbiór produkcyjny PR #73
+
+[PR #73](https://github.com/Widlakolak/workdone/pull/73) naprawił automatyczny
+zapis ocen `STRUCTURED_V1`. Mapper Jackson używany przez `AssessmentHistory`
+nie obsługiwał typu `Instant` w diagnostyce semantycznej. Poprawka dodaje
+`JavaTimeModule`, zapis dat w ISO 8601, diagnostykę bez treści ofert i wartości
+SQL oraz regresję PostgreSQL obejmującą zapis i ponowienie po błędzie.
+
+Commit scalający to `b97af2c353e970eec312885f3de174937bde0d84`.
+[Verify and publish WorkDone #238 (run ID 50122244278)](https://github.com/Widlakolak/workdone/actions/runs/50122244278)
+zakończył się sukcesem.
+
+### Wdrożenie 17 grudnia 2026
+
+- Backend na QNAP uruchomiono z obrazu o digescie
+  `sha256:6a9711754d6f1219328a7ea9cd0c7eaa589921f786ad023b20533c1510678fe3`.
+- Kontener PostgreSQL nie został odtworzony ani zrestartowany. Potwierdzono
+  poprawną migrację do Flyway V27 wprowadzoną przez [PR #72](https://github.com/Widlakolak/workdone/pull/72).
+- Aktywna konfiguracja: revision 3, activation 4. Aktywny profil kandydata:
+  version 1, activation 1. Health check zwrócił `UP`.
+
+### Odzyskanie ofert 18 grudnia 2026
+
+Błąd dotyczył 25 ofert Jobicy z rewizjami 1799-1823, pobranych 17 grudnia.
+Istniejący mechanizm ponawiania automatycznie odzyskał 15 ofert. Dla 10,
+które wyczerpały limit prób, użyto istniejącego endpointu
+`POST /api/admin/assessments/{offerId}/revisions/{offerRevision}/requeue`.
+Najpierw wznowiono jedną ofertę kontrolną, następnie pozostałe dziewięć.
+Wszystkie żądania zwróciły HTTP 204. Powiadomienia dla odzyskiwanych ofert
+pozostały wyłączone. Nie wykonywano ręcznych zmian danych w PostgreSQL.
+
+Automatyczny cykl `STRUCTURED_V1` z 18 grudnia o 10:00 Europe/Warsaw
+zakończył się o 09:00:07.736 UTC.
+
+| Metryka | Wynik |
+| --- | ---: |
+| Odebrane | 96 |
+| Zwrócone | 94 |
+| Duplikaty | 94 |
+| Nowe | 0 |
+| Wznowione | 12 |
+| Przetworzone | 12 |
+| Błędy zapisu | 0 |
+| Wywołania AI | 0 |
+| INSTANT | 0 |
+
+| Dostawca | Wynik cyklu |
+| --- | --- |
+| Jobicy | 50 ofert, 12 wznowionych i przetworzonych |
+| We Work Remotely | 46 odebranych, 44 duplikaty, 2 pominięte |
+| Jooble | 2 poprawne zapytania, 0 ofert |
+| Remotive | Zapytanie pominięte z powodu `RATE_LIMIT_COOLDOWN` |
+
+Końcowy odczyt PostgreSQL potwierdził odzyskanie 25/25 ofert. Każda miała
+dokładnie jedną automatyczną ocenę i stan `FILTERED`. Wszystkie 10 ofert
+poddanych requeue przetworzono przy pierwszej próbie po wznowieniu.
+Nie stwierdzono powtórzonych automatycznych ocen dla tej samej kombinacji
+oferty, rewizji, aktywacji konfiguracji, aktywacji profilu i wersji algorytmu.
+Odzyskiwane oferty nie miały pozycji powiadomień, a notification outbox
+był pusty.
+
+| Stan `offer_lifecycle` | Liczba |
+| --- | ---: |
+| FILTERED | 839 |
+| PROCESSED | 525 |
+| UNKNOWN | 165 |
+| Razem | 1529 |
+
+Brak ofert `FAILED`, `PENDING` i `CLAIMED`. Historyczne oferty `UNKNOWN`
+pozostawiono bez zmian.
+
+### Regresja doboru CV 11C.1
+
+| Oferta | Rewizja | assessmentId | Wynik | CV | Język CV |
+| --- | ---: | ---: | --- | --- | --- |
+| Tek Ninjas | 1702 | 1 | RECOMMENDED | `CV_PeterWied.pdf` | EN |
+| PineQ | 1711 | 2 | RECOMMENDED | `CV_PeterWied.pdf` | EN |
+
+Dwa zapytania dla PineQ zwróciły identyczną odpowiedź, z tym samym
+identyfikatorem dokumentu i rewizją CV. Podczas regresji nie zmieniano
+aktywnego profilu kandydata ani konfiguracji dopasowania.
+Odbiór funkcjonalny 11C.1 pozostaje pozytywny.
+
+### Pomiar zasobów QNAP 18 grudnia 2026
+
+Trzy pomiary wykonano od 10:03:47 do 10:04:13 Europe/Warsaw na QNAP TS-451
+z dwurdzeniowym Intel Celeron J1800, po zakończeniu ingestion.
+
+| Wskaźnik | Odczyt |
+| --- | --- |
+| RAM ogółem | 7847 MiB |
+| RAM w użyciu bez buforów i cache | 3349 MiB |
+| RAM wolny po uwzględnieniu odzyskiwalnych buforów i cache | 4498 MiB |
+| Użycie swap | 0 MiB |
+| Load average | 1.41 / 1.58 / 1.61 |
+| Backend WorkDone | Około 373 MiB przy limicie 640 MiB |
+| PostgreSQL WorkDone | Około 54 MiB przy limicie 384 MiB |
+| CPU backendu | Około 0,09% |
+
+W tych pomiarach nie stwierdzono potrzeby zmiany limitów zasobów.
+
+### Ograniczenia odbioru
+
+- Nie potwierdzono wykonania logicznej kopii PostgreSQL bezpośrednio
+  przed wdrożeniem PR #73.
+- Brak automatycznych rekomendacji uniemożliwił produkcyjną weryfikację
+  wysyłki powiadomienia dla zakwalifikowanej oferty.
+- Pomiary wykonano po cyklu. Szczytowe obciążenie QNAP podczas ingestion
+  pozostaje niezmierzone.
+- Odbiór techniczny potwierdza działanie zapisu i ponawiania. Ocena jakości
+  dopasowania pozostaje otwarta w [etapie 10A](ROADMAP.md#obserwacje-po-odbiorze-pr-73).
 
 ## Ponowne potwierdzenie dostępu AI
 

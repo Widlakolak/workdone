@@ -5,10 +5,16 @@ WorkDone to backendowy agent rekrutacyjny działający cyklicznie. Zbiera oferty
 
 ## Produkcja
 
-Od 15.12.2026 WorkDone działa na QNAP TS-451 z PostgreSQL 17.10,
-pgvector 0.8.2, Flyway V24 i backendem `be75e31`. Tryb LEGACY i dotychczasowe
-źródła zachowano, dispatcher Discord jest włączony. [Raport przełączenia 07C.2](infra/pg17/07C2-results.md)
-potwierdza integralność danych, start i odpowiedź Status w Discordzie.
+WorkDone działa na QNAP TS-451 z PostgreSQL 17.10, pgvector 0.8.2 i Flyway V27.
+Backend po PR #73 działa od 17.12.2026. Aktywny tryb produkcyjny to
+`STRUCTURED_V1` (revision 3 / activation 4), z profilem kandydata
+version 1 / activation 1. Odbiór z 18.12.2026 potwierdził automatyczny
+zapis ocen, odzyskanie 25 ofert Jobicy i działanie doboru CV z etapu 11C.1.
+[Odbiór produkcyjny PR #73](infra/DEPLOYMENT.md#odbiór-produkcyjny-pr-73).
+
+[Raport przełączenia 07C.2 z 15.12.2026](infra/pg17/07C2-results.md)
+dokumentuje start na Flyway V24 w trybie LEGACY, integralność danych,
+uruchomienie dispatchera i odpowiedź Status w Discordzie.
 [07C.3 odebrano warunkowo](infra/pg17/07C3-results.md). Dostawa Discord
 czeka na ofertę INSTANT. Odbiór jakości HNSW pozostaje odłożony.
 
@@ -203,7 +209,7 @@ i Ashby. Każda tablica wymaga jawnego włączenia i potwierdzenia dostępu
 oraz retencji. PostgreSQL przechowuje okno kolejnego pobrania i pozycję
 rotacji. [Konfiguracja tablic pracodawców](infra/PROVIDERS.md#tablice-pracodawców)
 
-Przypięta konfiguracja legacy wciąż steruje cyklem. Planer grupuje
+Konfiguracja przypięta na początku cyklu steruje jego przebiegiem. Planer grupuje
 kryteria prowadzące do tego samego zapytania. Adaptery zachowują poprawne
 oferty do trwałej obserwacji, także przy nieznanej kwalifikowalności
 geograficznej. Dopasowanie następuje po zapisaniu obserwacji.
@@ -217,9 +223,9 @@ zapisu. [Konfiguracja źródeł, limity i odbiór](infra/PROVIDERS.md)
 Ustawienia używane przez bieżącą ingestię są zapisywane jako niezmienne
 rewizje w PostgreSQL. REST i podpisane akcje Discord używają tej samej
 aktywnej rewizji. Każdy cykl przypina ustawienia na czas własnej pracy.
-V10 udostępnia dziewięć wyłączonych szablonów. Bieżące ustawienia
-legacy działają domyślnie. Właściciel może zapisać i aktywować rewizję
-z trybem `STRUCTURED_V1`, wybranymi profilami, kryteriami i rynkami.
+V10 udostępnia dziewięć wyłączonych szablonów. Domyślnym trybem
+konfiguracji jest `LEGACY`. Tryb `STRUCTURED_V1` można włączyć, zapisując
+i aktywując rewizję z wybranymi profilami, kryteriami i rynkami.
 [Aktywacja i reguły dopasowania](infra/MATCHING.md)
 
 ## Kwalifikacja ofert i wynagrodzenia
@@ -513,8 +519,9 @@ Priorytetem są aktualne oferty warte aplikacji, nie liczba pobrań ani modeli A
 - [ ] **10 - Trafność.** 10A: LEGACY vs STRUCTURED_V1 na niezależnej próbie
   rzeczywistych ofert. 10B: korekta konkretnych błędów kwalifikacji, scoringu
   i rankingu. 10C: ograniczona aktywacja STRUCTURED_V1 po zaliczeniu jakości.
-- [ ] **11 - Od rekomendacji do aplikacji.** 11A: krótka lista w Discordzie,
-  11B: decyzje, powody i postęp aplikacji, 11C: wsparcie przygotowania aplikacji.
+- [ ] **11 - Od rekomendacji do aplikacji.** Dobór CV (11C.1) odebrany.
+  W planie pozostają wsparcie aplikowania w Discordzie (11C.2), list motywacyjny
+  na żądanie (11C.3), śledzenie aplikacji i rekrutacji (11B) oraz krótka lista (11A).
   Mierzyć trafne oferty, aplikacje, odpowiedzi i rozmowy.
 - [ ] **12 - Opcjonalna semantyka.** 12A: E5 lub inne modele tylko po wykazaniu
   luki jakościowej. 12B / **07C.1B**: HNSW tylko dla uzasadnionego wyszukiwania
