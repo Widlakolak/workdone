@@ -156,8 +156,12 @@ wymagania, interpretację lokalizacji i wynagrodzeń, scoring oraz ranking.
 Wykorzystać istniejące oceny kwalifikacji i dowodów. Nie obniżać
 wszystkich progów dla uzyskania większej liczby powiadomień.
 Wyjaśnić przy każdej rekomendacji 2–3 najważniejsze dopasowania,
-braki i warunki do weryfikacji. Porównać zmianę na niezależnej próbie;
-gdy wynik nie jest lepszy, pozostawić LEGACY i udokumentować przyczynę.
+braki i warunki do weryfikacji. Porównać zmianę na niezależnej próbie.
+Jeśli wynik się nie poprawi, udokumentować przyczynę. Zalecenie pozostania
+przy `LEGACY` w takim przypadku pochodzi z okresu, gdy był to aktywny
+tryb produkcyjny. Na produkcji działa obecnie `STRUCTURED_V1`.
+Odbiór techniczny PR #73 potwierdził zapis ocen, a walidacja jakości
+nadal wymaga porównania z `LEGACY` w 10A.
 
 ### 10C — ograniczony odbiór STRUCTURED_V1
 

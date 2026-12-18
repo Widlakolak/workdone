@@ -6,9 +6,10 @@ WorkDone to backendowy agent rekrutacyjny działający cyklicznie. Zbiera oferty
 ## Produkcja
 
 WorkDone działa na QNAP TS-451 z PostgreSQL 17.10, pgvector 0.8.2 i Flyway V27.
-Backend po PR #73 działa od 17.12.2026. Odbiór z 18.12.2026 potwierdził
-automatyczny zapis ocen w `STRUCTURED_V1`, odzyskanie 25 ofert Jobicy
-i poprawne działanie doboru CV z etapu 11C.1.
+Backend po PR #73 działa od 17.12.2026. Aktywny tryb produkcyjny to
+`STRUCTURED_V1` (revision 3 / activation 4), z profilem kandydata
+version 1 / activation 1. Odbiór z 18.12.2026 potwierdził automatyczny
+zapis ocen, odzyskanie 25 ofert Jobicy i działanie doboru CV z etapu 11C.1.
 [Odbiór produkcyjny PR #73](infra/DEPLOYMENT.md#odbiór-produkcyjny-pr-73).
 
 [Raport przełączenia 07C.2 z 15.12.2026](infra/pg17/07C2-results.md)
@@ -222,9 +223,9 @@ zapisu. [Konfiguracja źródeł, limity i odbiór](infra/PROVIDERS.md)
 Ustawienia używane przez bieżącą ingestię są zapisywane jako niezmienne
 rewizje w PostgreSQL. REST i podpisane akcje Discord używają tej samej
 aktywnej rewizji. Każdy cykl przypina ustawienia na czas własnej pracy.
-V10 udostępnia dziewięć wyłączonych szablonów. Bieżące ustawienia
-legacy działają domyślnie. Właściciel może zapisać i aktywować rewizję
-z trybem `STRUCTURED_V1`, wybranymi profilami, kryteriami i rynkami.
+V10 udostępnia dziewięć wyłączonych szablonów. Domyślnym trybem
+konfiguracji jest `LEGACY`. Tryb `STRUCTURED_V1` można włączyć, zapisując
+i aktywując rewizję z wybranymi profilami, kryteriami i rynkami.
 [Aktywacja i reguły dopasowania](infra/MATCHING.md)
 
 ## Kwalifikacja ofert i wynagrodzenia
