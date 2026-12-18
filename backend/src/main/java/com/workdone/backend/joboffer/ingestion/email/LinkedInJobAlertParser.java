@@ -12,11 +12,12 @@ import java.util.regex.Pattern;
 /** Extracts incomplete leads from decoded LinkedIn job alert HTML. */
 public final class LinkedInJobAlertParser extends EmailAlertParser {
 
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     private static final String CARD = "[data-test-id=job-card], [data-test-id=featured-saved-job-job-card], "
             + "[data-test-id^=other-saved-jobs-job-card-]";
-    private static final String TITLE = "a.text-md.leading-regular.text-color-brand[href]";
+    private static final String TITLE = "a.text-md.leading-regular.text-color-brand[href], "
+            + "a.font-bold.text-md.leading-regular.text-system-blue-50[href]";
     private static final String METADATA = "p.text-system-gray-100.text-sm";
     private static final Pattern PATH = Pattern.compile("(?:/comm)?/jobs/view/([0-9]{1,255})/?");
     public LinkedInJobAlertParser() {

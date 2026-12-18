@@ -30,11 +30,14 @@ Testy wykorzystują syntetyczne HTML i identyfikatory, bez prywatnej poczty.
 Odczytuje tytuły z kart `job-card`, `featured-saved-job-job-card` i
 `other-saved-jobs-job-card-*`. Akapit w formacie „Firma · Lokalizacja”
 dostarcza metadanych. Brakujące wartości pozostają nieznane.
-Parser v2 przyjmuje linki HTTPS do dokładnego hosta `www.linkedin.com` ze
+Parser v3 przyjmuje linki HTTPS do dokładnego hosta `www.linkedin.com` ze
 ścieżką `/jobs/view/{id}` lub `/comm/jobs/view/{id}`, z końcowym ukośnikiem
 lub bez niego. Zachowuje numeryczne ID i dla obu ścieżek buduje ten sam adres
 `https://www.linkedin.com/jobs/view/{id}`. Stosuje
 takie same limity oraz zasady obsługi powtórzeń i konfliktów jak parser Indeed.
+Odczytuje tytuł zarówno z dotychczasowego linku `text-color-brand`, jak i z
+linku `font-bold text-md leading-regular text-system-blue-50` wewnątrz
+rozpoznanej karty. Pozostałe linki do tego samego ID nie zastępują tytułu.
 Parser działa lokalnie na przekazanej treści HTML, bez śledzenia przekierowań.
 
 ## Parser No Fluff Jobs (09B.16)
@@ -207,25 +210,27 @@ do czasu przejścia dalej, dzięki czemu kolejne próby pobrania mogą objąć
 pozostałe wiadomości. W następnym skanie te pozycje znów można przetworzyć.
 Po dojściu do końca kursor znika.
 
-Przy aktualizacji parsera LinkedIn lub No Fluff Jobs z 1 na 2 import pod
-dotychczasową blokadą sprawdza poprawność pliku danego źródła
-(`.linkedin` lub `.nofluffjobs`) dla tego samego aliasu.
-Zaczyna od pierwszej strony, bez tokenu strony i bez odroczonych ID z wersji 1.
-Wpisy wersji 1 pozostają w V25. Wersja 2 ponownie przetwarza dostępne
+Przy aktualizacji parsera LinkedIn z 1 lub 2 na 3 oraz No Fluff Jobs z 1 na 2
+import pod dotychczasową blokadą sprawdza poprawność pliku danego źródła
+(`.linkedin` lub `.nofluffjobs`) dla tego samego aliasu. Zaczyna od pierwszej
+strony, bez tokenu strony i bez odroczonych ID z poprzedniej wersji. Wpisy
+wcześniejszych wersji pozostają w V25. Nowa wersja ponownie przetwarza dostępne
 wiadomości, w tym zapisane jako `NO_LEADS`. Istniejąca deduplikacja leadów
-obowiązuje między wersjami, a zatwierdzone wpisy wersji 2 pozwalają pominąć
+obowiązuje między wersjami, a zatwierdzone wpisy nowej wersji pozwalają pominąć
 pobranie treści przy kolejnym przebiegu. Limity stron i prób FULL obowiązują
 także podczas ponownego skanowania.
 
-Po udanym przebiegu import atomowo zapisuje kursor z wersją parsera 2 albo
-usuwa plik po dojściu do końca skanu. Przerwany przebieg przejścia zachowuje
-kursor wersji 1 i już zatwierdzone wpisy w bazie. Obcy lub uszkodzony kursor
-powoduje błąd odczytu. Kursory innych źródeł są obsługiwane niezależnie.
+Po udanym przebiegu import atomowo zapisuje kursor z wersją parsera 3 dla
+LinkedIn lub 2 dla No Fluff Jobs, albo usuwa plik po dojściu do końca skanu.
+Przerwany przebieg przejścia zachowuje dotychczasowy kursor i już zatwierdzone
+wpisy w bazie. Obcy lub uszkodzony kursor powoduje błąd odczytu. Kursory innych
+źródeł są obsługiwane niezależnie.
 
 Rejestr V25 używa klucza z aliasu, skrótu wiadomości i wersji parsera.
-LinkedIn v2 zapisuje skrót `SHA-256("linkedin:" + gmailId)`, aby przy tym samym
-ID i aliasie wpis nie współdzielił klucza z No Fluff Jobs v2. Historyczne skróty
-LinkedIn v1 i skróty pozostałych źródeł pozostają w formacie `SHA-256(gmailId)`.
+LinkedIn od v2 zapisuje skrót `SHA-256("linkedin:" + gmailId)`, aby przy tym
+samym ID i aliasie wpis nie współdzielił klucza z No Fluff Jobs v2.
+Historyczne skróty LinkedIn v1 i skróty pozostałych źródeł pozostają
+w formacie `SHA-256(gmailId)`.
 
 Przy pierwszym odczycie kursora zapisanego dla stron po 5 ID import
 zaczyna od najnowszych wiadomości i pomija wyniki zapisane w V25.
@@ -538,14 +543,14 @@ Sprawdź kontynuację po wyczerpaniu limitu i stan `UNVERIFIED_INCOMPLETE`
 nowych leadów NFJ. Liczba nowych leadów zależy od wiadomości dostępnych
 pod etykietą i zawartości bazy.
 
-Przy odbiorze LinkedIn v2 zachowaj alias, bazę i katalog kursorów. Kliknij
+Przy odbiorze LinkedIn v3 zachowaj alias, bazę i katalog kursorów. Kliknij
 „Szukaj ofert” między terminami crona i porównaj liczniki z logu
 `Gmail source=linkedin` z agregatami bazy przed i po cyklu. Sprawdź przyrost
-`email_alert_lead` dla `provider_namespace='linkedin'` oraz wyniki v2 w
-`email_alert_message`. Sama wersja 2 obejmuje także NFJ, więc porównuj
-przyrost rejestru z łącznymi licznikami źródeł v2 z tego cyklu. Wcześniejsze
-wpisy `NO_LEADS` v1 pozostają w bazie. Jeśli import osiągnie limit, wznów go
-przyciskiem. Kolejne pełne skany powinny pomijać zapisane wiadomości v2
+`email_alert_lead` dla `provider_namespace='linkedin'` oraz wpisy LinkedIn v3
+w `email_alert_message`. NFJ pozostaje przy wersji 2 i własnym kursorze.
+Wcześniejsze wpisy `NO_LEADS` LinkedIn v1 i v2 pozostają w bazie. Jeśli import
+osiągnie limit, wznów go przyciskiem. Kolejne pełne skany powinny pomijać
+zapisane wiadomości LinkedIn v3
 (`alreadyProcessed`) i zachować liczbę zapisanych ofert przy tej samej zawartości etykiety.
 
 ### Pilotaż przekazania jednej oferty No Fluff Jobs
