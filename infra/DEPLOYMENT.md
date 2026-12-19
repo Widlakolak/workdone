@@ -482,6 +482,53 @@ jakość nowych ocen i dostawa rekomendacji Discord pozostają do sprawdzenia.
 Nie ma podstaw do rollbacku na podstawie tych pomiarów. Rewizja v3
 pozostaje dostępna do ponownej aktywacji w razie potrzeby.
 
+### Diagnostyka odczytowa po aktywacji v4 (19 grudnia 2026)
+
+Endpoint statusu potwierdził cykl MANUAL 14:08:15-14:08:19 UTC,
+completed=true, konfigurację 4, profil kandydata 2, STRUCTURED_V1,
+8 skonfigurowanych profili, brak oczekiwania na zatwierdzenie.
+Nie oceniono żadnej oferty ani nie wykonano prób AI. Dispatcher aktywny,
+wszystkie liczniki outbox 0, brak cooldown i potwierdzonych dostaw.
+Od restartu odnotowano RATE_LIMIT_COOLDOWN: Jobicy 2, Remotive 9;
+pozostałe liczniki tych dostawców 0. Nie jest to pomiar wyłącznie po v4.
+
+Odczyt PostgreSQL w transakcjach READ ONLY: 1631 ofert (940 FILTERED,
+526 PROCESSED, 165 UNKNOWN), 184 z przypisaną partią ocen, 1447 bez.
+Historyczne partie v3/kandydat 1: 176 AUTOMATED NO_APPLICABLE_PROFILE,
+7 EXCLUDED, 1 RECOMMENDATION oraz 2 MANUAL RECOMMENDATION.
+Brak partii v4 w chwili pomiaru. Liczba partii nie jest miarą trafności.
+
+| Dostawca aktualnej rewizji | Oferty | published_at | source_date | Publikacja 7 dni | Zapis rewizji 7 dni |
+|---|---:|---:|---:|---:|---:|
+| JOBICY | 845 | 845 | 845 | 540 | 540 |
+| JOOBLE | 448 | 0 | 448 | 0 | 195 |
+| UNKNOWN | 237 | 236 | 0 | 0 | 1 |
+| RSS_AGGREGATOR | 84 | 84 | 0 | 5 | 5 |
+| REMOTIVE | 17 | 2 | 17 | 0 | 4 |
+
+Daty publikacji: job_offers 253/1631, aktualne rewizje 1167/1631.
+Nie utożsamiać source_date z published_at bez sprawdzenia kontraktu.
+545 ofert z datą publikacji w ostatnich 7 dniach: 363 bez partii
+(357 FILTERED, 3 UNKNOWN, 3 PROCESSED), 175 NO_APPLICABLE_PROFILE,
+6 EXCLUDED, 1 RECOMMENDATION. Próbka nie obejmuje Jooble bez dat publikacji
+i nie potwierdza dostępności ogłoszeń.
+
+Orientacyjne dopasowania tytułów w tej próbce: backend/Java 21,
+full stack 11, integracja 4, support 7, QA 5, analityka 19,
+AI training 1, freelance 1. Kategorie nakładają się.
+Oznaczenia w tytułach: junior 5, mid 2, associate 15, senior/staff/principal/lead
+188. Nie są to zweryfikowane poziomy doświadczenia. Przykłady fałszywych
+dopasowań: Mid Market Account Executive, Associate Director,
+Sr. Clinical Research Associate. Próbka tytułów i opisów Java zawiera
+liczne stanowiska spoza docelowych ról. Full-Stack Engineer (Mid-Level)
+jest kandydatem do kontrolowanego testu, nie potwierdzoną rekomendacją.
+
+Do dalszej analizy: przyczyny FILTERED bez partii, stan UNKNOWN,
+semantyka dat i wykorzystanie aktualnych rewizji przez pipeline.
+Preferowany mały zestaw testów pozytywnych i negatywnych zamiast
+masowego ponownego scoringu; zakres i wykonanie wymagają uzgodnienia.
+Nie zmieniono danych, konfiguracji ani limitów AI.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
