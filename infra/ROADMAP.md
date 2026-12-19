@@ -1311,3 +1311,42 @@ Engineer, Application Support & Modernisation. Oczekiwania dla
 niepełnych leadów pozostają hipotezami do weryfikacji pełnego opisu.
 Nie zmieniać wag, profili ani historii. Testy niewykonane.
 Priorytety proponowane. Następny etap 15F.4.8 - geografia i tryb pracy.
+
+#### 15F.4.8 - Geografia i tryb pracy
+
+Analiza statyczna Geography z wdrożonego 1b1c1940. Zachować osobne
+employerLocation, candidateLocation, officeLocation, zakresy ISO/EU/
+EEA/Europe/EMEA, negacje, alternatywy trybów, jednostki DAYS/VISITS,
+limity miast i jawne REVIEW_REQUIRED. Konfiguracja v4 bez zmian.
+- GEO-01 (P0): rozróżnić zgodne zawężenie zakresu od sprzeczności.
+  evaluateScope traktuje różne kompletne zbiory jako konflikt,
+  także Europe i Poland. Ustalić semantykę źródeł i koniunkcji;
+  nie zastępować automatycznie wszystkich konfliktów przecięciem.
+- GEO-02 (P0): zachować pochodzenie lokalizacji w mapperach i 09B.
+  Siedziba firmy nie jest miejscem pracy kandydata. Regresja
+  Jobicy/Remotive, RSS Headquarters i leadów Gmail.
+- GEO-03 (P0): obsługa jawnego maksimum dni (up to/do), minimum,
+  zakresów i proporcji 80/20 tylko z określonym kierunkiem i podstawą.
+  Nie zakładać pięciodniowego tygodnia bez dowodu. Mindbox jako
+  przypadek regresyjny. Zachować nieporównywalność wizyt i dni.
+- GEO-04 (P1): lokalny zakres optional/not required i obowiązkowych
+  warunków; attendance obecnie odrzuca całą linię z OPTIONAL.
+  Rozdzielić warunki wariantu hybrydowego i wspólne warunki.
+- GEO-05 (P1): zachować osobno początkowy onsite, docelowy tryb,
+  relokację, podróże i wymagania strefy czasowej. Obecnie initial
+  wymusza ONSITE, strefa czasowa daje review. Nie zmieniać polityki
+  akceptacji bez uzgodnienia.
+- GEO-06 (P1): testy granic limitu tygodniowego, zakresu 2-4 dni,
+  miesięcznych dni/wizyt, wielu biur i aliasów miast, sprzecznych
+  źródeł, braku danych, pracy zdalnej z PL i wykluczenia PL.
+  Łódź bez limitu nie oznacza automatycznej akceptacji braku danych.
+
+Odbiór: Worldwide/EU/EMEA z PL, US only, Europe excluding Poland,
+Europe + Poland jako zgodne zawężenie przy potwierdzonym zakresie,
+Warsaw 3 dni vs 4 dni, 2-4 dni review, Łódź bez limitu,
+nieznana obecność, opcjonalne spotkanie i obowiązkowe dni w jednej
+klauzuli, 80/20 z i bez kierunku, remote z obowiązkowym biurem.
+Zachować istniejące zabezpieczenia i testy eligibility oraz routing.
+Nie wykonano testów ani zmian aplikacji, konfiguracji i produkcji.
+Priorytety proponowane; semantyka zawężenia i proporcji do uzgodnienia.
+Następny etap 15F.4.9 - wynagrodzenie.
