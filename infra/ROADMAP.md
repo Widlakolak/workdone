@@ -1227,3 +1227,44 @@ Odbior: testy PL/EN, negatywne konteksty, jawne alternatywy,
 sprzeczne zrodla, brak danych; zachowac historie i wersjonowanie.
 Analiza statyczna zakonczona, probka SEN-01 i testy pozostaja otwarte.
 Priorytety proponowane; bez zmian kodu, konfiguracji lub produkcji.
+
+#### 15F.4.6 - Języki i wykształcenie
+
+Analiza statyczna LanguageRequirements, CandidateFact, Qualification,
+RequirementEvidence i OfferRequirements z wdrożonego 1b1c1940.
+Parser języków obsługuje PL/EN/DE; fluent/biegły mapuje na C1,
+a płynny nie ma jawnego aliasu. Qualification.language może wykluczyć
+przy potwierdzonym niższym poziomie obowiązkowym. Model UNKNOWN
+oznacza również brak określonego minimum, co nie jest tym samym
+co nierozpoznany poziom. Native jest obecnie uporządkowany ponad C2.
+- LNG-01 (P0): zachować jawne CEFR, opisową biegłość i brak poziomu
+  jako odrębne dowody; nie przypisywać fluent automatycznie C1.
+  Ustalić reprezentację i zgodność historii przed implementacją.
+- LNG-02 (P0): lokalne przypisanie języka i poziomu, alternatywy,
+  zakresy B2/C1, niezależne wymagania mimo niejednoznaczności
+  (REQ-01). Nie zamieniać OR na AND ani poziomu na hard gate
+  bez potwierdzonego znaczenia.
+- LNG-03 (P1): aliasy PL/EN i dodatkowe języki według ofert,
+  spójność normalizacji faktów kandydata i CV; odróżnić native
+  od certyfikowanego C2. Test sprzecznych faktów i limitu 8 języków.
+- EDU-01 (P0): rozpoznanie jawnego degree or equivalent experience
+  oraz konkretnego stażu zastępczego, negacji i preferencji.
+  Zachować politykę degreeSubstitution i nie uznawać automatycznie
+  projektu, kursu lub nieukończonych studiów za dyplom.
+- EDU-02 (P1): Qualification.degree sprawdza ukończenie i rangę,
+  nie kierunek; rozpoznać wymagany kierunek, dziedziny pokrewne
+  tylko na podstawie jawnego dowodu, tytuł inżyniera i odpowiedniki.
+  Nie tworzyć hard exclusion za sam brak dyplomu.
+- EDU-03 (P1): testy ukończone/nieukończone/w trakcie/unknown,
+  jawny zamiennik 3 lat, ogólna równoważność bez kryteriów,
+  różne kierunki, limit 4 stopni, sprzeczności i historia.
+
+Odbiór: English B2, fluent English, płynny angielski, German B2,
+English B2 or German B2, B2/C1, native vs C2, brak i konflikt
+dowodów; Mindbox fluent English; degree preferred/required,
+no degree required, degree or 3 years software development,
+Computer Science degree. Sprawdzić ekstrakcję, Qualification,
+routing INSTANT i CV. Nie zmieniać aktywnych faktów kandydata,
+wag scoringu, polityki ani schematu w ramach analizy.
+Testy niewykonane; priorytety i reprezentacja opisowej biegłości
+pozostają propozycją. Następny etap 15F.4.7 - rozpoznawanie roli.
