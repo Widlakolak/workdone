@@ -21,6 +21,23 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
 ## 08 — rzeczywisty zasięg ofert i stan bazowy
 
+### Kolejność prac
+
+1. **08A/08B + wstępna diagnostyka 10A** - aktualny priorytet:
+   potwierdzić aktywne profile i zapytania, rozdzielić przyczyny pominięć
+   i sprawdzić dopasowanie na zapisanych rewizjach ofert.
+2. **09B** - pełna ścieżka Gmail -> uzupełnienie opisu -> scoring -> Discord.
+3. **09A/09C** - rozszerzyć źródła dopiero po wykazaniu braków w 08B.
+4. **10A/10B** - pomiar i poprawa jakości dopasowania po uzyskaniu
+   zatwierdzonych etykiet.
+5. **10C** - kontrolowany odbiór jakości produkcyjnej.
+6. **11C.2** - rekomendacja istniejącego CV na Discordzie; może być
+   wykonywany równolegle z 10 po ustabilizowaniu etapu 08B.
+
+Generowanie listów motywacyjnych, historia aplikowania, dzienne zestawienia,
+ML, reranking, HNSW, agenci AI i frontend pozostają odłożone. Nie oznacza się
+nadrzędnego priorytetu jako ukończonego bez danych produkcyjnych i odbioru.
+
 ### 08A — profil, preferencje i zapytania
 
 Przejrzeć zatwierdzony profil kandydata, aktywną konfigurację oraz zapytania
