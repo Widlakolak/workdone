@@ -896,3 +896,52 @@ brak ujawnienia sekretów, brak dostawy niedostępnych projektów,
 testy offline i kontrolowany pomiar produkcyjny. Bez automatycznego
 składania ofert. Priorytety i budżet próby są propozycją.
 Kolejny audyt: 15F.3A.6 LinkedIn.
+
+#### 15F.3A.6 - LinkedIn i wspólne mechanizmy Gmail
+
+Audyt odczytowy i statyczny: 339 leadów, 137 Java, 23 Java junior/mid.
+Wysoki potencjał 09B, bez potwierdzenia aktualności i pełnych wymagań.
+Kanonizacja i tożsamość 339/339 poprawne strukturalnie. Zachować
+istniejące limity, kursory i klucze deduplikacji.
+
+- LI-01 (P1, 09B): zweryfikować dozwolony dostęp do pełnych opisów
+  i wykorzystać istniejący wzorzec handoff NFJ. Nie zakładać
+  dostępności API ani automatycznego pobierania stron LinkedIn.
+  Odbiór: kontrolowana próbka z pełnym opisem, pochodzeniem,
+  zachowaną tożsamością i oceną; brak obejścia ograniczeń dostępu.
+- LI-02 (P1, 09B): kolejka weryfikacji junior/mid, nieokreślony
+  seniority, senior+; uwzględnić aktualność, geografię i wszystkie
+  aktywne profile. Nie odrzucać nieznanej lokalizacji. Podział
+  budżetu enrichment wymaga osobnego uzgodnienia.
+- LI-03/04 (P1, 10B.R/09B): regresje polskich oznaczeń remote/hybrid,
+  krajowego remote vs EU/EOG/EMEA, trybu nieznanego i onsite.
+  Reuse Geography, nie tworzyć osobnego silnika LinkedIn.
+- LI-05 (P1): na zanonimizowanych fixture HTML potwierdzić przyczyny
+  braków metadanych i NO_LEADS. Rozszerzyć selektory tylko dla
+  potwierdzonych formatów; zachować walidację nadawcy, URL i limity.
+  Nie zakładać, że wszystkie braki są odzyskiwalne.
+- GM-01 (P1, wspólne Gmail): DUPLICATE nie uzupełnia pustych pól.
+  Zaprojektować monotoniczne uzupełnienie potwierdzonych braków
+  bez nadpisywania sprzecznych danych. Test null->wartość,
+  wartość->null, powtórzenie, równoległość i rollback.
+- GM-02 (P1): rozróżnić kolizję tożsamości od zmiany tytułu,
+  firmy/lokalizacji i konfliktu wewnątrz wiadomości. Zachować
+  ochronę tożsamości; nie scalać po samym tytule. Test zmiany
+  metadanych i sprzecznych ID/URL, osobne liczniki przyczyn.
+- GM-03 (P1, 09B): zaprojektować first/last observed i pochodzenie
+  obserwacji, odróżnić od daty publikacji i dostępności. Nie
+  wymyślać historycznych dat. Odbiór: priorytetyzacja świeżych
+  leadów i kontrola wygasłych bez utraty historii.
+- GM-04 (P2): trwałe statystyki per namespace i wersja parsera,
+  bez zmiany istniejących hashy i bez zapisywania prywatnych
+  treści wiadomości. Historyczne nieprzypisane rekordy pozostawić
+  nieznane. Porównać liczniki z logami.
+- GM-05 (P2): zmierzyć zaległości, czas pełnego skanu, NO_LEADS
+  według potwierdzonych formatów, limity i koszt API. Dopiero
+  potem rozważyć konfigurowalność limitów. Zachować pojedynczy
+  worker, osobne kursory, Retry-After i istniejące testy.
+
+Priorytety proponowane. Szczegóły schematu, dostęp zewnętrzny,
+budżet prób i polityka zmian metadanych do osobnej akceptacji.
+Nie zatwierdzono migracji ani zwiększenia limitów.
+Kolejny audyt: 15F.3A.7 JustJoinIT.
