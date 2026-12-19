@@ -432,6 +432,56 @@ W tych pomiarach nie stwierdzono potrzeby zmiany limitów zasobów.
 - Odbiór techniczny potwierdza działanie zapisu i ponawiania. Ocena jakości
   dopasowania pozostaje otwarta w [etapie 10A](ROADMAP.md#obserwacje-po-odbiorze-pr-73).
 
+## Odbiór konfiguracji v4 19 grudnia 2026
+
+Na QNAP potwierdzono PostgreSQL 17.10, Flyway V28 i aktywny profil
+kandydata v2 (aktywacja 2). Konfigurację v4 zapisano o 13:54:49 UTC
+bez aktywacji. Odczyt wszystkich dziewięciu efektywnych profili i
+porównanie ustawień v3/v4 zaliczono. Następnie aktywowano v4
+(aktywacja 5), bez restartu i wdrożenia obrazu. Osiem profili jest
+włączonych, Other Income wyłączony. Tryb STRUCTURED_V1 i dotychczasowe
+progi pozostały bez zmian. Szczegóły preferencji pozostają prywatne.
+
+Ręczny cykl ofert i import Gmail uruchomiono z Discorda o 15:08
+Europe/Warsaw. Ingestion zakończył się o 14:08:19 UTC.
+
+| Dostawca | Odebrane | Duplikaty | Nowe |
+|---|---:|---:|---:|
+| RSS_AGGREGATOR | 44 | 42 | 0 |
+| JOBICY | 50 | 50 | 0 |
+| REMOTIVE | 0 | 0 | 0 |
+| JOOBLE | 0 | 0 | 0 |
+
+Łącznie 94 odebrane, 92 zwrócone i 92 duplikaty, zero błędów zapisu
+i zero ocen AI. Remotive pominął próbę z powodu cooldown. Jooble wykonał
+4 poprawne żądania, 48 pominięć i 4 deduplikacje zapytań. Rozkład
+logicznych prób MAIN/MEDIUM wyniósł 1/3, bez Java Backend.
+[Plan naprawy rotacji](ROADMAP.md#08ar1---naprawa-rotacji-i-budżetu-zapytań-do-wykonania).
+
+Gmail: 23 nowe leady (LinkedIn 21, Indeed 2), 22 duplikaty, 2 konflikty
+Indeed, 7 wiadomości bez leadów (5 Just Join IT, 2 LinkedIn).
+Brak błędów pobierania. Leady nie są kompletnymi ofertami; konflikty
+i wiadomości bez leadów wymagają analizy przed zmianą parsera.
+
+| Pomiar RAM | Backend (limit 640 MiB) | PostgreSQL (limit 384 MiB) |
+|---|---:|---:|
+| Przed aktywacją (orientacyjnie) | 394 MiB | 110 MiB |
+| Po aktywacji | 400,2 MiB | 111,3 MiB |
+| Po ręcznym cyklu | 401 MiB | 114,6 MiB |
+
+Health UP, oba kontenery healthy, brak pasujących WARN/ERROR/exception
+w sprawdzonym wycinku logów od 13:59 UTC. CPU po cyklu: backend 0,08%,
+PostgreSQL 0,37%. Pomiary nie obejmują szczytowego obciążenia.
+
+Harmonogram produkcyjny: ingestion co 2 h, Gmail co 2 h z przesunięciem
+15 minut, digest wyłączony, Freelancehunt interwał 120 minut.
+Ostatni automatyczny cykl przed aktywacją zakończył się o 13:00 UTC.
+
+Odbiór techniczny konfiguracji zaliczony. Automatyczny cykl po aktywacji,
+jakość nowych ocen i dostawa rekomendacji Discord pozostają do sprawdzenia.
+Nie ma podstaw do rollbacku na podstawie tych pomiarów. Rewizja v3
+pozostaje dostępna do ponownej aktywacji w razie potrzeby.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
