@@ -818,6 +818,29 @@ pozostają do pełnego odczytu. Nie uruchamiano liveTest.
 CI run 50520295956 zakończony sukcesem, w tym testy PG17 i próba
 migracji; nie jest to wynik nowych zadań offline.
 
+### 15F.3A - Stan źródeł przed rozszerzonym audytem
+
+Punkt odniesienia: pomiary z 19 grudnia 2026, nie nowy pomiar.
+Jooble: 448 zapisanych ofert, 195 obserwacji bieżących rewizji
+w ostatnich 7 dniach, ostatni ręczny cykl 4 udane HTTP i 0 ofert.
+Brak publishedAt nie dowodzi nieaktualności.
+Jobicy: 845 ofert, 540 z publikacją w ostatnich 7 dniach.
+RSS_AGGREGATOR: 84 oferty, 5 z publikacją w ostatnich 7 dniach.
+Remotive: 17 ofert, 15 bez publishedAt, cooldown; przyczyna braków
+dat i skuteczność pobierania wymagają dalszej diagnostyki.
+Freelancehunt: brak wystarczającego pomiaru, nie stwierdzono awarii.
+
+Gmail: 763 leady UNVERIFIED_INCOMPLETE, w tym LinkedIn 280
+(Java w tytule 118), Indeed 210 (21), NFJ 207 (24), JJIT 66 (25).
+Łącznie 188 z Java w tytule, 23 Junior, 6 Mid; dopasowania
+tekstowe nie potwierdzają aktualności ani kwalifikacji.
+NFJ: jeden potwierdzony handoff, nie dowód automatycznego wzbogacania.
+Import leadów działa, pełna ścieżka do rekomendacji pozostaje
+nieodebrana. Nie klasyfikować wszystkich integracji jako awarii.
+
+Plan dalszej diagnostyki: ROADMAP.md, 15F.3A.1-15F.3A.10.
+Nie wykonano nowych zapytań zewnętrznych ani zmian produkcyjnych.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
