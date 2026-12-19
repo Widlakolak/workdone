@@ -560,6 +560,36 @@ dostępności ani faktycznego dopasowania leadów; nie porównujemy ich
 bezpośrednio z siedmiodniową próbką pełnych ofert. Brak oznaczenia
 Senior+ nie potwierdza poziomu Junior/Mid.
 
+### Przypadek regresyjny NFJ handoff i ekstrakcji wymagań
+
+Jedyny rekord nfj_lead_handoff z 18 grudnia 2026, 14:16:43 UTC,
+wiąże lead z ofertą Fullstack Developer (Java + Angular), rewizja 1902.
+Aktualna rewizja: provenance PROVIDER, opis 1049 znaków, brak
+ingestion_provider i published_at. Stan FILTERED. Ocena AUTOMATED
+z 14:18:30 UTC, konfiguracja 3, kandydat 1, NO_APPLICABLE_PROFILE.
+Rola FULL_STACK_DEVELOPER rozpoznana, profil Full Stack był nieaktywny.
+Semantyka DISABLED. Nie wykonano ponownej oceny v4.
+
+Porównanie zapisanego opisu z historycznym summary potwierdza braki
+ekstrakcji: opis podaje Mid, minimum 5 lat tworzenia oprogramowania,
+minimum rok w drugim obszarze backend/frontend, Java 8 lub 17,
+Spring Boot, Angular 15, Nx, NgRx, mikrofrontendy, Bitbucket,
+Jenkins, Sonar, Kubernetes, ELK i płynny angielski. Wymienia również
+osobną listę technologii mile widzianych oraz obowiązki. Tech_stack
+zawiera java, spring, spring boot, sql, kubernetes, angular.
+Summary zawiera tylko wymagane JENKINS i KUBERNETES, seniority UNKNOWN,
+puste experience, languages i responsibilities, cztery niejednoznaczne
+linie. Nie jest to dowód konkretnej przyczyny w kodzie ani pełnej
+poprawności pozyskania oryginalnego ogłoszenia.
+
+Przypadek do testów 10B.R: zachowanie roli, jawnego Mid, zakresu
+doświadczenia, alternatyw wersji Java, wymaganych i preferowanych
+technologii oraz języka. Osobno sprawdzić interpretację hybrydy 80/20
+i alternatywnych miast. Oczekiwany wynik dopasowania zależy od dowodów
+kandydata; nie wymuszać rekomendacji na podstawie samego tytułu.
+Handoff potwierdzony dla jednego rekordu, nie potwierdza automatycznego
+wzbogacania całego zbioru ani dostawy Discord. Brak zmian produkcyjnych.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
