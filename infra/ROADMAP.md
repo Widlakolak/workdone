@@ -23,16 +23,14 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
 ### Kolejność prac
 
-1. **08A/08B + wstępna diagnostyka 10A** - aktualny priorytet:
-   potwierdzić aktywne profile i zapytania, rozdzielić przyczyny pominięć
-   i sprawdzić dopasowanie na zapisanych rewizjach ofert.
-2. **09B** - pełna ścieżka Gmail -> uzupełnienie opisu -> scoring -> Discord.
-3. **09A/09C** - rozszerzyć źródła dopiero po wykazaniu braków w 08B.
-4. **10A/10B** - pomiar i poprawa jakości dopasowania po uzyskaniu
-   zatwierdzonych etykiet.
-5. **10C** - kontrolowany odbiór jakości produkcyjnej.
-6. **11C.2** - rekomendacja istniejącego CV na Discordzie; może być
-   wykonywany równolegle z 10 po ustabilizowaniu etapu 08B.
+1. **08A/08B + wstępna diagnostyka 10A** - konfiguracja aktywna,
+   dokończyć odbiór automatycznego cyklu i pomiar rzeczywistych ofert.
+2. **08A.R1** - rotacja 50/50 po pomiarze Jooble z 19 grudnia.
+3. **10B.R** - naprawa ekstrakcji wymagań PL/EN.
+4. **09B** - Gmail -> uzupełnienie opisu -> scoring -> Discord.
+5. **10A/10C** - niezależny pomiar i odbiór jakości produkcyjnej.
+6. **11C.2** - rekomendacja istniejącego CV na Discordzie.
+7. **09A/09C** - rozszerzenie źródeł po wykazaniu braków w 08B.
 
 Generowanie listów motywacyjnych, historia aplikowania, dzienne zestawienia,
 ML, reranking, HNSW, agenci AI i frontend pozostają odłożone. Nie oznacza się
@@ -59,24 +57,31 @@ pomiaru. Nie zmieniać na ślepo progów produkcyjnych.
 #### Ustalenia konfiguracji z 19 grudnia 2026
 
 Profil kandydata v2 (aktywacja 2, szkic 6) zatwierdzony na QNAP.
-Konfiguracja wyszukiwania nadal wymaga osobnego odbioru.
+Konfiguracja v4 (aktywacja 5) aktywna na QNAP po odbiorze ustawień.
+Odbiór techniczny zaliczony, odbiór jakości i harmonogramu pozostaje otwarty.
+[Wyniki produkcyjne](DEPLOYMENT.md#odbiór-konfiguracji-v4-19-grudnia-2026).
 
 - MAIN: Java Backend i Full Stack. Dodatkowe: Integration & Automation,
   Technical Support / Implementation, QA / Testing, Data Analyst,
   AI Training & Evaluation, Freelance Developer oraz przyszły DevOps / Cloud.
-  Other Income pozostaje wyłączony. Dodatkowe profile mapować na istniejące
-  priorytety po sprawdzeniu kontraktu konfiguracji.
-- Przygotować rewizję konfiguracji v4: alternatywne frazy PL/EN per profil,
+  Other Income pozostaje wyłączony. Sześć dodatkowych profili ma priorytet MEDIUM. Osiem profili aktywowano
+  jednocześnie; DevOps / Cloud pozostaje w planie.
+- Rewizja konfiguracji v4 zawiera alternatywne frazy PL/EN per profil,
   preferowane kompetencje na podstawie zatwierdzonych CV, osobno faktyczne
   wymagania obowiązkowe. Nie wymagać wszystkich technologii z CV.
   Sprawdzić semantykę zapytań każdego providera, nie zakładać operatora OR.
-- Uzgodnić prywatnie lokalizację, tryb pracy, limit dni w biurze,
-  seniority, minimalne i nieznane wynagrodzenie oraz osobne warunki freelance. Nie aktywować zmian bez zatwierdzenia.
+- Preferencje uzgodniono prywatnie. Oferty bez wynagrodzenia pozostają
+  dopuszczalne; minimum dla freelance nie zostało ustalone. Zmiany wymagają
+  zatwierdzenia przed aktywacją.
 - Zweryfikować wpływ LEGACY mustHaveKeywords na fallback; nie usuwać
-  globalnych reguł bez testu regresji. Aktywować profile etapami,
-  uwzględniając ograniczenia rotacji przed 08A.R1.
+  globalnych reguł bez testu regresji. Porównanie v3 i v4 potwierdziło
+  brak zmian ustawień poza globalnymi preferencjami i wybranymi rewizjami.
 - Po dodaniu lub zmianie CV proponować aktualizację faktów i kryteriów
   do zatwierdzenia, bez automatycznej zmiany aktywnej konfiguracji.
+
+Osobno sprawdzić routing ofert bez wynagrodzenia: obecny filtr może zwrócić
+`ELIGIBLE` przy braku kwoty. Zachować dopuszczalność ofert, a ewentualne
+oznaczenie do weryfikacji uzgodnić i przetestować w 10B.
 
 #### 08A.R1 - naprawa rotacji i budżetu zapytań (do wykonania)
 
@@ -86,6 +91,12 @@ próby, a priorytet jest dopiero kolejnym kryterium. Nie gwarantuje to
 podziału budżetu. Rozszerzyć istniejącą rotację ważoną bez nowych usług
 i bez zwiększania limitów providerów.
 
+Pomiar ręczny 19.12.2026: Jooble wykonał 4 logiczne wyszukiwania i 4
+żądania HTTP, wszystkie udane, bez ofert. MAIN 1/4 (Full Stack), MEDIUM
+3/4 (Technical Support, QA, Data Analyst), Java Backend 0/4. Raport zawiera
+48 pominięć i 4 deduplikacje zapytań. To wynik jednego cyklu, nie dowód
+trwałego zagłodzenia ani przyczyny zerowej liczby ofert.
+
 - Rozliczać osobno konteksty, logiczne zapytania i rzeczywiste żądania HTTP,
   w tym paginację Jooble. Podział dotyczy limitowanych wyszukiwań, nie RSS.
 - Zachować rotację profili, rynków i wariantów, deduplikację, cooldown
@@ -93,8 +104,24 @@ i bez zwiększania limitów providerów.
   grupy bez zagłodzenia pozostałych profili.
 - Zweryfikować długookresowy udział obu grup i regresję LEGACY oraz
   STRUCTURED_V1 na testach bez produkcyjnych wywołań providerów.
-- Przed szerszą aktywacją profili potwierdzić przyczyny pominięć z 08B/10A.
-  Nie zmieniać scoringu ani progów w ramach tej naprawy.
+- Przyjąć logiczne wyszukiwania jako jednostkę podziału 50/50; osobno
+  kontrolować HTTP i paginację. Jooble ma limit 4 grup planera, 6 żądań
+  HTTP, 3 stron na wyszukiwanie i 200 wyników na cykl. Paginacja nie może
+  zużyć całego budżetu przed pierwszą próbą drugiej grupy.
+- Proponowany algorytm: najpierw podział miejsc między grupy MAIN i
+  pozostałe, następnie istniejąca kolejność najstarszych prób wewnątrz
+  grupy. Przy 4 miejscach i dostępnych obu grupach po 2 miejsca.
+  Nieparzyste limity wyrównywać w kolejnych cyklach na podstawie trwałej
+  historii; wolne miejsca przekazywać drugiej grupie. Uwzględnić
+  deduplikację i zapytania współdzielone, nie liczyć ich podwójnie.
+- Testy: 2 MAIN + 6 MEDIUM, wielocyklowa rotacja, limit 1 i 3, restart,
+  brak jednej grupy, wspólny requestKey, cooldown, błąd zapisu historii,
+  paginacja i limit wyników. Zachować zachowanie RSS i LEGACY.
+- Osobno zbadać zerowe wyniki Jooble: obecnie frazy są łączone przecinkiem,
+  bez gwarancji OR. Porównać pojedyncze frazy z listą na kontrolowanej
+  próbie, bez zwiększania limitów i bez logowania klucza API.
+- Nie zmieniać scoringu ani progów w ramach tej naprawy. Wszystkie osiem
+  profili pozostaje aktywnych; obserwować kolejne cykle.
 
 Osobny punkt naprawczy po 08A.R1: obsługa DevOps / Cloud. Obecny enum
 SearchProfile.Key nie zawiera tej roli. Sprawdzić rozpoznawanie stanowisk,
@@ -449,4 +476,4 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
   NO-GO dla obecnych danych; nie obniżać kryteriów i nie aktywować
   historycznego HNSW w ramach 08-11.
 
-Najbliższe prace: konfiguracja 08A i pomiar 08B/10A, naprawa ekstrakcji 10B.R oraz uzupełnianie Gmail 09B, rotacja 08A.R1, odbiór jakości 10A/10C i dobór CV w Discord 11C.2. DevOps oraz nowe źródła po sprawdzeniu pokrycia. Zadania niezależne mogą przebiegać równolegle. Każdy etap ma mały zakres, mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury na zapas.
+Najbliższe prace: odbiór funkcjonalny 08A i pomiar 08B/10A, rotacja 08A.R1, naprawa ekstrakcji 10B.R, uzupełnianie Gmail 09B, odbiór jakości 10A/10C i dobór CV w Discord 11C.2. DevOps oraz nowe źródła po sprawdzeniu pokrycia. Zadania niezależne mogą przebiegać równolegle. Każdy etap ma mały zakres, mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury na zapas.
