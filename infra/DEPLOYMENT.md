@@ -1224,6 +1224,16 @@ bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
 - Bez nowych wywołań Gmail/LinkedIn, zmian kodu, konfiguracji lub bazy.
   Pozyskanie pełnych opisów wymaga osobnego odbioru 09B.
 
+### 15F.3A.7 - JustJoinIT (audyt 19-20 grudnia 2026)
+
+- 66 leadów UNVERIFIED_INCOMPLETE, 25 z Java w tytule, wszystkie z firmą i lokalizacją. 66 unikalnych ID i URL, bez parametrów i fragmentów; zgodność ścieżki ze slugiem sprawdzona na 5 przykładach.
+- Dopasowania tytułów (nakładające się): Java/backend 25, QA 12, full stack 9, support 3, integration 3, pozostałe 0. Wśród Java 4 junior, 1 Medior, 2 senior, 18 bez jawnego poziomu. Warszawa 19, Kraków/Krakow 5, Poznań 1. Nie potwierdzono aktualności ani pełnych wymagań.
+- 15 raportów od 18.12 22:46 do 19.12 23:15 UTC: 75 pobrań treści, 75 NO_LEADS, 0 PARSED, duplikatów, konfliktów i błędów pobierania; limit treści osiągnięty 15/15. Brak przyrostu leadów. Nie jest to dowód 75 unikalnych wiadomości ani awarii parsera.
+- W Gmail ręcznie znaleziono 112 wiadomości z etykietą WorkDone/Oferty i dozwolonymi nadawcami, 24 wyniki wyszukiwania z ostatnich 7 dni bez filtra etykiety. Widoczne alerty ofertowe. Liczba zaległych wiadomości nieznana. Powtarzające się idsChecked 6/11/16/21/25 zgodne z możliwym przechodzeniem stron, nie dowodzą błędu kursora.
+- Próbka EML z 18.12 zawiera 4 karty, bezpośrednie URL i klasy offer-title, company-name, company-city zgodne z warunkami parsera v1. Wszystkie 4 slugi istnieją w bazie; brak powiązania z konkretnym przetworzeniem wiadomości. Nie wykonano testu Jsoup. Dodatkowe pola: salary, offer-details (tryb, umowa, seniority), days-left. Przypadek tytułu Senior i metadanej Mid. Nie zakładać okresu wynagrodzenia ani netto/brutto.
+- GmailReadOnlyClient pobiera format=full, sprawdza etykietę i nadawcę, dekoduje Base64 URL-safe i charset, wymaga pojedynczego HTML. EML ma quoted-printable; nie ustalono, czy Gmail API zwraca już zdekodowaną treść. Nie dodawać dekodowania bez dowodu. Parser v1 wymaga a[href]:has(p.offer-title), HTTPS justjoin.it/job-offer/slug, limit 100 kart i 256 Ki znaków HTML. Możliwa różnica DOM Jsoup lub innych szablonów; przyczyna otwarta.
+- Zbiorcza historia Gmail: 18.12 204 rekordy (122 PARSED, 82 NO_LEADS), 19.12 197 (107 PARSED, 90 NO_LEADS). Wersja 1 współdzielona przez dostawców, brak przypisania historycznych wyników do JustJoinIT. Nie zwiększano limitów, nie wykonywano nowych wywołań API ani zmian produkcyjnych.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
