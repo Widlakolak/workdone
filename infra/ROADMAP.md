@@ -981,3 +981,37 @@ Przyczyna braku nowych leadów niepotwierdzona.
 
 Priorytety proponowane. Nie zatwierdzono migracji, zmian limitów ani
 naprawy dekodowania. Kolejny audyt: 15F.3A.8 No Fluff Jobs.
+
+#### 15F.3A.8 - No Fluff Jobs
+
+Audyt odczytowy zakończony. 207 leadów, 10/10 pobranych wiadomości
+PARSED, 10/10 slugów rzeczywistego alertu w bazie. Jeden handoff.
+Brak podstaw do przebudowy importera lub zwiększenia limitów.
+
+- NFJ-01 (P1, 09B): rozwijać istniejący NfjLeadHandoff po potwierdzeniu
+  dozwolonego dostępu do pełnych opisów. Zachować tożsamość, pochodzenie,
+  idempotencję, historię i ochronę powiadomień. Najpierw kontrolowana próbka,
+  bez masowego importu i bez obejścia ograniczeń dostępu.
+- NFJ-02 (P1, 09B, JJ-06, GM-01/03): wspólne opcjonalne metadane alertów,
+  salary-label jako surowa obserwacja i zwalidowana kwota/waluta.
+  Obsłużyć przedział, pojedynczą kwotę i nieujawnione zarobki.
+  Nie zakładać umowy, okresu ani netto/brutto; nie porównywać
+  nieporównywalnych kwot z minimum UoP. Zachować UNVERIFIED_INCOMPLETE.
+- NFJ-03 (P1, 10B.R/09B): wiele miast, aliasy, available remotely,
+  and also remotely; nie utożsamiać miasta z trybem pracy ani
+  dostępnością geograficzną. Reuse Geography.
+- NFJ-04 (P1, 10B.R): regresja Mid/Senior jako alternatywnego poziomu,
+  nie automatycznego wykluczenia; sprawdzić istniejący mechanizm przed
+  zmianą. Zachować regresję Mindbox i niezależną ocenę roli.
+- NFJ-05 (P1): zanonimizowane fixture HTML z 10 kartami, tracking/direct,
+  kwotami, brakiem pensji, wieloma miastami, remote, powtórzeniami
+  i konfliktem. Zachować testy v1->v2, kursora i walidacji URL.
+  Nie publikować surowych wiadomości ani prywatnych identyfikatorów.
+- NFJ-06 (P2, GM-04/05): mierzyć unikalne leady, kompletność metadanych,
+  pokrycie pełnymi opisami, aktualność, ocenę i dostawę osobno.
+  Nie traktować PARSED jako potwierdzenia dopasowania.
+
+Odbiór: testy offline, stabilne ID, poprawne opcjonalne metadane,
+brak regresji importu i powiadomień, kontrolowana próbka 09B po zgodzie.
+Priorytety proponowane; bez zatwierdzenia migracji lub zmian limitów.
+Kolejny audyt: 15F.3A.9 Indeed.
