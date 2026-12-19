@@ -590,6 +590,25 @@ kandydata; nie wymuszać rekomendacji na podstawie samego tytułu.
 Handoff potwierdzony dla jednego rekordu, nie potwierdza automatycznego
 wzbogacania całego zbioru ani dostawy Discord. Brak zmian produkcyjnych.
 
+### 15E.1 - Deduplikacja i ponowna ocena (analiza wstępna)
+
+Kod wdrożonej wersji 1b1c1940: OfferIngestionOrchestrator,
+OfferStore i JdbcOfferStore. Identyczna obserwacja zwraca UNCHANGED,
+a orchestrator zwiększa licznik duplikatów. Ta ścieżka nie kolejkuje
+ponownie oceny. Structured pipeline pobiera pracę przez claimPending
+(partia 32, work_due_at, limit prób). Istniejące requeue(offerId,
+revisionId) obsługuje UNKNOWN, FAILED, FILTERED i PROCESSED dla
+aktualnej rewizji; ustawia PENDING, UNCLASSIFIED, attempts=0,
+work_due_at, notifications_allowed=FALSE i zeruje wyniki punktowe.
+
+Do dalszej analizy: wywołania requeue, aktywacja konfiguracji i
+kandydata, aktualność partii ocen, zachowanie historii i decyzji
+użytkownika, wszystkie ścieżki powiadomień oraz koszt AI. Nie
+potwierdzono jeszcze braku innych mechanizmów automatycznej ponownej
+oceny. Proponowany odbiór: ograniczona próbka aktualnych ofert,
+bez ponownego pobierania, z kontrolą wersji i kosztu oraz bez
+niezamierzonych powiadomień. Nie uruchomiono requeue ani scoringu.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
