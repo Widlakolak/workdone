@@ -1143,6 +1143,39 @@ requeue, reaktywacji RemoteOK lub rozszerzenia feedu bez osobnego
 pomiaru. Audyt statyczny i SQL READ ONLY, bez nowych HTTP do źródeł,
 bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
 
+### 15F.3A.5 - Freelancehunt: audyt przed aktywacją
+
+- Produkcja: ENABLED=false, ACCESS_CONFIRMED=false, MAX_PAGES=3,
+  MAX_RESULTS=30, POLL_INTERVAL_MINUTES=120, SKILL_IDS puste.
+  Nie sprawdzano wartości tokena ani dostępu zewnętrznego.
+- SQL READ ONLY: 0 aktualnych projektów, 0 historycznych rewizji,
+  0 rekordów provider_poll_window dla FREELANCEHUNT. Brak dowodów
+  wcześniejszego wykorzystania w obecnej bazie, nie dowód awarii.
+- Kod wdrożony 1b1c1940c9dd3955dd106eaa1b10f177c8c8f494:
+  FreelancehuntProvider opt-in, GLOBAL, pomija EMPLOYMENT, wymaga
+  potwierdzenia dostępu i poprawnego tokena. LEGACY wymaga skillIds,
+  STRUCTURED dopuszcza pusty filtr. Stały HTTPS origin API v2,
+  GET projects, Bearer, maks. 3 strony, 30 wyników, 2 MiB/odpowiedź,
+  interwał minimum 60 min. Nie podąża za obcym URL next.
+  Trwała rezerwacja, Retry-After, deduplikacja, pomijanie personal.
+  Przy obecnych limitach teoretycznie 12 regularnych przebiegów,
+  36 HTTP i 360 zwróconych projektów na dobę, nie pomiar obciążenia.
+- FreelancehuntProject mapuje FREELANCE_PROJECT/MARKETPLACE_CLASSIFIED,
+  budżet, walutę, status, daty, proposalCount, skills, Plus/personal,
+  remoteReported. Brak szacowanych godzin i terminu realizacji.
+  Opportunity.availabilityAt uwzględnia termin aplikowania;
+  restrictsNotification ogranicza projekty niedostępne, Plus
+  i nieznane flagi. AssessmentEngine uwzględnia tę ochronę dla INSTANT.
+  Nie potwierdzono pełnego zachowania pozostałych tras dostawy.
+- FreelancehuntProviderTest obejmuje opt-in, autoryzację, origin,
+  mapowanie, limity, powtórzone strony, HTTP, Retry-After, prywatne
+  projekty, ochronę tokena i planowanie projektów vs etatów.
+  Analiza statyczna, testów nie uruchamiano.
+- Status: przygotowany do przyszłego odbioru, nie aktywny.
+  Aktualny kontrakt API, uprawnienia, taksonomia skills, rzeczywiste
+  wyniki i skuteczność dopasowania niezweryfikowane. Bez nowych HTTP,
+  zmian kodu, konfiguracji lub danych.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
