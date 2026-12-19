@@ -949,6 +949,45 @@ Wniosek: transport PASS, skuteczność wyszukiwania wymaga naprawy.
 Propozycje i kryteria odbioru w ROADMAP.md, 15F.3A.1.
 Budżet eksperymentu wyczerpany (6/6); dalsze żądania tylko po zgodzie.
 
+### 15F.3A.2 - Remotive: audyt odczytowy 19 grudnia 2026
+
+Kod wdrożony 1b1c1940: GLOBAL, remoteOnly, limit 1-100, stałe category
+i search, executePolled z interwałem 6 h. Produkcja: enabled=true,
+category=software-dev, limit=100, search pusty; base URL niepotwierdzony
+w odczycie zmiennych. Brak dodatkowych żądań API.
+
+- 17 aktualnych rewizji, wszystkie source_date bez offsetu, 15 published_at
+  NULL, 2 znormalizowane (zapis 2 grudnia, przyczyna różnicy nieustalona).
+  OffsetDateTime.parse w RemotiveMapper odrzuca format bez offsetu.
+  Brak daty daje freshness=50, niezależnie od rzeczywistego wieku.
+  Strefa źródła wymaga potwierdzenia przed naprawą historyczną.
+- Logi 19 grudnia 01-21 UTC i ręczny cykl 14:08: 12 cykli, 3/3 udane
+  żądania (05, 11, 19 UTC), 39 wystąpień ofert, 39 duplikatów,
+  0 nowych/zmienionych, 9 pominięć, 0 nieudanych żądań.
+  Deduplikacja zapytań po v4: 7 kontekstów pominiętych, jedno zapytanie.
+- ProviderCallExecutor.reservePoll i ProviderPollStore.reserve zapisują
+  next_at=statement_timestamp()+6h przed HTTP, atomowo. Planowe pominięcie
+  i cooldown po 429 mają wspólną klasyfikację RATE_LIMIT_COOLDOWN.
+  Odczyt 22:50:20 UTC: next_at=20 grudnia 01:00:03.912284 UTC.
+  Różnica sekund względem crona może przesunąć pobranie o 2h;
+  dokładna przyczyna konkretnego odstępu 8h niepotwierdzona.
+- 15 FILTERED, 2 PROCESSED; 17 niepustych opisów, 6 ponad 24000 znaków
+  przed normalizacją (ryzyko obcięcia, nie dowód). Brak Java i Junior/Mid
+  w tytułach. 6 Worldwide, 3 lokalizacje obejmujące Europę, 8 amerykańskich.
+  Dostępność z Polski i kwalifikacje niepotwierdzone.
+- Kategorie: Software Development 4, Customer Service 3, Writing 2,
+  brak 2, Finance/Marketing/All Others/Data and Analytics/Information
+  Technology/Sales po 1. Wszystkie aktualne rewizje sprzed utworzenia
+  obecnego kontenera 18 grudnia 21:56:36 UTC; najnowsza 13:00 UTC.
+  Nie dowodzi to ignorowania aktualnego category przez API.
+- Dedykowany RemotiveJobProviderTest ma tag live, asercje warunkowe
+  dla niepustej listy. Nie potwierdza parametrów URI, dat ani cooldownu.
+  Wspólne testy dostawców wymagają uwzględnienia przy implementacji.
+
+Wniosek: źródło uzupełniające, transport sprawny w próbce, niska
+przydatność dotychczasowych ofert. Plan napraw w ROADMAP.md.
+Nie zmieniono kodu, konfiguracji ani danych; testów nie uruchamiano.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
