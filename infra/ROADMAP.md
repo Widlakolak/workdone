@@ -1268,3 +1268,46 @@ routing INSTANT i CV. Nie zmieniać aktywnych faktów kandydata,
 wag scoringu, polityki ani schematu w ramach analizy.
 Testy niewykonane; priorytety i reprezentacja opisowej biegłości
 pozostają propozycją. Następny etap 15F.4.7 - rozpoznawanie roli.
+
+#### 15F.4.7 - Rozpoznawanie roli i stosowalność profilu
+
+Analiza statyczna RoleRecognition i ProfileApplicability z 1b1c1940.
+Rozpoznanie roli korzysta z tytułu, wymagań, obowiązków i metadanych.
+Zachować rozróżnienie testów sprzętu i software, kontekstu klienta
+frontendowego, treningu modeli i integracji AI, tekstu niezwiązanego
+z rolą oraz ochronę przed instrukcjami w treści.
+176 NO_APPLICABLE_PROFILE z wcześniejszej próbki config3/candidate1
+nie jest liczbą błędów rozpoznania; aktywność profili była inna.
+- ROLE-01 (P0): regresja ogólnych tytułów Software Developer,
+  Java Software Engineer i Application Support & Modernisation.
+  Doprecyzowanie na podstawie dowodów obowiązków i technologii,
+  nie pojedynczej wzmianki Java. Powiązać z TXT/VOC/REQ.
+- ROLE-02 (P0): odróżnić backend wyłącznie innego stacku od jawnej
+  alternatywy Java lub inny stack i wymagań łączonych. Obecne
+  OTHER_BACKEND jest zbiorem wzorców, nie pełnym modelem alternatyw;
+  Python bez nazwy frameworka nie jest osobnym wzorcem tego zbioru.
+  Nie uznawać samego Java w kontekście za dowód roli Java.
+- ROLE-03 (P1): zweryfikować fallback dodatkowych profili:
+  pojedyncze dopasowanie keywords/required/preferred może wystarczyć
+  do applicability przy nierozpoznanej roli. Test SQL, API, CRM
+  w obcych rolach. Nie usuwać zabezpieczenia braku fallbacku
+  JAVA_BACKEND/FULL_STACK/FREELANCE_DEVELOPER.
+- ROLE-04 (P1): uzgodnić zakres FULL_STACK (obecnie obejmuje
+  FRONTEND_DEVELOPER), rozdzielić Java full stack od samego frontendu.
+  Nie zmieniać mapowania ani konfiguracji bez decyzji.
+- ROLE-05 (P1): testy wieloról, Implementation Specialist w dwóch
+  profilach, AI Engineer vs AI Evaluation vs Integration/Automation,
+  QA software vs hardware, freelance vs employment. Zachować
+  możliwość wielu ocen i odrębne dopasowanie kompetencji.
+- ROLE-06 (P1): diagnostyka przyczyn NO_APPLICABLE_PROFILE:
+  brak roli, wyłączony profil, target, inny backend, brak fallbacku.
+  Kontrolowana próbka z wcześniejszych ocen i nowych leadów dopiero
+  po pełnym opisie; bez masowego requeue i nowych wywołań AI.
+
+Odbiór: rozszerzyć RoleRecognitionTest i testy AssessmentEngine
+oraz CV; przypadki Mindbox Java Angular, GitLab Senior Python,
+Databento L1, techniczny product manager, Junior Java Software
+Engineer, Application Support & Modernisation. Oczekiwania dla
+niepełnych leadów pozostają hipotezami do weryfikacji pełnego opisu.
+Nie zmieniać wag, profili ani historii. Testy niewykonane.
+Priorytety proponowane. Następny etap 15F.4.8 - geografia i tryb pracy.
