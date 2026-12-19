@@ -1152,3 +1152,44 @@ Sprawdzić nie tylko ekstrakcję, lecz Qualification, routing INSTANT
 i rekomendację CV. Nierozpoznana obowiązkowa część pozostaje review,
 nie dowodem niespełnienia. Zachować istniejące testy i historię.
 Nie wykonano testów ani zmian aplikacji. Priorytety proponowane.
+
+#### 15F.4.4 - Doświadczenie zawodowe i technologiczne
+
+Analiza statyczna RequirementEvidence, OfferRequirements, Qualification
+i ApprovedEvidence z wdrożonego 1b1c1940. Zachować zaakceptowane fakty,
+scalanie nakładających się okresów, przedziały niepewności dat,
+ograniczenie do asOf i niesumowanie niedatowanych deklaracji z
+okresami zatrudnienia. Sam okres pracy z wymienioną technologią
+wyznacza górną granicę możliwej ekspozycji, nie potwierdzony staż.
+- EXP-01 (P0): rozszerzyć PL/EN formy czasu: liczby słowne, rok/roku,
+  ułamki, odwrócona kolejność i working with. Nie zaokrąglać w górę
+  dowodu kandydata; jawnie ustalić konwersję wymagań na miesiące.
+- EXP-02 (P0): zachować niezależny staż przy złożonych klauzulach
+  (REQ-01, Mindbox), zakres technologii i roli, alternatywy vs AND.
+  ApprovedEvidence.duration dla technologii obecnie pomija requestedRoles;
+  nie przypisywać stażu z innej roli bez dowodu.
+- EXP-03 (P1): rozróżnić commercial/professional/project/educational/
+  transferable/unspecified oraz practical/hands-on (obecnie mapowane
+  na TRANSFERABLE). Ustalić semantykę bez automatycznego uznawania
+  projektów lub kursów za komercyjne doświadczenie.
+- EXP-04 (P1): projektowy staż wyłącznie z zaakceptowanego dowodu
+  czasu i zakresu; obecnie Project daje praktyczne skills bez miesięcy.
+  Nie wyprowadzać stażu z dat repozytorium lub całego czasu projektu.
+  Nie zmieniać aktywnego profilu kandydata w ramach analizy.
+- EXP-05 (P1): zweryfikować politykę experienceShortfallMonths:
+  obecnie zmienia reason, nie stan ani score; niedobór obowiązkowy
+  blokuje INSTANT, ale sam nie jest hard exclusion. Ustalić oczekiwania
+  przed zmianą. Maksimum wymagania obecnie nie jest używane w ocenie;
+  nie interpretować typowego zakresu jako zakazu większego stażu.
+- EXP-06 (P1): testy okresów nakładających się, dat częściowych,
+  ongoing, przyszłych dat, nieznanego czasu technologii, alternatyw,
+  równoważności, jawnego niedoboru i braku dowodu. Zachować
+  SUPPORTED/UNKNOWN/CONTRADICTED i odnośniki do faktów.
+
+Odbiór: 3 lata = 36 miesięcy, 2-4 lata = 24-48, 1,5 roku = 18,
+6 miesięcy komercyjnych, 3 lata pracy nie dowodzą 3 lat Java,
+18+12 z 6 miesiącami wspólnymi = 24; brak dowodu nie oznacza zera.
+Weryfikacja ekstrakcji, Qualification, INSTANT i CV na istniejących
+testach i zanonimizowanych fixture. Bez zmian wag scoringu, schematu,
+profilu i historii w ramach tego projektu analitycznego.
+Nie uruchomiono testów; priorytety i polityki są propozycją.
