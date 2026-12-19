@@ -1115,3 +1115,40 @@ nierozpoznanej części zdania, niejednoznaczność jawna, brak nowych
 fałszywych hard exclusions. Bez nowego silnika i bibliotek.
 Następny krok 15F.4.3: obowiązkowe, preferowane i alternatywne
 wymagania, w tym przypadek groups == null z oferty Mindbox.
+
+#### 15F.4.3 - Obowiązkowość, alternatywy i niezależne wymagania
+
+Analiza statyczna OfferRequirements z wdrożonego 1b1c1940.
+Model Skill.alternatives reprezentuje koniunkcję płaskich grup OR,
+nie dowolne zagnieżdżone wyrażenia. groups == null przerywa
+przetwarzanie klauzuli przed zapisem doświadczenia i stopnia
+wykształcenia; języki są przetwarzane wcześniej. Podobne wczesne
+continue występują przy niejednoznaczności języka i lokalnych
+modyfikatorach. Nie przenosić zapisu przed continue mechanicznie:
+najpierw ustalić niezależność dowodów i zakres alternatywy.
+- REQ-01 (P0): zachować niezależne, jednoznaczne wymagania mimo
+  nieobsługiwanej części klauzuli; regresja Mindbox, TXT-02/03,
+  VOC-02. Nie zamieniać gałęzi OR na obowiązkowe AND.
+- REQ-02 (P0): zachować REQUIRED/PREFERRED/UNSPECIFIED,
+  obowiązki i kontekst projektu oddzielnie. Nie promować samej
+  listy technologii ani poziomu technologii do hard gate.
+- REQ-03 (P0): zakres negacji i lokalnych modyfikatorów commercial,
+  professional, practical, production, advanced. Zachować
+  niejednoznaczność sprzecznych dowodów; nie usuwać niezależnych faktów.
+- REQ-04 (P1): kanonizacja grup OR, deduplikacja powtórzeń i
+  pierwszeństwo jawnego wymagania nad preferencją. Sprawdzić limit
+  24 grup: addSkill pomija nowe grupy po limicie bez jawnego sygnału
+  w tym miejscu. Raportować niekompletność obowiązkowych wymagań.
+- REQ-05 (P1): nie rozszerzać modelu na dowolne drzewa logiczne
+  bez potwierdzonych przypadków i osobnej decyzji. Złożone alternatywy
+  nierozstrzygnięte, bez hard exclusion na podstawie pojedynczej gałęzi.
+
+Odbiór offline: Java AND Spring Boot; Kafka OR RabbitMQ;
+Java or Kotlin, and Spring Boot; Java and (Kafka or RabbitMQ);
+(Java and Spring Boot) or (Python and Django); Java 8 or 17
+z niezależnym doświadczeniem i językiem; required vs nice-to-have;
+negacja, powtórzone listing rows, lokalne modyfikatory, 25 grup.
+Sprawdzić nie tylko ekstrakcję, lecz Qualification, routing INSTANT
+i rekomendację CV. Nierozpoznana obowiązkowa część pozostaje review,
+nie dowodem niespełnienia. Zachować istniejące testy i historię.
+Nie wykonano testów ani zmian aplikacji. Priorytety proponowane.
