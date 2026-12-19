@@ -877,7 +877,7 @@ Odczyt QNAP: JOOBLE_HOST=jooble.org, integracja włączona, klucz obecny.
 Mail rejestracyjny podaje limit 500 żądań bez okresu rozliczeniowego;
 aktualny limit i region klucza niepotwierdzone. Nie zapisywać klucza.
 Odczyt SQL w transakcji READ ONLY: TOP 20 lokalizacji wszystkich
-rewizji JOOBLE obejmuje 309 rekordów: 258 lokalizacji USA, 23 Poland,
+rewizji JOOBLE obejmuje 303 rekordy: 252 lokalizacje USA, 23 Poland,
 28 Remote bez ustalonego kraju. New York 37, Chicago 28, Plano 20.
 Nie jest to rozkład wszystkich unikalnych ofert. Wynik mocno wspiera
 hipotezę niewłaściwego rynku, nie dowodzi przyczyny zerowych wyników.
@@ -913,6 +913,41 @@ nie stanowi to odbioru całego pipeline ani dostawy Discord.
 Następny krok: pojedyncze kontrolowane HTTP po zgodzie, bez ingestion,
 zapisu, AI i ujawnienia klucza. 34 żądania widoczne w logach nie są
 pełnym rozliczeniem limitu klucza. Bez zmian konfiguracji.
+
+### 15F.3A.1.7-14 - Jooble: kontrolowany eksperyment API
+
+Sześć zatwierdzonych żądań POST poza ingestion, bez zapisów w bazie,
+AI i zmian konfiguracji. Wszystkie HTTP 200, page=1, ResultOnPage=10.
+
+| Test | keywords | location | totalCount | Zwrócono |
+|---|---|---|---:|---:|
+| J1 | Java | Poland | 12 | 10 |
+| J2 | Java Developer | Poland | 12 | 10 |
+| J3 | Java Developer, Java Backend Developer | Poland | 4 | 4 |
+| J4 | Java Developer | Łódź | 0 | 0 |
+| J5 | Java Developer | pusty ciąg | 81617 | 10 |
+| J6 | Java Developer, Java Backend Developer, Java Software Engineer, Programista Java | Poland | 4 | 4 |
+
+J1/J2: identyczne 10 tytułów w różnej kolejności. J3/J6: identyczne
+cztery tytuły, podzbiór J2; spadek totalCount o 66,7%.
+J5: dziewięć lokalizacji USA, jedna Remote bez potwierdzenia dostępności
+z Polski. Pusta lokalizacja nie jest filtrem pracy zdalnej.
+Klucz działa dla Poland, ale regionalność i aktualny limit wymagają
+potwierdzenia u dostawcy. Nie ustalono dokładnej semantyki przecinków.
+J6 używa faktycznych keywords profilu JAVA_BACKEND z rewizji 4,
+potwierdzonych przez API administracyjne, lecz nie odtwarza dokładnego
+historycznego żądania (lokalizacja i rozmiar strony).
+Nie wyjaśnia samodzielnie wszystkich produkcyjnych zerowych wyników.
+
+Odczyt READ ONLY provider_poll_window: JOOBLE next_at=-infinity,
+search_attempts to obiekt z kluczami profil/marketSlot/wariant oraz
+signature i attemptedAt. Kod SearchPlanner wdrożonego commita
+1b1c1940 potwierdza sygnaturę UUID z remoteOnly, target, location
+i keywords; pełna treść żądania nie jest zapisana.
+
+Wniosek: transport PASS, skuteczność wyszukiwania wymaga naprawy.
+Propozycje i kryteria odbioru w ROADMAP.md, 15F.3A.1.
+Budżet eksperymentu wyczerpany (6/6); dalsze żądania tylko po zgodzie.
 
 ## Ponowne potwierdzenie dostępu AI
 
