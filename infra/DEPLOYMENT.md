@@ -871,6 +871,19 @@ hosta endpointu bez klucza, następnie potwierdzenie kraju rejestracji.
 Dopiero po zgodzie i weryfikacji budżetu kontrolowane zapytania.
 Nie uruchomiono liveTest, nie zmieniono konfiguracji ani kodu.
 
+### 15F.3A.1.2-3 - Jooble: konfiguracja i historyczne lokalizacje
+
+Odczyt QNAP: JOOBLE_HOST=jooble.org, integracja włączona, klucz obecny.
+Mail rejestracyjny podaje limit 500 żądań bez okresu rozliczeniowego;
+aktualny limit i region klucza niepotwierdzone. Nie zapisywać klucza.
+Odczyt SQL w transakcji READ ONLY: TOP 20 lokalizacji wszystkich
+rewizji JOOBLE obejmuje 309 rekordów: 258 lokalizacji USA, 23 Poland,
+28 Remote bez ustalonego kraju. New York 37, Chicago 28, Plano 20.
+Nie jest to rozkład wszystkich unikalnych ofert. Wynik mocno wspiera
+hipotezę niewłaściwego rynku, nie dowodzi przyczyny zerowych wyników.
+Następnie sprawdzić domeny URL bieżących rewizji i potwierdzić region
+klucza u dostawcy. Nie zmieniono endpointu ani nie wykonano HTTP.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
