@@ -666,6 +666,37 @@ historii i decyzji, kontrola wersji, brak niezamierzonej dostawy,
 osobny test walut i aktualności. Nie wykonywano POST ani zmian
 produkcyjnych. Analiza kodu nie zastępuje testu integracyjnego.
 
+### 15E.2A - Analiza ekstraktora PL/EN
+
+Kod wdrożony 1b1c1940: OfferRequirements, RequirementSections,
+RequirementEvidence, LanguageRequirements, MatchingVocabulary (pl-en-v5).
+Parser deterministyczny rozpoznaje sekcje i ograniczone konstrukcje
+gramatyczne. Dla przypadku Mindbox potwierdzono w kodzie:
+
+- LEVEL_LABEL nie obejmuje deklaracji "Stanowisko Mid".
+- JAVA_VERSION wymaga prefiksu Java/JDK przy każdej wersji.
+  "Java 8 lub 17" nie daje dwóch rozpoznanych alternatyw.
+- flatAlternative wymaga jednego trafienia na gałąź i odrzuca m.in.
+  mieszane koniunkcje. groups==null powoduje continue przed zapisem
+  doświadczenia i umiejętności; wymagany fragment trafia do ambiguous.
+- Słownik nie obejmuje Angular, Nx, NgRx, Bitbucket, Sonar, ELK.
+- LanguageRequirements obsługuje fluent/biegly, ale nie plynny.
+- EXP obsługuje cyfry i ograniczone formy doświadczenia; nie obsługuje
+  liczebników słownych ani konstrukcji "rokiem doświadczenia".
+- Sekcja obowiązków i preferencji zależy od rozpoznania nagłówka;
+  opis narracyjny nie jest równoważny jawnej sekcji.
+
+Hipoteza do testu regresyjnego: złożony akapit z alternatywą Java
+powoduje utratę niezależnych wymagań, w tym 60 miesięcy doświadczenia.
+Nie odtworzono jeszcze wyniku wykonaniem testu. Nie usuwać ochrony
+przed niejednoznacznymi alternatywami. Rozdzielić niezależne klauzule,
+zachować AND/OR, zakres doświadczenia i siłę wymagania. Uzupełniać
+słownik na podstawie rzeczywistych ofert, nie utożsamiać pokrewnych
+technologii z potwierdzonymi kompetencjami. Testy PL/EN, Mindbox i
+Logz.io; nie wymuszać pozytywnej rekomendacji. Dalsza analiza:
+OfferText, źródła seniority, testy regresyjne i wpływ na qualification.
+Nie zmieniono kodu ani danych produkcyjnych.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
