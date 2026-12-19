@@ -1086,6 +1086,63 @@ jakość wyszukiwania Junior/Mid nieodebrana. Zawężenie zapytań i ocena
 konfliktów metadanych to osobne problemy. Plan JOB-A/JOB-B w ROADMAP.md.
 Bez nowych żądań API, testów live, zmian kodu, konfiguracji lub bazy.
 
+### 15F.3A.4 - RSS: audyt odczytowy 19 grudnia 2026
+
+- WWR backend aktywny, RemoteOK wyłączony, timeout 8 s, limit 2 MiB.
+  W 16 przebiegach 16/16 HTTP poprawnych, 717 wystąpień, 32 pominięte
+  duplikaty w feedzie, 685 zwróconych i wszystkie już w bazie.
+  Brak nowych/zmienionych ofert i błędów. Po v4 licznik
+  DEDUPLICATED_REQUESTS=55, jeden rzeczywisty HTTP na przebieg.
+- Aktualne rewizje: WWR 112 (3 publikacje w ostatnich 7 dniach),
+  RemoteOK 33 (0 świeżych). Wszystkie mają datę i opis. RemoteOK
+  wyłącznie LEGACY_IMPORT; nie jest to pomiar aktualnego feedu.
+- WWR: 28 aktualnych LEGACY_IMPORT i 84 PROVIDER. Wśród PROVIDER
+  52 bez firmy i lokalizacji, 43 z wcześniejszymi wartościami obu
+  pól (liczniki osobne). Próbka pięciu wcześniejszych rewizji
+  zawierała nazwę portalu i Remote, nie potwierdzonego pracodawcę.
+  Wszystkie 358 rewizji WWR: 306 z firmą WeWorkRemotely i 52 bez
+  firmy; żadnej innej nazwy firmy; wszystkie tytuły z dwukropkiem.
+  Nie przywracać automatycznie historycznych placeholderów.
+- Osiem przykładów potwierdza format Firma: Stanowisko i HTML
+  Headquarters. W 25 najczęstszych grupach Headquarters co najmniej
+  9 ofert wskazuje Polskę (1 świeża). Headquarters nie dowodzi
+  dostępności zatrudnienia z danego kraju. Zachować surowy dowód,
+  rozdzielić siedzibę, tryb pracy i ograniczenia geograficzne.
+- Wzmianki w tytule/opisie WWR: Java 45/112, Spring Boot 7/112,
+  SQL 25, PostgreSQL 21, Docker 26, Kafka 19, RabbitMQ 12.
+  RemoteOK historycznie Java 18/33, Spring Boot 10/33. Nie są to
+  wymagania obowiązkowe ani porównywalny ranking skuteczności.
+- Brak bieżących i historycznych batch strukturalnych dla wszystkich
+  145 ofert. WWR FILTERED 79, PROCESSED 20, UNKNOWN 13; RemoteOK
+  PROCESSED 3, UNKNOWN 30. Trzy świeże WWR: 1734 Senior Software
+  Engineer z Java/Spring Boot, zapisany score 15.07 bez batch;
+  1366 i 1367 Intermediate Backend Engineer bez wzmianki Java.
+  Nie wykazano pominiętej świeżej oferty Java Junior/Mid.
+- Kod wdrożony 1b1c1940c9dd3955dd106eaa1b10f177c8c8f494:
+  RssJobProvider.toRecord kopiuje tytuł, opis, datę, URL i ID,
+  ustawia REMOTE dla WWR/RemoteOK, nie ustawia companyName/location
+  ani candidateLocation, techStack pusta lista. Brak ekstrakcji
+  specyficznej dla WWR. Istnieją zabezpieczenia XML, HTTP, limitów,
+  timeoutu, 429, deduplikacji; 410 zapamiętywane w pamięci procesu.
+  RssJobProviderTest: 9 metod, w tym jedna parametryzowana; testy
+  świadomie zachowują null dla nieznanych danych ogólnego feedu.
+- OfferIdentity i JdbcOfferStore identyfikują ofertę przez alias URL
+  i namespace/externalId, nie similarity fingerprint. Zmiana
+  title/company/location zmienia hash treści i może zmienić
+  similarity fingerprint, ale przy zgodnej tożsamości tworzy
+  rewizję tej samej oferty. Materialna aktualizacja ustawia PENDING
+  dla reprocessable, w przeciwnym razie UNKNOWN, zeruje wyniki
+  i wyłącza notifications_allowed. Aktualizacja wyłącznie metadata
+  może zmienić wskaźnik rewizji bez requeue; podczas claim może być
+  pominięta. Nie omijać ochrony powiadomień. Sprawdzić regresję
+  tożsamości, historii i powtórnego importu w testach PostgreSQL.
+
+Wniosek: zachować RSS jako źródło uzupełniające; naprawić mapowanie
+WWR i wykorzystać wspólną ponowną ocenę. Brak podstaw do masowego
+requeue, reaktywacji RemoteOK lub rozszerzenia feedu bez osobnego
+pomiaru. Audyt statyczny i SQL READ ONLY, bez nowych HTTP do źródeł,
+bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
