@@ -1227,12 +1227,22 @@ bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
 ### 15F.3A.7 - JustJoinIT (audyt 19-20 grudnia 2026)
 
 - 66 leadów UNVERIFIED_INCOMPLETE, 25 z Java w tytule, wszystkie z firmą i lokalizacją. 66 unikalnych ID i URL, bez parametrów i fragmentów; zgodność ścieżki ze slugiem sprawdzona na 5 przykładach.
-- Dopasowania tytułów (nakładające się): Java/backend 25, QA 12, full stack 9, support 3, integration 3, pozostałe 0. Wśród Java 4 junior, 1 Medior, 2 senior, 18 bez jawnego poziomu. Warszawa 19, Kraków/Krakow 5, Poznań 1. Nie potwierdzono aktualności ani pełnych wymagań.
+- Dopasowania tytułów (nakładające się): Java/backend 25, QA 12, full stack 9, support 3, integration 3, pozostałe 0. Wśród Java 4 junior, 1 Medior, 2 senior, 18 bez jawnego poziomu. Warszawa 20, Kraków/Krakow 4, Poznań 1. Nie potwierdzono aktualności ani pełnych wymagań.
 - 15 raportów od 18.12 22:46 do 19.12 23:15 UTC: 75 pobrań treści, 75 NO_LEADS, 0 PARSED, duplikatów, konfliktów i błędów pobierania; limit treści osiągnięty 15/15. Brak przyrostu leadów. Nie jest to dowód 75 unikalnych wiadomości ani awarii parsera.
 - W Gmail ręcznie znaleziono 112 wiadomości z etykietą WorkDone/Oferty i dozwolonymi nadawcami, 24 wyniki wyszukiwania z ostatnich 7 dni bez filtra etykiety. Widoczne alerty ofertowe. Liczba zaległych wiadomości nieznana. Powtarzające się idsChecked 6/11/16/21/25 zgodne z możliwym przechodzeniem stron, nie dowodzą błędu kursora.
 - Próbka EML z 18.12 zawiera 4 karty, bezpośrednie URL i klasy offer-title, company-name, company-city zgodne z warunkami parsera v1. Wszystkie 4 slugi istnieją w bazie; brak powiązania z konkretnym przetworzeniem wiadomości. Nie wykonano testu Jsoup. Dodatkowe pola: salary, offer-details (tryb, umowa, seniority), days-left. Przypadek tytułu Senior i metadanej Mid. Nie zakładać okresu wynagrodzenia ani netto/brutto.
 - GmailReadOnlyClient pobiera format=full, sprawdza etykietę i nadawcę, dekoduje Base64 URL-safe i charset, wymaga pojedynczego HTML. EML ma quoted-printable; nie ustalono, czy Gmail API zwraca już zdekodowaną treść. Nie dodawać dekodowania bez dowodu. Parser v1 wymaga a[href]:has(p.offer-title), HTTPS justjoin.it/job-offer/slug, limit 100 kart i 256 Ki znaków HTML. Możliwa różnica DOM Jsoup lub innych szablonów; przyczyna otwarta.
 - Zbiorcza historia Gmail: 18.12 204 rekordy (122 PARSED, 82 NO_LEADS), 19.12 197 (107 PARSED, 90 NO_LEADS). Wersja 1 współdzielona przez dostawców, brak przypisania historycznych wyników do JustJoinIT. Nie zwiększano limitów, nie wykonywano nowych wywołań API ani zmian produkcyjnych.
+
+### 15F.3A.8 - No Fluff Jobs (audyt 19-20 grudnia 2026)
+
+- 207 leadów UNVERIFIED_INCOMPLETE, 24 Java w tytule, 0 braków firmy i lokalizacji. 207 unikalnych ID i URL, bez parametrów i fragmentów; zgodność ścieżki z ID w 5 przykładach.
+- Dopasowania tytułów (nakładające się): QA 26, Java/backend 24, integration 20, full stack 16, analyst 4, support 1, pozostałe 0. Java: 0 junior, 2 mid, 16 senior+ według niezależnych filtrów; Mid/Senior może należeć do obu grup. Nie jest to pomiar ProfileApplicability.
+- Logi 18.12 22:46 - 19.12 23:15 UTC: 15 przebiegów, 10 pobrań treści, 10 PARSED, 0 NO_LEADS, 85 wystąpień, 47 nowych, 38 duplikatów, 0 konfliktów i błędów pobierania. Body limit 2/15, scan limit 4/15. Późniejsze naprzemienne 50/9 sprawdzonych ID, wszystkie wcześniej przetworzone, zgodne z kontynuacją skanu. Nie dowodzi to pełnego pokrycia skrzynki.
+- Parser v2 obsługuje bezpośrednie i trackingowe URL, lokalne dekodowanie i kanonizację. Próbka EML z 19.12 zawiera 10 kart, wszystkie 10 slugów odnaleziono w bazie. Nie potwierdzono powiązania z konkretnym przetworzeniem ani nie uruchamiano testu Java.
+- W próbce 9/10 kart ma kwotę PLN w span.salary-label (8 przedziałów, 1 pojedyncza kwota), jedna informację o zarobkach na pierwszej rozmowie. 8/10 ma Java w tytule, 2/10 jawnie dopuszczają remote. Brak osobnego pola technologii, umowy, okresu, netto/brutto, publikacji i ważności. Kryteria subskrypcji nie są wymaganiami oferty. Parser wykorzystuje salary-tech-container strukturalnie, nie zapisuje wynagrodzenia.
+- nfj_lead_handoff: 1 CREATED, 1 oferta, 18.12 14:16:43 UTC; brak przyrostu. Stosunek 1/207 nie jest miarą kompletności wszystkich ofert w systemie. Istniejący przypadek Mindbox pozostaje regresją ekstrakcji 10B.R.
+- Wniosek: zachować importer i limity, rozwijać 09B i wspólne metadane Gmail. Bez nowych HTTP, zmian kodu, konfiguracji lub bazy. Nie przechowywać surowego EML, prywatnych identyfikatorów ani linków trackingowych w repozytorium.
 
 ## Ponowne potwierdzenie dostępu AI
 
