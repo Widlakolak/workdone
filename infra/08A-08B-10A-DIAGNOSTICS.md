@@ -152,8 +152,8 @@ bez odczytu `/api/profile/documents/application` i rewizji dokumentów.
   przesłanych ról albo z nadmiernej restrykcyjności profilu.
 - Java mogła być przypadkowo wymagane w legacy lub structured przez aktywny
   rekord konfiguracji. Nie jest to potwierdzone w kodzie bez odczytu bazy.
-- Jooble i Remotive mogły mieć wcześniejsze problemy; obecny stan nie może być
-  przyjęty bez aktualnego `/provider-metrics` i `/ingestion-metrics`.
+- Jooble i Remotive mogły mieć wcześniejsze problemy; obecnego stanu nie można
+  potwierdzić bez aktualnego `/provider-metrics` i `/ingestion-metrics`.
 - Część no-profile może być spowodowana ofertami pochodzącymi z lokalizacji,
   typu kontraktu, freelancer/employee mismatch albo brakującymi opisami.
 - Rekomendacje CV mogą być niespójne z klasyfikacją starych dokumentów;
@@ -165,34 +165,164 @@ Poniższe polecenia są read-only. Nie uruchamiają ręcznie providerów, nie
 wysyłają na Discord i nie zmieniają konfiguracji. Nie pokazują pełnych CV,
 opisów ofert ani sekretów.
 
-### Status API i metryki
+Polecenia zakładają zalogowanie przez SSH, katalog z `docker-compose.yml`
+i `.env` oraz działający projekt Compose `workdone`. Nie zakładają publikacji
+portu backendu na hosta ani obecności `curl` w obrazie backendu. Jeśli URL
+TLS jest dostępny z zaufanej sieci, preferowany jest wariant z komendą
+`profile_api` opisany niżej.
+
+### Wariant bez publikacji portu
+
+Najpierw ustaw nazwy lokalnie, bez wpisywania sekretów do historii:
 
 ```sh
-docker compose -f infra/docker-compose.yml exec -T backend-workdone \
-  curl --fail --silent --show-error --header "Authorization: Bearer \"$WORKDONE_OWNER_TOKEN\"" \
-  http://127.0.0.1:8080/api/admin/test/status
-
-docker compose -f infra/docker-compose.yml exec -T backend-workdone \
-  curl --fail --silent --show-error --header "Authorization: Bearer \"$WORKDONE_OWNER_TOKEN\"" \
-  http://127.0.0.1:8080/api/admin/test/ingestion-metrics
-
-docker compose -f infra/docker-compose.yml exec -T backend-workdone \
-  curl --fail --silent --show-error --header "Authorization: Bearer \"$WORKDONE_OWNER_TOKEN\"" \
-  http://127.0.0.1:8080/api/admin/test/provider-metrics
+cd /sciezka/do/katalogu/workdone
+BACKEND_SERVICE=$(docker compose ps -q backend-workdone)
+DATABASE_CONTAINER=$(docker compose ps -q postgres-workdone)
+test -n "$BACKEND_SERVICE"
+test -n "$DATABASE_CONTAINER"
 ```
+
+Komenda używa nazwy usługi Compose i uzyskuje jej bieżący identyfikator
+kontenera. Backend ma wewnętrzną sieć z portem 8080, ale Compose nie
+publikuje go na hoście. Obraz wykonuje healthcheck przez `wget`, dlatego
+następne polecenia używają tego samego programu wewnątrz kontenera.
+
+```sh
+docker exec "$BACKEND_SERVICE" sh -ec '
+  set -eu
+  wget -q -Y off --header "X-WorkDone-Owner-Token: $WORKDONE_OWNER_TOKEN" -O - \
+    http://127.0.0.1:8080/api/admin/test/status
+'
+```
+
+```sh
+docker exec "$BACKEND_SERVICE" sh -ec '
+  wget -q -Y off --header "X-WorkDone-Owner-Token: $WORKDONE_OWNER_TOKEN" -O - \
+    http://127.0.0.1:8080/api/admin/test/ingestion-metrics
+'
+```
+
+```sh
+docker exec "$BACKEND_SERVICE" sh -ec '
+  wget -q -Y off --header "X-WorkDone-Owner-Token: $WORKDONE_OWNER_TOKEN" -O - \
+    http://127.0.0.1:8080/api/admin/test/provider-metrics
+'
+```
+
+Można też odczytać aktywną konfigurację i profil bez wykonywania skanu:
+
+```sh
+docker exec "$BACKEND_SERVICE" sh -ec '
+  for path in \
+    /api/admin/config/active \
+    /api/profile/status \
+    /api/profile/active \
+    /api/profile/documents/application
+  do
+    echo "== $path"
+    wget -q -Y off --header "X-WorkDone-Owner-Token: $WORKDONE_OWNER_TOKEN" -O - \
+      "http://127.0.0.1:8080$path"
+  done
+'
+```
+
+Nie wykonuj `docker inspect` na zmiennej środowiskowej jako sposobu odczytu
+sekretów i nie umieszczaj tokenu w historii poleceń.
+
+### Wariant HTTPS z zaufanego endpointu
+
+Jeżeli ten host ma dostęp do zaufanego adresu przez `curl` i TLS:
+
+```sh
+WORKDONE_BASE_URL='https://adres-workdone'
+read -rsp 'WorkDone owner token: ' WORKDONE_OWNER_TOKEN
+printf '\n'
+wd_api() {
+  printf 'X-WorkDone-Owner-Token: %s\n' "$WORKDONE_OWNER_TOKEN" |
+    curl --proto '=https' -fsS --header @- "$WORKDONE_BASE_URL$1"
+}
+wd_api /api/admin/test/status
+wd_api /api/admin/test/ingestion-metrics
+wd_api /api/admin/test/provider-metrics
+wd_api /api/admin/config/active
+wd_api /api/profile/status
+wd_api /api/profile/active
+wd_api /api/profile/documents/application
+unset WORKDONE_OWNER_TOKEN
+```
+
+Endpoint `/api/admin/config/active` zwraca pełną aktywną konfigurację.
+`/api/profile/active` zwraca aktywną wersję faktów kandydata. Nie przesyłaj
+jej ani jej kompletnej treści poza zaufany kanał. `/api/profile/documents/application`
+zawiera nazwy plików i klasyfikacje, ale nie treści CV.
 
 ### Baza read-only
 
-Uruchom z katalogu repozytorium:
+Najpierw sprawdź nazwę usługi lub kontenera z Compose:
 
 ```sh
-docker compose -f infra/docker-compose.yml exec -T postgres-workdone \
-  psql -v ON_ERROR_STOP=1 -U "$DB_USERNAME" -d "$DB_NAME" \
+docker compose ps
+DATABASE_CONTAINER=$(docker compose ps -q postgres-workdone)
+test -n "$DATABASE_CONTAINER"
+docker exec -i "$DATABASE_CONTAINER" psql -v ON_ERROR_STOP=1 \
+  -v db_name="$DB_NAME" -U "$DB_USERNAME" -d "$DB_NAME" \
   -f /dev/stdin < infra/08B-pipeline-diagnostics.sql
 ```
 
-Jeżeli env nie jest dostępny w shellu, zastąp wartościami z `.env` tylko
-lokalnie. Nie wypisuj ich ani nie commituj.
+`DB_USERNAME` i `DB_NAME` należy pobrać z wartościami z lokalnego `.env`,
+bez wykonywania `export` i bez wypisywania sekretów. Jeśli zmienne środowiskowe
+nie są dostępne w aktualnej powłoce, odczytaj nazwy z `.env` w procesie
+dozwolonym przez operatora; nie używaj hasła w argumentach wiersza polecenia.
+
+W kontenerze PostgreSQL uruchamia się również:
+
+```sh
+docker exec "$DATABASE_CONTAINER" psql -v ON_ERROR_STOP=1 \
+  -U "$DB_USERNAME" -d "$DB_NAME" -c \
+  "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;"
+```
+
+### Aktywne profile i kryteria
+
+Z odpowiednim tokenem wykonaj tylko odczyty:
+
+```sh
+wd_api /api/admin/config/status
+wd_api /api/admin/config/active
+wd_api /api/admin/config/profiles
+wd_api /api/profile/status
+wd_api /api/profile/active
+wd_api /api/profile/documents/application
+```
+
+`/api/admin/config/active` identyfikuje aktywną rewizję konfiguracji i jej
+aktywną wersję profili. `/api/admin/config/revisions/{revision}` pokazuje
+zapisane powiązania rewizji; `/api/admin/config/revisions/{revision}/profiles/{key}`
+pokazuje profil po zastosowaniu globalnych ustawień. Wartość `{revision}` i
+`{key}` należy odczytać z `/active`, a nie zgadywać.
+
+Przypisanie kryteriów do konkretnego providera nie ma osobnego widoku
+administracyjnego. Można je odtworzyć z `/api/admin/test/ingestion-metrics`,
+który zwraca zaplanowane, zduplikowane i pominięte zapytania oraz
+`attemptedProfiles`, oraz z `provider_poll_window.search_attempts`. To dane
+faktycznej rotacji, nie pełne kopie wysłanych treści zapytań.
+
+Dokładny odczyt listy aktywnych profili i ich preferencji można uzyskać przez:
+
+```sh
+CONFIG_ACTIVE_JSON=$(mktemp)
+wd_api /api/admin/config/active > "$CONFIG_ACTIVE_JSON"
+jq '{revision: .revision, activationVersion: .activationVersion,
+     mode: .revision.configuration.settings.matchingMode,
+     profiles: .revision.configuration.profiles}' "$CONFIG_ACTIVE_JSON"
+rm -f "$CONFIG_ACTIVE_JSON"
+```
+
+Nie wykonuj skanu ani automatycznej klasyfikacji CV. `/api/profile/documents/application`
+pokazuje typ wykryty, stan klasyfikacji i rewizję bez zwracania treści dokumentu.
+Jeżeli ten endpoint nie pokazuje klasyfikacji, nie można potwierdzić CV przez
+samą nazwę pliku i trzeba pozostawić wynik jako nieweryfikowany.
 
 ## 6. Wspólny pomiar jakości
 
@@ -200,11 +330,27 @@ lokalnie. Nie wypisuj ich ani nie commituj.
 rejestrów i paneli.
 
 - Cel początkowy: 80-120 realnych ofert.
-- Minimum 20 pozytywnych etykiet `ELIGIBLE + RELEVANT`.
+- W zbiorze walidacyjnym minimum 20 niezależnych pozytywnych etykiet
+  `ELIGIBLE + RELEVANT`.
 - Polski i angielski, odpowiednie i nieodpowiednie, twarde negatywy,
-  niepełne opis, seniority, zdalność i kontrakt.
+  niepełny opis, seniority, zdalność i kontrakt.
 - Pierwsza połowa: zbiór kalibracyjny. Druga połowa: zamrożony zbiór
-  walidacyjny. Deduplikacja identycznych rewizji między zbiorami.
+  walidacyjny. Deduplikacja między zbiorami odbywa się według tożsamości
+  oferty i obejmuje rewizje oraz duplikaty między providerami.
+- Zbiór kalibracyjny i walidacyjny należy zamrażać osobno. Oferta może
+  pojawić się w obu zbiorach tylko jako odrębna rewizja lub duplikat po
+  deduplikacji; wszystkie rewizje tej samej logicznej oferty powinny mieć
+  identyczną końcową etykietę.
+- `ELIGIBLE/INELIGIBLE/REVIEW` i `RELEVANT/IRRELEVANT/REVIEW` są
+  niezależnymi etykietami. `REVIEW` nie jest automatyczną pozytywną ani
+  negatywną odpowiedzią.
+- Do pozycji rankingowej lub miary recall używać tylko zatwierdzonych etykiet
+  `ELIGIBLE/INELIGIBLE` i `RELEVANT/IRRELEVANT`. Ofery `REVIEW` pozostają
+  osobnym slice'em i nie zmniejszają mianownika pozytywnego zestawu bez
+  decyzji użytkownika.
+- Walidacja nie może być uznana za wystarczającą, jeśli zbiór walidacyjny ma
+  mniej niż 20 pozytywnych `ELIGIBLE + RELEVANT`, mniej niż 80 całkowitych
+  ofert albo mniej pozytywnych przypadków, niż wymaga stabilna analiza błędów.
 - Etykiety ostateczne zatwierdza użytkownik. Prosty sposób bez panelu:
   `infra/evaluation/export.sql` eksportuje rekordy i tekst; import JSON do
   offline ewaluatora; ręczne oznaczenia w lokalnym prywatnym pliku poza Git.
@@ -214,15 +360,29 @@ rejestrów i paneli.
   oceny bez osobnej decyzji i audytu.
 
 Wymiary wynikowe:
-- skuteczność pozyskania = nowe unikalne aktywne oferty / zwrócone oferty;
-- recall = znalezione i ocenione trafne / wszystkie trafne w korpusie;
-- precision@5 = relevantne w top 5 / rozstrzygnięte pozycje top 5;
-- błędnie odrzucone = zaakceptowane przez operatora, odrzucone przez filtrowanie;
-- false mandatory = recommended/INSTANT/DIGEST z niespełnionym twardym
+- uzysk nowych unikalnych ofert = unikalne nowe aktywne oferty / odpowiedzi
+  providerów w tym samym oknie;
+- recall pozyskiwania = realne trafne oferty znalezione przez WorkDone /
+  realne trafne oferty z niezależnego zbioru operatora;
+- recall selekcji = trafne oferty zachowane po filtrowaniu i wyborze profilu /
+  wszystkie zatwierdzone trafne oferty WorkDone;
+- recall dopasowania = trafne oferty uzyskujące ocenę pozwalającą na ranking /
+  wszystkie trafne oferty przechodzące selekcję;
+- end-to-end recall = trafne oferty dostarczone lub pokazane użytkownikowi /
+  wszystkie trafne oferty z niezależnego zbioru;
+- precision@5 = trafne i eligible pozycje w top 5 /
+  rozstrzygnięte pozycje top 5;
+- błędnie odrzucone = oferty zatwierdzone jako ELIGIBLE + RELEVANT,
+  ale odrzucone przez filtr, brak profilu lub twarde wykluczenie;
+- naruszenie obowiązkowych warunków = rekomendowane oferty
+  RECOMMENDATION/INSTANT/DIGEST z niespełnionym twardym
   obowiązkowym wymaganiem.
 
-Nie publikować precision@5 lub recall, gdy brak minimum 20 pozytywnych.
-Wynik z mniejszym mianownikiem należy oznaczyć jako nierozstrzygnięty.
+Mianownikiem recall pozyskiwania nie są oferty znalezione wyłącznie przez
+WorkDone. Niezależny zbiór musi być zebrany osobno i dopiero deduplikowany.
+Nie publikować precision@5, recall ani end-to-end metryk jako zatwierdzonych,
+gdy zbiór nie spełnia minimum walidacyjnego lub pozytywne przypadki są
+nierozstrzygnięte.
 
 ## 7. Kolejny konkretny implementacyjny zakres
 
