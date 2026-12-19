@@ -700,3 +700,37 @@ z dostępnością dla Polski i Junior/Mid przy tym samym budżecie HTTP.
 Nie wymagać gwarantowanej liczby ofert od zewnętrznego API. Sam HTTP 200
 nie stanowi odbioru jakości. Zależność: 08A.R1 i późniejsza ocena 10A/C.
 Kolejny audyt: 15F.3A.2 Remotive, początkowo tylko odczyt.
+
+#### 15F.3A.2 - Remotive: wynik audytu i pakiet naprawczy
+
+Audyt podstawowy zakończony, dowody w DEPLOYMENT.md. Proponowany zakres:
+
+- REM-01 (P0): potwierdzić strefę czasową źródła, obsłużyć daty z offsetem
+  i bez offsetu, zachować source_date, zaplanować osobno bezpieczną naprawę
+  historyczną i ponowną ocenę. Nie podstawiać UTC bez potwierdzenia.
+- REM-02 (P1): odróżnić planowe pominięcie od RATE_LIMITED i cooldownu
+  po 429; zachować atomową rezerwację, ochronę limitów i circuit breaker.
+  Zmiana wspólna dla dostawców, wymaga regresji.
+- REM-03 (P2): zbadać przesunięcia harmonogramu na granicy next_at,
+  bez skracania minimalnego interwału 6h ani omijania rezerwacji.
+- REM-04 (P2): ocenić pokrycie profili przed rozszerzeniem kategorii;
+  pozostawić GLOBAL i deduplikację kontekstów.
+- REM-05 (P1): raportować nowe/zmienione/duplikaty i serie bez nowych ofert,
+  oddzielnie od awarii transportu.
+- REM-06 (P1): potwierdzić kontrakt category i faktyczne URI bez sekretów,
+  porównać kategorie nowych odpowiedzi po osobnej zgodzie na test API.
+  Historyczne rewizje sprzed obecnego kontenera nie dowodzą błędu API.
+- REM-07 (P1): długie opisy jako przypadki regresji 10B.R, sprawdzić
+  długość po normalizacji i zachowanie wymagań, bez automatycznego
+  podnoszenia limitów.
+- REM-08 (P1): deterministyczne testy offline URI, category/search/limit,
+  dat z offsetem i bez, błędnych dat, pustej odpowiedzi, deduplikacji,
+  granicy next_at, restartu, 429 i wpływu daty na freshness. Wykorzystać
+  istniejące testy wspólne; live nie zastępuje offline.
+
+Odbiór: poprawna normalizacja zgodna z potwierdzonym kontraktem, brak
+fałszywych alarmów planowego pominięcia, brak zwiększenia liczby żądań,
+regresja pozostałych dostawców i porównanie dostępnych dla Polski ofert.
+Propozycja: utrzymać Remotive jako źródło uzupełniające, bez osobnego
+rozbudowanego planera. Nie zmieniać obecnie konfiguracji produkcji.
+Kolejny audyt: 15F.3A.3 Jobicy.
