@@ -1176,6 +1176,54 @@ bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
   wyniki i skuteczność dopasowania niezweryfikowane. Bez nowych HTTP,
   zmian kodu, konfiguracji lub danych.
 
+### 15F.3A.6 - LinkedIn i wspólny import Gmail
+
+- Odczyt produkcyjny: 339 leadów, wszystkie UNVERIFIED_INCOMPLETE,
+  137 Java w tytule, 122 bez firmy i 122 bez lokalizacji. Poprzednio
+  280/118/98/98. Wszystkie 339 ID i URL unikalne, kanoniczny URL
+  zgodny z ID, bez parametrów i fragmentów. Nie potwierdzono dostępności URL.
+- Dopasowania tytułów (nie ProfileApplicability): backend/Java 151,
+  integration 27, QA 22, support 18, full stack 10, analyst 7,
+  freelance 2, AI 0. Nakładające się grupy.
+  Java: 19 junior, 4 mid, 24 senior+, 90 nieokreślonych.
+  Wszystkie 137 mają URL; 112 mają firmę, 112 lokalizację.
+  Próbka wszystkich 23 Java junior/mid: 9 potencjalnie interesujących
+  lokalizacji, 9 nieznanych, 3 zagraniczne, 2 jawnie stacjonarne
+  poza Łodzią. Brak weryfikacji aktualności, wymagań i dostępności.
+- Logi 18.12 22:46 - 19.12 23:15 UTC: 15 przebiegów, 67 pobrań
+  treści, 36 PARSED, 31 NO_LEADS, 274 wystąpienia, 194 nowe,
+  70 duplikatów, 10 konfliktów, 0 existingOffers, 0 fetchErrors,
+  rejected i unsupportedMime. Body limit 13/15, scan limit 1/15.
+  NO_LEADS nie jest miarą błędów parsera.
+- Kod wdrożony 1b1c1940c9dd3955dd106eaa1b10f177c8c8f494:
+  GmailAlertImporter PAGE_SIZE=25, MAX_PAGES=2, MAX_BODY_FETCHES=5,
+  limity stałe. Cron co 2h, jeden worker. GmailImportPass zapisuje
+  osobne kursory źródeł, blokada pliku, atomowy zapis, wznowienie
+  strony lub następnej strony, reset po zakończeniu skanu,
+  obsługa odrzuconego tokena i zmiany wersji parsera.
+  Osiągnięcie limitu nie dowodzi utraty wiadomości.
+- LinkedInJobAlertParser v3: metadane tylko przy jednym pasującym
+  akapicie i dokładnie dwóch polach rozdzielonych kropką środkową.
+  Inne struktury mogą dawać puste pola. Nie potwierdzono przyczyny
+  wszystkich 122 braków. Sprzeczne wystąpienia ID w jednej wiadomości
+  są odrzucane przed zapisem i nie zwiększają licznika konfliktów store.
+- JdbcEmailAlertStore: DUPLICATE nie uzupełnia pustych metadanych,
+  nawet jeśli kolejna obserwacja zawiera firmę/lokalizację.
+  CONFLICT obejmuje kolizje tożsamości, zmianę tytułu lub różne
+  niepuste metadane. Przyczyny 10 rzeczywistych konfliktów nieznane.
+  Wspólny mechanizm wszystkich źródeł Gmail.
+- SQL: email_alert_message nie przechowuje namespace, mailbox_key
+  jest aliasem skrzynki. LinkedIn v2+ haszuje linkedin:ID, inne
+  zachowują dotychczasowe hashe. Nie można odczytać namespace z hasha.
+  email_alert_lead nie ma dat pierwszej/ostatniej obserwacji ani
+  publikacji. Brak bezpośredniego powiązania tych dwóch tabel.
+- Statyczny przegląd LinkedInJobAlertParserTest (9 metod),
+  GmailAlertImportPostgresTest i GmailImportSchedulerTest:
+  istnieją testy formatów, URL, limitów, kursora, migracji wersji,
+  NO_LEADS, transakcji i 429. Nie uruchamiano testów.
+- Bez nowych wywołań Gmail/LinkedIn, zmian kodu, konfiguracji lub bazy.
+  Pozyskanie pełnych opisów wymaga osobnego odbioru 09B.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
