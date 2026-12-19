@@ -636,6 +636,36 @@ Discord. Nie wykonywać masowego requeue przy aktywacji. Kolejność
 i automatyzacja do uzgodnienia po analizie ekstrakcji i routingu.
 Nie wywołano żadnego POST na produkcji.
 
+### 15E.1C - Koszt i bezpieczeństwo ponownej oceny
+
+StructuredMatching.preview wywołuje deterministyczny AssessmentEngine.evaluate
+(structured-v8): ekstrakcja, applicability, eligibility, qualification,
+scoring. Nie wywołuje semantic.evaluate ani enrich. Kontekst preview
+ma null dla aktywacji i kursów walut, używa bieżącego czasu. Nie jest
+więc pełnym odpowiednikiem automatycznego cyklu, szczególnie przy
+przeliczaniu walut. semantic=true uruchamia odrębną ścieżkę semantyczną
+z budżetem manualnym. Nie testowano kosztów na produkcji.
+
+finishStructured dopisuje partię i aktualizuje wskaźnik bieżącej oceny.
+saveManual dopisuje historię osobno. requeue wyłącza notifications_allowed,
+a finish zachowuje to ograniczenie przez AND. ROUTING_ALLOWED wymaga
+aktualnych rewizji i aktywacji, AUTOMATED, RECOMMENDATION oraz zgodnej
+trasy. lockForDelivery dodatkowo wiąże element z rewizją, oceną, URL
+i aktywacją kandydata. Nie potwierdzono wszystkich ścieżek dostawy.
+Ponowne udostępnienie wartościowej oferty po requeue wymaga osobnej
+decyzji projektowej; nie usuwać zabezpieczeń w celu wymuszenia wysyłki.
+
+Dodatkowe ustalenia: RECOMMENDATION nie oznacza automatycznie INSTANT.
+Silnik stosuje progi INSTANT priority>=85, matching>=75, coverage>=70
+i brak nierozstrzygniętych wymagań obowiązkowych; DIGEST priority>=65,
+TRACKING>=45, inaczej ARCHIVED. Brak published_at daje freshness=50.
+Uwzględnić te kontrakty w przyszłych testach 10A/C.
+
+Proponowany odbiór: mała próbka preview bez semantyki, zachowanie
+historii i decyzji, kontrola wersji, brak niezamierzonej dostawy,
+osobny test walut i aktualności. Nie wykonywano POST ani zmian
+produkcyjnych. Analiza kodu nie zastępuje testu integracyjnego.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
