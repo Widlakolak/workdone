@@ -884,6 +884,19 @@ hipotezę niewłaściwego rynku, nie dowodzi przyczyny zerowych wyników.
 Następnie sprawdzić domeny URL bieżących rewizji i potwierdzić region
 klucza u dostawcy. Nie zmieniono endpointu ani nie wykonano HTTP.
 
+### 15F.3A.1.4-5 - Jooble: domeny i historia zapisów
+
+Odczyt READ ONLY: wszystkie 448 bieżących rewizji JOOBLE mają
+domenę source_url jooble.org. Domena linku nie potwierdza regionu klucza.
+W dniach 4-17 grudnia zapisano 502 rewizje, w tym 23 z lokalizacją
+zawierającą Poland/Polska (4,6%). Nie obejmuje to wszystkich polskich
+miast. Dzienne liczby rewizji od 4 do 17 grudnia: 21, 12, 11, 10,
+11, 8, 122, 65, 51, 22, 39, 50, 70, 10. Ostatni zapis 17 grudnia,
+brak nowych rewizji 18-19 grudnia do chwili pomiaru. Przerwa zaczęła
+się przed aktywacją v4. Nie utożsamiać braku zapisu z brakiem odpowiedzi
+API: duplikaty nie tworzą nowych rewizji. Następnie porównać logi
+providerów sprzed i po aktywacji. Bez zmian produkcyjnych.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
