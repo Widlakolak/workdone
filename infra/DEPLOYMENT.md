@@ -841,6 +841,36 @@ nieodebrana. Nie klasyfikować wszystkich integracji jako awarii.
 Plan dalszej diagnostyki: ROADMAP.md, 15F.3A.1-15F.3A.10.
 Nie wykonano nowych zapytań zewnętrznych ani zmian produkcyjnych.
 
+### 15F.3A.1 - Jooble: kontrakt i analiza statyczna
+
+Dokumentacja dostawcy (aktualizacja 11 listopada 2026):
+https://help.jooble.org/pl/support/solutions/articles/60001448238-dokumentacja-rest-api
+Klucz jest regionalny, jooble.org dotyczy USA, polski rynek wymaga
+odpowiedniego klucza regionalnego. Bezpłatny limit 100 HTTP/dobę/klucz,
+reset o północy UTC. Kod 1b1c1940: application.yaml i docker-compose.yml
+domyślnie wskazują https://jooble.org/api. Rzeczywisty endpoint i region
+rejestracji klucza niepotwierdzone. To priorytetowa hipoteza, nie dowód
+przyczyny zerowych wyników. Nie zmieniać domeny bez weryfikacji klucza.
+
+JoobleRequest zgodny z polami keywords, location, page, ResultOnPage.
+Dokumentacja pokazuje listę fraz z przecinkiem, ale nie definiuje OR.
+Location wymagane; pusty string dla global remote wymaga potwierdzenia.
+Nie pomijać pola w próbie J5. JoobleMapper poprawnie traktuje updated
+jako datę aktualizacji, snippet jako fragment, nie pełny opis.
+ProviderJson wymaga HTTP 200, JSON i tablicy jobs; błędne elementy
+oznacza null. totalCount odczytuje jako nieujemną liczbę całkowitą.
+Pusta tablica jest poprawną odpowiedzią, nie błędem transportu.
+JoobleApiIntegrationTest (live) używa domeny globalnej, Europe i
+sprawdza tylko isNotNull; nie potwierdza uzyskania ofert.
+
+Przy 12 cyklach na dobę i maks. 6 HTTP/cykl planowy górny limit
+wynosi 72 HTTP, bez ręcznych uruchomień i innych klientów klucza.
+Nie jest to gwarancja zachowania limitu dobowego. Sprawdzić faktyczny
+budżet przed próbami, nie zwiększać limitów. Najpierw odczyt samego
+hosta endpointu bez klucza, następnie potwierdzenie kraju rejestracji.
+Dopiero po zgodzie i weryfikacji budżetu kontrolowane zapytania.
+Nie uruchomiono liveTest, nie zmieniono konfiguracji ani kodu.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
