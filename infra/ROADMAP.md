@@ -671,3 +671,32 @@ oznacza OR ani że brak wyników dowodzi błędu API.
 Najpierw analiza statyczna wszystkich źródeł, potem potrzebne
 kontrolowane pomiary. Wyniki w DEPLOYMENT.md. Nie zmieniać kodu,
 konfiguracji produkcyjnej ani harmonogramów w fazie diagnostyki.
+
+#### 15F.3A.1 - Jooble: wynik audytu i pakiet naprawczy
+
+Diagnostyka transportu i eksperyment J1-J6 zakończone. Wyniki w DEPLOYMENT.md.
+Regionalność klucza i przyczyna wszystkich historycznych zerowych odpowiedzi
+pozostają otwarte. Nie zmieniono produkcji.
+
+Proponowany zakres dla Codex po akceptacji:
+
+- P0: potwierdzić u Jooble rynek klucza, limit i możliwość dostępu do polskiego
+  indeksu; porównać wyniki po osobnej zgodzie na testy. Nie wymieniać klucza
+  ani endpointu bez potwierdzenia.
+- P0: pojedyncze frazy jako rotowane warianty Jooble STRUCTURED_V1 zamiast
+  jednej listy przecinkowej. Zachować LEGACY i pozostałych dostawców.
+- P1: oddzielić rynek geograficzny od remoteOnly; rozważyć zapytania krajowe
+  i lokalne filtrowanie miast. Nie uznawać pustej lokalizacji za remote.
+- P1: połączyć rotację fraz z 08A.R1 (50/50 MAIN i pozostałe profile),
+  zachować trwałą historię, deduplikację i istniejące limity HTTP/wyników.
+- P1: rozróżnić poprawną pustą tablicę jobs od błędu odpowiedzi; raportować
+  totalCount, liczbę zwróconych ofert, wariant, rynek i serie zerowych wyników.
+  Diagnostyka bez klucza API, URL z kluczem i danych kandydata.
+
+Odbiór: testy offline pojedynczych fraz, rotacji wielocyklowej i restartu,
+limitów, deduplikacji, pustych odpowiedzi, błędów i cooldown; brak regresji
+LEGACY. Kontrolowany test dostawcy po zgodzie, porównanie unikalnych ofert
+z dostępnością dla Polski i Junior/Mid przy tym samym budżecie HTTP.
+Nie wymagać gwarantowanej liczby ofert od zewnętrznego API. Sam HTTP 200
+nie stanowi odbioru jakości. Zależność: 08A.R1 i późniejsza ocena 10A/C.
+Kolejny audyt: 15F.3A.2 Remotive, początkowo tylko odczyt.
