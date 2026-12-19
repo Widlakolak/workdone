@@ -1244,6 +1244,51 @@ bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
 - nfj_lead_handoff: 1 CREATED, 1 oferta, 18.12 14:16:43 UTC; brak przyrostu. Stosunek 1/207 nie jest miarą kompletności wszystkich ofert w systemie. Istniejący przypadek Mindbox pozostaje regresją ekstrakcji 10B.R.
 - Wniosek: zachować importer i limity, rozwijać 09B i wspólne metadane Gmail. Bez nowych HTTP, zmian kodu, konfiguracji lub bazy. Nie przechowywać surowego EML, prywatnych identyfikatorów ani linków trackingowych w repozytorium.
 
+### 15F.3A.9 - Indeed: próbka rzeczywistego alertu
+
+EML z 19 grudnia: 19 kart, wszystkie z tytułem, firmą, lokalizacją
+Warszawa, identyfikatorem i względnym wiekiem ogłoszenia. Cztery
+z wynagrodzeniem, w tym stawki godzinowe i miesięczne PLN.
+Alert zastrzega możliwość szacunków portalu. Nie potwierdzono umowy,
+podstawy brutto/netto ani trybu pracy. Wiek względem daty wiadomości
+to obserwacja przybliżona, nie dokładna data publikacji.
+Obecny import podstawowych leadów nie zachowuje tych dodatkowych pól.
+Przykład Java Developer - Backup Mastermind (14-18 tys. PLN/mies.)
+jest kandydatem do weryfikacji pełnego opisu, nie rekomendacją.
+Analiza HTML jednej wiadomości, bez uruchomienia parsera Jsoup.
+Nie potwierdzono dozwolonego automatycznego dostępu do pełnych opisów.
+Nie publikowano surowej wiadomości ani prywatnych identyfikatorów.
+
+### 15F.3A.10 - Porównanie źródeł i wnioski
+
+Audyt podstawowy wszystkich dziewięciu grup źródeł zakończony
+(w tym WWR i RemoteOK osobno); porównanie oparte na wcześniejszych
+odczytach, nie na jednym zsynchronizowanym pomiarze.
+
+- JustJoinIT: 75 NO_LEADS/75 pobrań, przyczyna otwarta; P0 diagnostyki.
+- Jooble: kontrolowana próba 12 wyników dla jednej frazy i 4 dla
+  wielofrazowej, brak dowodu konkretnej semantyki Boolean; P0 zapytań.
+- NFJ: 207 leadów, 24 Java, jeden handoff; punkt startowy 09B.
+- LinkedIn: 339 leadów, 137 Java, 122 braki firmy/lokalizacji;
+  potencjał ilościowy, nie potwierdzone dopasowanie.
+- JustJoinIT: 66 leadów, 25 Java; 4 slugi próbki EML już w bazie.
+- Indeed: dodatkowe dane wieku i pensji w próbce 19 kart.
+- Jobicy: 11/11 HTTP, 67 nowych, 482 duplikaty; wszystkie 16 świeżych
+  ofert ze wzmianką Java oznaczone Senior/Director.
+- Remotive: 3/3 HTTP, 39 duplikatów, 15/17 bez published_at.
+- WWR: 16/16 HTTP, 685 zwróconych duplikatów; 52 aktualne rewizje
+  PROVIDER bez firmy i lokalizacji. RemoteOK wyłączony.
+- Freelancehunt: wyłączony, brak historii projektów.
+
+Nie porównywać leadów z pełnymi ofertami, wzmianek w opisach
+z tytułami ani liczby HTTP z liczbą unikalnych ofert. Brak wspólnej
+próbki z etykietami trafności i aktualności uniemożliwia ranking
+precision/recall. Nie wykazano konieczności dodawania kolejnych portali.
+Główne zależności: 08A.R1, 10B.R, 09B, bezpieczna ponowna ocena,
+10A/10C i 11C.2. Kolejność proponowana w ROADMAP.md.
+Nie wykonywano dodatkowych żądań API, testów, zmian kodu ani QNAP
+w ramach podsumowania.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
