@@ -988,6 +988,104 @@ Wniosek: źródło uzupełniające, transport sprawny w próbce, niska
 przydatność dotychczasowych ofert. Plan napraw w ROADMAP.md.
 Nie zmieniono kodu, konfiguracji ani danych; testów nie uruchamiano.
 
+### 15F.3A.3 - Jobicy: audyt odczytowy 19 grudnia 2026
+
+Kod wdrożony 1b1c1940: GLOBAL, tylko remoteOnly, jedno GET z count
+ograniczonym przez limit kontekstu i konfigurację (maks. 100),
+opcjonalne geo/industry/tag, klucz deduplikacji to URI, brak paginacji.
+Słowa i lokalizacja kontekstu nie zmieniają filtrów zapytania.
+executePolled rezerwuje okno 1 h. Produkcja: enabled=true, count=50,
+geo=europe, industry i tag puste. Brak WORKDONE_JOBICY_BASE_URL/URL
+w odczycie env; domyślne application.yaml wskazuje
+https://jobicy.com/api/v2/remote-jobs. Nie przechwytywano rzeczywistego URI.
+
+Logi 19 grudnia 01-21 UTC, w tym ręczny cykl 14:08: 12 cykli,
+11/11 udanych żądań, 1 pominięcie cooldown o 15 UTC, 0 nieudanych.
+550 wystąpień ofert, 482 duplikaty (87,6%), 67 nowych, 1 zmieniona,
+67 processed. New/changed o 07 UTC: 49/1; o 09 UTC: 1/0; o 17 UTC:
+17/0. Liczby processed po kolejnych cyklach 32, 18, 17 są zgodne
+z możliwością opróżnienia kolejki, bez potwierdzenia tożsamości rewizji.
+Wysoki udział duplikatów nie oznacza awarii deduplikacji.
+
+Odczyty READ ONLY po cyklu 17 UTC: 862 bieżące rewizje, 549 z datą
+publikacji w ostatnich 7 dniach. Wcześniejszy pomiar 845/540.
+Rozkład nie jest próbką pojedynczej odpowiedzi API:
+
+- Lokalizacje (łącznie/7d): UK 179/131, Europe 77/49, Germany 59/36,
+  Poland 56/21, Anywhere 41/25, EMEA 32/14. Dla każdej oferty trzeba
+  osobno ustalić warunki pracy z Polski; geo=europe nie oznacza Polski.
+- Kategorie (przypisania mogą się nakładać): Software Engineering 119/89,
+  Data Science & Analytics 47/25, DevOps & Infrastructure 28/23,
+  QA & Testing 22/18, Technical Support 18/11; Sales 153/127,
+  Marketing & Sales 52/38; brak kategorii 103/0.
+- Wzmianki w tytule/opisie (łącznie/7d): Java 51/16, Spring 11/3,
+  Spring Boot 6/2, SQL 132/51, TypeScript 96/40, React 67/27,
+  Docker 47/25, PostgreSQL 39/16, Kafka 31/14, RabbitMQ 7/4.
+  Wzmianka nie jest wymaganiem ani dowodem dopasowania stanowiska.
+- Seniority źródłowe: Senior 328/235, Director 238/183, brak 281/122,
+  Entry-Level, Junior 10/6, Midweight 5/3. Wszystkie 16 świeżych ofert
+  ze wzmianką Java ma etykietę Senior (12) lub Director (4).
+  Tytuły i opisy wymagają niezależnej oceny, brak etykiety nie jest Junior.
+- Wynagrodzenia: 319/862 ma salary i raw_salary (37,0%); 317 min,
+  315 max, 318 walutę, 319 okres. 313 pełnych zakresów, 6 jednostronnych,
+  brak wykrytych niepoprawnych liczb, odwróconych i niedodatnich zakresów.
+  293 yearly, 17 hourly, 7 monthly, 2 daily; jedna oferta bez waluty.
+  Mapper zachowuje rawSalary i formatowany zakres. Brak podstawy
+  gross/net w DTO; nie zgadywać jej ani porównywalności walut/okresów.
+
+Automatyczne assessment batches dla bieżących rewizji:
+- config 4/candidate 2: 16 NO_APPLICABLE_PROFILE, 1 EXCLUDED.
+- config 3/candidate 1: 175 NO_APPLICABLE_PROFILE, 6 EXCLUDED,
+  1 RECOMMENDATION.
+- 663 NO_BATCH, w tym 350 świeżych. 199 powiązanych z batch, wszystkie
+  świeże. Nie porównywać skuteczności v3/v4 na różnych próbkach.
+  17 rekordów ocenionych przez v4 potwierdza automatyczną ocenę,
+  nie jakość dopasowania, pokrycie całej bazy ani dostawę Discord.
+
+Przypadki regresji do 10B.R i rozpoznawania roli (nie gotowe rekomendacje):
+- 1997: L1/Frontline Support, etykieta Senior, wymagane min. 2 lata,
+  eskalowanie trudniejszych spraw do senior support. TECHNICAL_SUPPORT,
+  v4: tryb i geografia ELIGIBLE, SENIORITY_EXCLUDED, SALARY_INCOMPARABLE.
+  Potencjalny konflikt seniority, wymaga oceny dowodów; nie znosić
+  globalnie wykluczenia Senior i nie rekomendować automatycznie.
+- 1883: Senior Backend Engineer (Python), JAVA_BACKEND w v3 mimo
+  jawnej roli Python i braku Java/Spring w sprawdzonych wymaganiach.
+- 1868: Technical Product Manager, INTEGRATION_AUTOMATION w v3;
+  wymagania dotyczą product management, API/automatyzacja to kontekst.
+  Oba przypadki to ryzyko niepoprawnego wyboru profilu, nie błędne
+  rekomendacje (wykluczone); przyczynę ustalić w kodzie.
+- 1846: Senior Backend Engineer (Poland), Kotlin/Java i 5+ lat
+  backendu, JAVA_BACKEND w v3; kontrola negatywna dla reguły seniority.
+
+Kontrakt sprawdzony 20 grudnia na stronach dokumentacji dostawcy:
+https://jobicy.com/jobs-rss-feed i https://github.com/Jobicy/remote-jobs-api.
+Publiczny REST bez klucza; dostawca deklaruje zgodność parametrów
+dotychczasowego endpointu z /api/jobs, zalecanym dla nowych integracji.
+Dostępne level/type, tag, wielowartościowe geo/industry, taksonomie,
+sortowanie, nextCursor/hasMore i weryfikacja statusu po ID. Dokumentacja
+REST podaje count 1-100 (starsze przykłady mówią o 200; pozostawić 100).
+Feed obejmuje 7 dni z opóźnieniem publikacji 3 h; nieobecność w feed
+nie dowodzi zamknięcia. Nowy przebieg synchronizacji najwyżej raz na
+godzinę, kolejne strony sekwencyjnie w tym samym przebiegu, zalecane
+omijanie minuty 00. Nie włączać płatnego dostępu ani nowych żądań
+bez osobnego odbioru.
+
+Testy w 1b1c1940:
+- JobicyJobProviderTest oznaczony live sprawdza pola tylko przy niepustej
+  liście. Może przejść przy 0 ofertach, nie potwierdza kontraktu.
+- Wspólny JsonJobProviderTest ma już test offline URI z geo/industry/tag,
+  limitu, mapowania lokalizacji, seniority, employmentTypes i rawSalary,
+  równoważności kontekstów, jednego HTTP, cooldownu i pominiętych ofert.
+  Rozszerzyć istniejący test zamiast go dublować; brak w nim m.in.
+  dat Jobicy, błędnych odpowiedzi, nowych filtrów i paginacji.
+- SearchPlannerTest sprawdza grupowanie wspólnych żądań i zachowanie
+  kryteriów; zachować regresję dla GLOBAL.
+
+Wniosek: transport i automatyczna ocena działają w badanej próbce,
+jakość wyszukiwania Junior/Mid nieodebrana. Zawężenie zapytań i ocena
+konfliktów metadanych to osobne problemy. Plan JOB-A/JOB-B w ROADMAP.md.
+Bez nowych żądań API, testów live, zmian kodu, konfiguracji lub bazy.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
