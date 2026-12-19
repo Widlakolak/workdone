@@ -85,6 +85,10 @@ oznaczenie do weryfikacji uzgodnić i przetestować w 10B.
 
 #### 08A.R1 - naprawa rotacji i budżetu zapytań (do wykonania)
 
+Dodatkowy test po 15E.3: limit 64 kontekstów przed rotacją nie może
+wycinać całych profili według klucza. Zachować reprezentację obu grup
+przed limitem i przed paginacją, bez zwiększania budżetu.
+
 Uzgodniono podział 50/50 budżetu wyszukiwania między aktywne profile MAIN
 i pozostałe aktywne profile. Obecny SearchPlanner sortuje według ostatniej
 próby, a priorytet jest dopiero kolejnym kryterium. Nie gwarantuje to
@@ -206,6 +210,17 @@ rozdzielać kalibrację i niezależną walidację według tożsamości oferty.
   próbka jest zbyt mała, nie ogłaszać sukcesu jakościowego.
 
 ### 09B - dalsze wykorzystanie zapisanych leadów
+
+Aktualizacja po kolejnym imporcie 19 grudnia: 763 niepełne leady,
+188 z Java w tytule, 136 z Java bez jawnego seniority senior+.
+To sygnały tytułowe, nie potwierdzone aktualne oferty. Wykorzystać
+LeadProfilePreview i NfjLeadHandoff; pozyskanie treści można projektować
+niezależnie od 10B.R, odbiór scoringu po naprawie ekstrakcji.
+Rozważyć przyspieszenie części pozyskiwania treści, bez zmiany uzgodnionej
+kolejności etapów. Handoff wymaga pełnego opisu i jest idempotentny;
+zmiana treści po handoff wymaga osobnego kontraktu. Nie obchodzić
+ograniczeń dostępu do źródeł.
+
 
 Pomiar 19 grudnia: 740 leadów UNVERIFIED_INCOMPLETE (Indeed 208,
 Just Join IT 66, LinkedIn 259, No Fluff Jobs 207). Frazy w tytułach
@@ -330,6 +345,42 @@ potwierdzonych trafnych rekomendacji.
   zmianami; nie obniżać progów. Sprawdzić stan wyłączonej semantyki,
   ale nie włączać jej bez pomiaru korzyści w 12A.
 
+#### 10B.R - kryteria techniczne po analizie statycznej 15E
+
+Szczegóły: [diagnostyka 15E](DEPLOYMENT.md#15e2b-15e6---dalsza-analiza-statyczna-bez-qnap).
+Przed implementacją odtworzyć przypadki na istniejących testach.
+Rozszerzyć 10B.R1-R6 o następujące kryteria:
+
+- Zachować normalizację OfferText i limity; jawnie raportować pominięte
+  fragmenty, testować HTML, skróty, długie akapity i negacje.
+- Mindbox: MID, 60 miesięcy tworzenia oprogramowania, osobny wymóg
+  doświadczenia w drugim obszarze, Java 8 LUB 17, Spring Boot i Angular,
+  pozostałe wymagane technologie oraz preferencje i język. Nie wymuszać
+  rekomendacji. Logz.io: 4+ lat komercyjnego full stack i seniority roli.
+- Zachować niejednoznaczność tam, gdzie nie można bezpiecznie rozdzielić
+  alternatyw. Nie zamieniać braku dowodu w potwierdzony brak kompetencji.
+- Sprawdzić ProfileApplicability, w tym ogólne tytuły developer/engineer,
+  nie-Java backend, role pokrewne i zatrudnienie vs freelance.
+- Nie zmieniać wag 35/25/20/10/10 ani progów przed niezależnym pomiarem.
+
+#### Ponowna ocena zapisanych ofert i jakość dat (propozycja do uzgodnienia)
+
+Wykorzystać AssessmentHistory CURRENT/STALE/NONE, preview bez semantyki,
+evaluate i requeue. Nie uruchamiać masowej ponownej oceny przy aktywacji.
+Najpierw próbka identycznych rewizji v3/v1 i v4/v2, następnie selekcja
+aktualnych ofert z limitami, zachowaniem historii, decyzji i dostaw.
+Preview nie jest pełnym cyklem (m.in. brak kursów walut i aktywacji).
+Requeue wyłącza notifications_allowed; osobno zaprojektować bezpieczne
+dopuszczenie wartościowej oferty do dostawy, bez usuwania zabezpieczeń.
+Testy: restart, zmiana aktywacji podczas pracy, brak powtórnej dostawy,
+historia, limit partii i koszt AI. Nie zatwierdzono automatyzacji.
+
+Jooble updated nie jest publishedAt; snippet nie gwarantuje pełnego
+opisu. Remotive wymaga sprawdzenia formatów publicationDate.
+Rozróżnić datę publikacji, aktualizacji i obserwacji. Brak daty daje
+freshness=50, nie jest dowodem aktualności. Nie uzupełniać dat na ślepo.
+Zbadać historyczne FILTERED/NO_BATCH i UNKNOWN przed zmianą stanów.
+
 ### 10C - ograniczony odbiór STRUCTURED_V1
 
 Dopiero po zaliczeniu jakości aktywować jeden zatwierdzony profil pilotażowo,
@@ -379,7 +430,11 @@ Priorytet etapu 11 to dobór istniejącego CV (11C.1 i 11C.2). List motywacyjny,
   backend) i CLOUDATUS. CV może pasować do wielu profili; dobór nie
   zmienia scoringu i nie wymaga tworzenia nowego dokumentu.
 
-- **11C.2 - wsparcie aplikowania przez Discord.** W prywatnym powiadomieniu
+- **11C.2 - wsparcie aplikowania przez Discord.** Wykorzystać istniejące
+  CvRecommendation i przypięte rewizje dokumentów; nie powielać rankingu.
+  Obsłużyć RECOMMENDED, UPDATE_CV, braki i klasyfikację do weryfikacji.
+  Testować prywatność, retry, limity wiadomości i brak duplikatów.
+  Nie wysyłać automatycznie plików ani aplikacji. W prywatnym powiadomieniu
   Discord wskazać wybrane CV, zalecany język
   aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
   na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).
