@@ -697,6 +697,73 @@ Logz.io; nie wymuszać pozytywnej rekomendacji. Dalsza analiza:
 OfferText, źródła seniority, testy regresyjne i wpływ na qualification.
 Nie zmieniono kodu ani danych produkcyjnych.
 
+### 15E.2B-15E.6 - Dalsza analiza statyczna bez QNAP
+
+Wersja kodu 1b1c1940. OfferText już dzieli zdania i średniki,
+zachowuje nagłówki HTML, usuwa skrypty i stopki, łączy kontynuacje
+alternatyw. Limity: 24000 znaków, 180 fragmentów, 800 znaków na
+fragment (dłuższy pomijany), 24 grupy umiejętności, 8 doświadczeń,
+8 języków, 4 stopnie. Naprawić segmentację klauzul, nie zastępować
+normalizacji ani bezwarunkowo zwiększać limitów. Testować jawne
+pominięcia, skróty, HTML, negacje, alternatywy i instrukcje w treści.
+RequirementEvidence.roleLevel porównuje metadane, tytuł i jawne
+etykiety/opcje w opisie. Nie skanuje dowolnych wzmianek o zespole.
+Przyczyny 62 konfliktów wymagają próbki źródeł; hipoteza o zespole
+nie jest potwierdzona. ProfileApplicability sprawdza enabled,
+target zatrudnienia/freelance i rozpoznane role; fallback kryteriów
+nie obejmuje JAVA_BACKEND, FULL_STACK i FREELANCE_DEVELOPER.
+Samo dodanie słów kluczowych nie naprawi wszystkich pominięć.
+
+Qualification: wagi skills 35, experience 25, role 20, seniority 10,
+transfer 10. Pusta składowa daje 50, coverage liczone dla składowych
+mających zastosowanie. Brak dowodu to UNKNOWN, nie negacja. Twarde
+wykluczenie kwalifikacji dotyczy potwierdzonej sprzeczności wymaganej
+umiejętności lub języka, nie samego niedoboru stażu czy stopnia.
+Nierozstrzygnięte wymagania i ambiguous blokują INSTANT.
+Nie zmieniać wag przed pomiarem jakości ekstrakcji.
+
+15E.3: SearchPlanner ma limit 64 kontekstów przed rotacją i 4 grupy
+na providera; sortowanie kluczem przed limitem może obciąć profile
+przy wielu rynkach. Jooble ma 6 HTTP, 3 strony na grupę, 200 wyników,
+50 na stronę. Paginacja wcześniejszej grupy może wyczerpać budżet.
+Rotacja 50/50 powinna objąć także selekcję przed limitem kontekstów,
+zachować historię, deduplikację i fallback. Nie potwierdzono przyczyny
+zerowych wyników API. Test pojedynczej frazy vs lista pozostaje otwarty.
+
+15E.4: LeadProfilePreview klasyfikuje tytuły PRELIMINARY_INTEREST,
+NEEDS_INFORMATION, OTHER, bez pełnej kwalifikacji. NfjLeadHandoff
+przyjmuje pełny opis, blokuje nadpisanie tożsamości źródła, wiąże
+lead NFJ z ofertą PROVIDER, zapisuje hash żądania i wynik CREATED
+lub EXISTING; powtórzenie tego samego żądania jest idempotentne,
+zmieniona treść zwraca konflikt. Nie pobiera samodzielnie strony.
+W 09B wykorzystać te mechanizmy, osobno pozyskanie i weryfikację
+treści oraz scoring. Ustalić kontrakt aktualizacji treści po handoff.
+Nie obchodzić ograniczeń dostępu do portali. Rozważyć równoległą
+pracę nad pozyskaniem treści i ekstrakcją, odbiór scoringu po naprawie.
+
+15E.5: JoobleMapper mapuje updated do sourceDate i metadanych,
+nie do publishedAt; snippet jest rawDescription. Brak daty publikacji
+nie jest błędem konwersji w tym mapperze. Nie kopiować updated jako
+daty publikacji. RemotiveMapper mapuje publicationDate do sourceDate
+i parsuje OffsetDateTime; niepoprawny format daje null. Przyczyna
+15 braków wymaga odczytu rzeczywistych wartości. Rozróżnić daty
+publikacji, aktualizacji, obserwacji i kompletność opisu.
+Przyczyny historycznych FILTERED/NO_BATCH i UNKNOWN pozostają otwarte.
+
+15E.6: CvRecommendation wybiera istniejące CV według języka, wymaganych
+kompetencji, focus, doświadczenia i dowodów. Zwraca RECOMMENDED lub
+UPDATE_CV, matches, gaps, classificationReview i do 3 załączników.
+Dowody treści CV pochodzą z jego rewizji, nie zbiorczego profilu.
+Załączniki wymagają zatwierdzonych faktów z konkretnego dokumentu.
+Korzysta z OfferRequirements, więc zależy od 10B.R. Rekomendacja CV
+nie jest potwierdzeniem pełnej kwalifikacji. 11C.2 powinien użyć
+istniejącej usługi, zachować przypięte wersje i prywatność; nie
+wysyłać plików ani aplikacji automatycznie. Integracja Discord,
+retry, limity wiadomości i klasyfikacja DevOps wymagają testów.
+
+Analiza statyczna, bez uruchamiania testów, API produkcyjnego i QNAP.
+Nie jest pełnym audytem wszystkich klas ani odbiorem funkcjonalnym.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
