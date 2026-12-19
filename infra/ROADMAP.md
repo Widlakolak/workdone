@@ -734,3 +734,78 @@ regresja pozostałych dostawców i porównanie dostępnych dla Polski ofert.
 Propozycja: utrzymać Remotive jako źródło uzupełniające, bez osobnego
 rozbudowanego planera. Nie zmieniać obecnie konfiguracji produkcji.
 Kolejny audyt: 15F.3A.3 Jobicy.
+
+#### 15F.3A.3 - Jobicy: wynik audytu i plan napraw
+
+Audyt podstawowy zakończony, pomiary w DEPLOYMENT.md. Transport PASS
+w próbce, źródło daje nowe oferty i automatyczne oceny v4. Pokrycie
+Junior/Mid słabe, nie potwierdzono poprawności wszystkich wykluczeń.
+Nie usuwać Jobicy i nie zmieniać ustawień produkcji w ramach audytu.
+
+JOB-A - lepsze wyszukiwanie na aktualnym endpointcie (pierwszy etap):
+
+- JOB-01 (P1): porównać obecną szeroką konfigurację z wariantem
+  geograficznym dostępnym dla Polski i kategoriami technicznymi.
+  Użyć potwierdzonych slugów dostawcy, nie utożsamiać Europe/Worldwide
+  z dostępnością, zachować lokalną ocenę restrykcji.
+- JOB-02 (P1): ocenić rotację szerokiego feedu i wariantów MAIN/pozostałe
+  profile (zależność 08A.R1). Parametry tag/industry brać z jawnych
+  kryteriów; nie tworzyć osobnego zapytania dla każdego profilu na
+  każdy cykl. Zachować GLOBAL, jeśli jeden feed obsługuje wspólne
+  kryteria. Planować wariant przed rezerwacją wspólnego cooldownu.
+  Utrzymać LEGACY, dotychczasowe limity i trwałą deduplikację.
+- JOB-03 (P1): obserwować nowe i zmienione oferty, udział duplikatów,
+  skuteczność wariantów, pokrycie lokalizacji i ról. Brak nowych ofert
+  i planowy cooldown nie są awarią. Rozdzielić błędy transportu,
+  puste odpowiedzi i pominięcia (wspólne REM-02/REM-05).
+- JOB-04 (P0 dla jakości, w ramach 10B.R): przypadek 1997 jako test
+  konfliktu etykiety źródłowej z tytułem, stażem i opisem roli.
+  Wiarygodne sprzeczne dowody mają prowadzić do review, bez
+  automatycznego INSTANT lub rekomendacji przy nierozstrzygniętej
+  eligibility. Zachować wykluczenie przy potwierdzonym seniority
+  (1846 jako kontrola). Przypadki 1883 i 1868 do regresji role
+  recognition/applicability: odróżnić rolę od wzmianki o technologii.
+  Nie tworzyć osobnego silnika tylko dla Jobicy.
+- JOB-05 (P1): zachować mapowanie salary i rawSalary; ocenić
+  porównywalność okresów, walut i podstawy wynagrodzenia w istniejącym
+  mechanizmie. Brak informacji ma pozostać nieporównywalny, nie
+  automatycznie zgodny. Nie zmieniać progów z tego pomiaru.
+- JOB-06 (P1): uzupełnić JsonJobProviderTest o daty z offsetem, błędne
+  daty, poprawną pustą odpowiedź, błędy JSON/HTTP, brakujące metadane,
+  jednostronne wynagrodzenia, walidację limitów i filtrów. Wspólne
+  testy rezerwacji i restartu rozszerzać tylko w brakujących miejscach.
+  Test live nie zastępuje offline.
+
+JOB-B - osobna ocena kontraktu API i pokrycia (po JOB-A):
+
+- JOB-07: dokumentacja deklaruje te same parametry REST na
+  /api/v2/remote-jobs i /api/jobs. Przed zmianą endpointu zweryfikować
+  kompatybilność DTO i metryk na fixture; próbę publicznego API
+  przeprowadzić dopiero po uzgodnieniu budżetu. Nie zakładać, że
+  sama zmiana URL poprawi wyniki. Nie używać dostępu Commercial.
+- JOB-08: rozważyć level/type i sortowanie jako warianty wyszukiwania,
+  nie twardy filtr wszystkich przebiegów. Pozostawić wariant bez
+  level dla Any, braków i sprzecznych etykiet. Pozyskiwać taksonomie
+  tylko w uzgodnionym budżecie; nie odpytywać ich dla każdej oferty.
+- JOB-09: jeżeli pomiar potwierdzi utratę wartościowych ofert przez
+  pierwszą stronę, zaprojektować ograniczoną paginację w istniejącym
+  executorze. Nie omijać rezerwacji ani circuit breaker; ograniczyć
+  całkowite HTTP i wyniki, zachować niezmienne filtry kursora, obsłużyć
+  hasMore/nextCursor, pętlę i wygaśnięcie kursora, 429 i restart.
+  Jeden przebieg na godzinę maksymalnie, strony sekwencyjne.
+  Ustalić osobny limit dla dodatkowych stron przed implementacją.
+  Na etapie JOB-A pozostawić najwyżej 1 HTTP/przebieg i count=50.
+- JOB-10: rozważyć odrębną weryfikację statusu po ID w uzgodnionym
+  budżecie. Nie oznaczać ofert closed z powodu wieku lub braku
+  w 7-dniowym feed; oddzielić active, closed, unknown i błąd HTTP.
+  Bez usuwania historii czy zapisanych ofert. Wdrożenie tylko po
+  potwierdzeniu potrzeby i osobnym odbiorze.
+
+Odbiór: deterministyczne testy offline aktualnego kontraktu,
+regresja LEGACY i innych źródeł, porównanie dostępnych z Polski
+unikalnych ofert Junior/Mid i pokrycia profili przy takim samym
+budżecie HTTP, potem kontrolowany eksperyment tylko po zgodzie.
+Osobna ocena jakości roli, seniority, salary i rekomendacji; nie
+wymagać od zewnętrznego API gwarantowanej liczby wyników. Odbiór
+techniczny automatycznych batch nie zamyka odbioru jakości 10A/10C.
+Kolejny audyt: 15F.3A.4 RSS.
