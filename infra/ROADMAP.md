@@ -1015,3 +1015,58 @@ Odbiór: testy offline, stabilne ID, poprawne opcjonalne metadane,
 brak regresji importu i powiadomień, kontrolowana próbka 09B po zgodzie.
 Priorytety proponowane; bez zatwierdzenia migracji lub zmian limitów.
 Kolejny audyt: 15F.3A.9 Indeed.
+
+#### 15F.3A.9 - Indeed
+
+- IND-01 (P1, 09B): opcjonalne wynagrodzenie z walutą, jednostką,
+  surowym dowodem i informacją o możliwym szacunku portalu.
+  Nie zakładać umowy ani brutto/netto. Reuse NFJ-02/JJ-06/GM-03.
+- IND-02 (P1): względny wiek ogłoszenia względem daty alertu,
+  nie dokładna data publikacji. Test wartości chwilowych, dni,
+  braków i powtórnych obserwacji.
+- IND-03 (P1, 09B): dozwolony dostęp do pełnych opisów, reuse handoff,
+  stabilna tożsamość i pochodzenie, kontrolowana próbka po zgodzie.
+- IND-04 (P2): diagnoza NO_LEADS na rzeczywistych formatach,
+  bez utożsamiania licznika z błędami parsera.
+- IND-05 (P2): zanonimizowane fixture 19 kart i innych potwierdzonych
+  formatów, wynagrodzenia, daty względne, braki, duplikaty i konflikty.
+  GM-01/02 wspólne, bez osobnej implementacji dla Indeed.
+
+#### 15F.3A.10 - Kolejność pakietów po audycie źródeł
+
+Audyt podstawowy 15F.3A.1-10 zakończony. Odbiór jakości i implementacja
+pozostają otwarte. Proponowana kolejność, bez zgody na wdrożenie:
+
+1. Diagnostyka JJ-01, kontrakt regionalny Jooble i daty REM-01.
+   Nie blokować całej ścieżki 09B przez oczekiwanie na Remotive.
+2. 08A.R1 i Jooble: podział 50/50, pojedyncze frazy, wspólne limity,
+   deduplikacja i testy wielocyklowe. Zachować GLOBAL/RSS/LEGACY.
+3. 10B.R: ekstrakcja wymagań, roli, seniority, geografii, języków,
+   alternatyw i wynagrodzenia. Regresje Mindbox, Jobicy, JJIT/NFJ.
+4. 09B równolegle z 2-3: NFJ jako pierwszy odbiór handoff,
+   następnie LinkedIn, JustJoinIT po diagnozie i Indeed. Kolejność
+   zależy od potwierdzonego dostępu, nie od samej liczby leadów.
+   GM-01/02/03 i wspólne opcjonalne metadane; bez osobnych silników.
+5. JOB-A, RSS-01-06 i naprawy Remotive w niezależnych małych PR.
+   JOB-B, szersze feedy, RemoteOK i Freelancehunt dopiero po pomiarze
+   oraz osobnym uzgodnieniu dostępu i budżetu.
+6. 15F.6: kontrolowana ponowna ocena aktualnych ofert, preview przed
+   zapisem, bez masowego requeue i odblokowywania powiadomień.
+7. 10A/10C: wspólna etykietowana próbka, pomiar całego lejka,
+   rozdzielenie wyników MAIN i pozostałych profili. 11C.2: CV
+   i Discord po potwierdzeniu jakości oraz bezpieczeństwa dostawy.
+
+Odbiór każdego pakietu: deterministyczne testy offline, regresja
+istniejących kontraktów i historii, CI, następnie osobno zatwierdzona
+próba produkcyjna. Mierzyć unikalne oferty, kompletność, świeżość,
+dostępność z Polski, pokrycie profili, poprawność oceny, dostawę,
+HTTP i zasoby QNAP. Dla Gmail dodatkowo lead -> pełny opis ->
+ocena -> dostawa; dla API puste odpowiedzi, duplikaty, planowe
+pominięcia i awarie oddzielnie. Nie gwarantować liczby ofert.
+Nie zwiększać limitów ani dodawać portali bez wykazanej luki.
+P0 źródła oznacza pilność diagnozy/naprawy w jego zakresie,
+nie bezwzględną kolejność biznesową. Brak wspólnej etykietowanej
+próbki uniemożliwia ranking skuteczności dostawców.
+
+Następny etap analizy: 15F.4 - projekt napraw ekstrakcji wymagań,
+z wykorzystaniem dowodów 15E i audytu źródeł. Bez programowania.
