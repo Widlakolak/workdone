@@ -532,3 +532,50 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
   historycznego HNSW w ramach 08-11.
 
 Najbliższe prace: odbiór funkcjonalny 08A i pomiar 08B/10A, rotacja 08A.R1, naprawa ekstrakcji 10B.R, uzupełnianie Gmail 09B, odbiór jakości 10A/10C i dobór CV w Discord 11C.2. DevOps oraz nowe źródła po sprawdzeniu pokrycia. Zadania niezależne mogą przebiegać równolegle. Każdy etap ma mały zakres, mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury na zapas.
+
+## 15F - przygotowanie implementacji (analiza, bez zmian kodu)
+
+Punkt odniesienia: wdrożony commit 1b1c1940. Przed każdym PR porównać
+z aktualnym main. Nie powtarzać zaliczonych kontroli bez zmiany kodu.
+Audyt nazw metod testowych nie jest wykonaniem testów ani pomiarem pokrycia.
+
+### 15F.1 - istniejące testy i kolejka implementacji
+
+1. 08A.R1: SearchPlannerTest, JoobleJobProviderTest. Istnieje test rotacji
+   przy wyczerpaniu HTTP przez paginację. Rozszerzyć o podział MAIN/MEDIUM,
+   limit 64, wspólne klucze, restart i nieparzyste budżety. Nie powielać
+   testów paginacji, limitów, błędów i deduplikacji zapytań.
+2. 10B.R: OfferRequirementsTest, RoleRecognitionTest, QualificationTest,
+   ProfileApplicabilityTest, AssessmentEngineTest. Istnieją testy HTML,
+   alternatyw, długich klauzul, doświadczenia, języków i instrukcji w treści.
+   Najpierw odtworzyć Mindbox i Logz.io, następnie minimalne poprawki R1-R6.
+3. 09B: GmailAlertImportPostgresTest, GmailLeadPreviewPostgresTest,
+   parsery czterech portali, NfjLeadHandoffPostgresTest. Handoff ma testy
+   restartu, współbieżności, konfliktów, rollbacku i walidacji opisu.
+   Nie budować nowego importu; ustalić dozwolone źródło pełnej treści.
+4. 10B/10A: daty i ponowna ocena po zatwierdzeniu kontraktu. Wykorzystać
+   PostgresMatchingProbe, PostgresOfferProbe, istniejące preview oraz
+   offlineMatchingEvaluation i offlineRealMatchingEvaluation. Bez
+   masowego requeue i bez prywatnych danych w repozytorium.
+5. 11C.2: CvRecommendationTest, NotificationPostgresTest,
+   DiscordOfferPostgresTest. Istnieją testy przypiętej rewizji CV,
+   języka, załączników i braku zapisu oceny. Outbox ma testy aktywacji,
+   retry, restartu, decyzji, wygaśnięcia i niepewnej dostawy. Rozszerzyć
+   o format rekomendacji CV, prywatność, UPDATE_CV i brak duplikatów.
+
+### Bramki przed kodowaniem i odbiorem
+
+Gradle (backend, Java 21): test wyklucza live i trzy tagi PostgreSQL;
+celowane testy przez ./gradlew test --tests '*NazwaTestu'. CI wykonuje
+ test aiBudgetPostgresTest notificationPostgresTest gmailIndeedPostgresTest
+ bootJar postgresFixtures oraz smoke-test PG17, kontrole skryptów i worker.
+Testy PostgreSQL wymagają izolowanej bazy fixture. Nie używać produkcyjnej.
+Nie uruchamiać liveTest ani zadań Gmail bez osobnej zgody i kontroli danych.
+Pełną regresję pozostawić CI zgodnie z AGENTS.md. Workflow publikuje obraz
+na push main, nie na PR ani workflow_dispatch. Nie scalać ani wdrażać.
+
+15F.2-15F.13: dalszy audyt pipeline, kontrakty rotacji, ekstrakcji, Gmail,
+ponownej oceny, scoringu, Discord, SQL, bezpieczeństwa, AI, dokumentacji
+oraz pakiety Codex. Nie oznaczać jako ukończone bez odczytu implementacji
+ i dowodów. Każdy pakiet: problem, dowód, zakres, testy, kryteria, zależności,
+ ograniczenia i rollback. Otwarte decyzje oddzielić od zatwierdzonych.
