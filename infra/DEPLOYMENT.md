@@ -609,6 +609,33 @@ oceny. Proponowany odbiór: ograniczona próbka aktualnych ofert,
 bez ponownego pobierania, z kontrolą wersji i kosztu oraz bez
 niezamierzonych powiadomień. Nie uruchomiono requeue ani scoringu.
 
+### 15E.1B - Aktualność ocen i istniejące API
+
+Kod wdrożony 1b1c1940: AssessmentHistory.current zwraca NONE, CURRENT
+lub STALE. Porównuje rewizję oferty, konfigurację i jej aktywację,
+wersję kandydata i jego aktywację. JdbcConfigurationStore.activateLocked
+oraz przełączenie wskaźnika w JdbcCandidateStore nie kolejkują ofert.
+Nie stwierdzono automatycznego requeue w tych operacjach; nie jest to
+pełny audyt wszystkich wywołań i triggerów.
+
+AssessmentController udostępnia GET /api/admin/assessments/{offerId}
+oraz pod /{offerId}/revisions/{offerRevision}: POST preview
+(configurationRevision, candidateVersion, semantic=false domyślnie),
+POST evaluate (zapis ręcznej partii, bez semantyki), POST requeue
+(konkretna rewizja, 204 lub 409) i GET cv-recommendation
+(assessmentId, wymaga statusu RECOMMENDATION). Preview nie zapisuje
+partii oceny; nie potwierdzono jeszcze wszystkich skutków ubocznych
+ani kosztów. CV korzysta z wersji kandydata przypisanej do oceny
+i dokumentów aplikacyjnych. Wykorzystać istniejące API i logikę
+w 11C.2 zamiast powielać rekomendację CV.
+
+Propozycja: najpierw kontrolowana próbka preview v3/v1 i v4/v2
+na tej samej rewizji, następnie projekt selekcji aktualnych ofert
+STALE/NONE z limitami i ochroną decyzji użytkownika oraz dostaw
+Discord. Nie wykonywać masowego requeue przy aktywacji. Kolejność
+i automatyzacja do uzgodnienia po analizie ekstrakcji i routingu.
+Nie wywołano żadnego POST na produkcji.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
