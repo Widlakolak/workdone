@@ -1193,3 +1193,37 @@ Weryfikacja ekstrakcji, Qualification, INSTANT i CV na istniejących
 testach i zanonimizowanych fixture. Bez zmian wag scoringu, schematu,
 profilu i historii w ramach tego projektu analitycznego.
 Nie uruchomiono testów; priorytety i polityki są propozycją.
+
+#### 15F.4.5 - Seniority
+
+Analiza statyczna RequirementEvidence.roleLevel z wdrozonego 1b1c1940.
+Dowody: metadane, tytul, jawne etykiety LEVEL_LABEL i LEVEL_OPTIONS.
+Nie skanuje dowolnych wzmianek o poziomie czlonkow zespolu.
+Zachowac rozroznienie jawnych alternatyw i sprzecznych dowodow.
+Wczesniejsza probka 184 ocen: 109 UNKNOWN, 62 konflikty; liczniki
+nie sa miara bledow parsera, moga sie nakladac.
+- SEN-01 (P0): odczytowa probka konfliktow i UNKNOWN z zachowaniem
+  rewizji, zrodla, tytulu, metadanych i jawnych etykiet. Nie przypisywac
+  przyczyny bez dowodu. Bez masowej ponownej oceny.
+- SEN-02 (P0): kontekstowe rozpoznanie Medior, Stanowisko: Mid,
+  polskich odmian i etykiet potwierdzonych w ofertach. SSR,
+  Semi-Senior i Associate wymagaja dowodow znaczenia; bez globalnego
+  mapowania Associate na Junior. Test Mid Market Account Executive,
+  Associate Director, Senior Clinical Research Associate.
+- SEN-03 (P0): jawne Junior/Mid i Mid/Senior vs sprzecznosc
+  metadanych z tytulem. Zachowac REVIEW_REQUIRED dla konfliktu,
+  nie wybierac automatycznie wygodniejszego zrodla.
+- SEN-04 (P1): oddzielic poziom roli od stazu, technologii i poziomu
+  znajomosci umiejetnosci; nie wnioskowac seniority tylko z lat.
+- SEN-05 (P1): regresja aktywnej polityki v4: Junior/Mid accepted,
+  unknown ELIGIBLE, jawna alternatywa z Mid dopuszczona,
+  potwierdzony Senior EXCLUDED, konflikt REVIEW_REQUIRED.
+  Sprawdzic Qualification i routing INSTANT bez zmiany polityki.
+
+Przypadki rzeczywiste: Mindbox z etykieta Mid, JJIT Medior,
+NFJ Mid/Senior, Jobicy Databento L1 z metadanymi Senior i 2 latami
+(nie dowodzi konfliktu ani poziomu Junior), Indeed SSR.
+Odbior: testy PL/EN, negatywne konteksty, jawne alternatywy,
+sprzeczne zrodla, brak danych; zachowac historie i wersjonowanie.
+Analiza statyczna zakonczona, probka SEN-01 i testy pozostaja otwarte.
+Priorytety proponowane; bez zmian kodu, konfiguracji lub produkcji.
