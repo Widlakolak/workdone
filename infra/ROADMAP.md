@@ -39,6 +39,29 @@ synonimy tytułów, pracę dla kandydatów z Polski oraz czy limity zapytań
 nie eliminują całych obszarów. Wyłączyć zbędne zapytania dopiero na podstawie
 pomiaru. Nie zmieniać na ślepo progów produkcyjnych.
 
+#### 08A.R1 - naprawa rotacji i budżetu zapytań (do wykonania)
+
+Uzgodniono podział 50/50 budżetu wyszukiwania między aktywne profile MAIN
+i pozostałe aktywne profile. Obecny SearchPlanner sortuje według ostatniej
+próby, a priorytet jest dopiero kolejnym kryterium. Nie gwarantuje to
+podziału budżetu. Rozszerzyć istniejącą rotację ważoną bez nowych usług
+i bez zwiększania limitów providerów.
+
+- Rozliczać osobno konteksty, logiczne zapytania i rzeczywiste żądania HTTP,
+  w tym paginację Jooble. Podział dotyczy limitowanych wyszukiwań, nie RSS.
+- Zachować rotację profili, rynków i wariantów, deduplikację, cooldown
+  oraz historię prób. Obsłużyć nieparzyste limity, restart i brak jednej
+  grupy bez zagłodzenia pozostałych profili.
+- Zweryfikować długookresowy udział obu grup i regresję LEGACY oraz
+  STRUCTURED_V1 na testach bez produkcyjnych wywołań providerów.
+- Przed szerszą aktywacją profili potwierdzić przyczyny pominięć z 08B/10A.
+  Nie zmieniać scoringu ani progów w ramach tej naprawy.
+
+Osobny punkt naprawczy po 08A.R1: obsługa DevOps / Cloud. Obecny enum
+SearchProfile.Key nie zawiera tej roli. Sprawdzić rozpoznawanie stanowisk,
+klasyfikację CV, ograniczenia schematu i testy przed dodaniem profilu.
+Nie zastępować tej roli przypadkowym istniejącym kluczem.
+
 ### 08B — pomiar od pobrania do rekomendacji
 
 Wykorzystać istniejące raporty `/api/admin/test/status`,
