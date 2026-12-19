@@ -897,6 +897,23 @@ się przed aktywacją v4. Nie utożsamiać braku zapisu z brakiem odpowiedzi
 API: duplikaty nie tworzą nowych rewizji. Następnie porównać logi
 providerów sprzed i po aktywacji. Bez zmian produkcyjnych.
 
+### 15F.3A.1.6 - Jooble: potwierdzenie zerowych wyników
+
+Logi 19 grudnia 01:00-21:00 UTC: 12 cykli, 34/34 udane HTTP,
+0 received, returned, duplicates, failed requests i cooldown skips.
+Przed v4: 7 cykli, 14 HTTP; po v4: 5 cykli (1 ręczny, 4 automatyczne),
+20 HTTP. Problem poprzedza v4, nie wynika z deduplikacji ani filtracji
+otrzymanych ofert w tym oknie. Brak dowodu konkretnej przyczyny.
+Po v4 wszystkie 8 profili uczestniczyło w wyszukiwaniu: JAVA_BACKEND 2,
+FULL_STACK 3, INTEGRATION_AUTOMATION 2, TECHNICAL_SUPPORT 3, QA_TESTING 3,
+DATA_ANALYST 3, AI_TRAINING_EVALUATION 2, FREELANCE_DEVELOPER 2.
+MAIN 5/20, MEDIUM 15/20; potwierdza potrzebę 08A.R1, nie zagłodzenie
+profilu. Automatyczne cykle po aktywacji potwierdzone dla Jooble,
+nie stanowi to odbioru całego pipeline ani dostawy Discord.
+Następny krok: pojedyncze kontrolowane HTTP po zgodzie, bez ingestion,
+zapisu, AI i ujawnienia klucza. 34 żądania widoczne w logach nie są
+pełnym rozliczeniem limitu klucza. Bez zmian konfiguracji.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
