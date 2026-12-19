@@ -1,11 +1,11 @@
-# Roadmapa — skuteczność wyszukiwania pracy
+# Roadmapa - skuteczność wyszukiwania pracy
 
 Cel: WorkDone ma regularnie dostarczać aktualne, możliwe do wykorzystania
 oferty, które warto otworzyć i na które można aplikować. Liczba pobranych
 rekordów, liczba modeli AI i szybkość indeksu nie są same w sobie sukcesem.
 Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
-## 07C.3–07C.4 — domknięcie infrastruktury
+## 07C.3-07C.4 - domknięcie infrastruktury
 
 - 07C.3 odebrano warunkowo 16.12.2026 po 46 h i próbie odtworzenia PG17.
   Brak ofert INSTANT pozostawia dostawę Discord bez weryfikacji.
@@ -19,7 +19,7 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
   wymaganiem właściciela; lokalne kopie nie chronią przed utratą całego NAS.
   Nie usuwać starego klastra i kopii migracyjnych w ramach tego etapu.
 
-## 08 — rzeczywisty zasięg ofert i stan bazowy
+## 08 - rzeczywisty zasięg ofert i stan bazowy
 
 ### Kolejność prac
 
@@ -38,7 +38,7 @@ Generowanie listów motywacyjnych, historia aplikowania, dzienne zestawienia,
 ML, reranking, HNSW, agenci AI i frontend pozostają odłożone. Nie oznacza się
 nadrzędnego priorytetu jako ukończonego bez danych produkcyjnych i odbioru.
 
-### 08A — profil, preferencje i zapytania
+### 08A - profil, preferencje i zapytania
 
 Przejrzeć zatwierdzony profil kandydata, aktywną konfigurację oraz zapytania
 faktycznie wysyłane do dostawców. Nie przebudowywać zatwierdzonego profilu
@@ -56,7 +56,52 @@ synonimy tytułów, pracę dla kandydatów z Polski oraz czy limity zapytań
 nie eliminują całych obszarów. Wyłączyć zbędne zapytania dopiero na podstawie
 pomiaru. Nie zmieniać na ślepo progów produkcyjnych.
 
-### 08B — pomiar od pobrania do rekomendacji
+#### Ustalenia konfiguracji z 19 grudnia 2026
+
+Profil kandydata v2 (aktywacja 2, szkic 6) zatwierdzony na QNAP.
+Konfiguracja wyszukiwania nadal wymaga osobnego odbioru.
+
+- MAIN: Java Backend i Full Stack. Dodatkowe: Integration & Automation,
+  Technical Support / Implementation, QA / Testing, Data Analyst,
+  AI Training & Evaluation, Freelance Developer oraz przyszły DevOps / Cloud.
+  Other Income pozostaje wyłączony. Dodatkowe profile mapować na istniejące
+  priorytety po sprawdzeniu kontraktu konfiguracji.
+- Przygotować rewizję konfiguracji v4: alternatywne frazy PL/EN per profil,
+  preferowane kompetencje na podstawie zatwierdzonych CV, osobno faktyczne
+  wymagania obowiązkowe. Nie wymagać wszystkich technologii z CV.
+  Sprawdzić semantykę zapytań każdego providera, nie zakładać operatora OR.
+- Uzgodnić prywatnie lokalizację, tryb pracy, limit dni w biurze,
+  seniority, minimalne i nieznane wynagrodzenie oraz osobne warunki freelance. Nie aktywować zmian bez zatwierdzenia.
+- Zweryfikować wpływ LEGACY mustHaveKeywords na fallback; nie usuwać
+  globalnych reguł bez testu regresji. Aktywować profile etapami,
+  uwzględniając ograniczenia rotacji przed 08A.R1.
+- Po dodaniu lub zmianie CV proponować aktualizację faktów i kryteriów
+  do zatwierdzenia, bez automatycznej zmiany aktywnej konfiguracji.
+
+#### 08A.R1 - naprawa rotacji i budżetu zapytań (do wykonania)
+
+Uzgodniono podział 50/50 budżetu wyszukiwania między aktywne profile MAIN
+i pozostałe aktywne profile. Obecny SearchPlanner sortuje według ostatniej
+próby, a priorytet jest dopiero kolejnym kryterium. Nie gwarantuje to
+podziału budżetu. Rozszerzyć istniejącą rotację ważoną bez nowych usług
+i bez zwiększania limitów providerów.
+
+- Rozliczać osobno konteksty, logiczne zapytania i rzeczywiste żądania HTTP,
+  w tym paginację Jooble. Podział dotyczy limitowanych wyszukiwań, nie RSS.
+- Zachować rotację profili, rynków i wariantów, deduplikację, cooldown
+  oraz historię prób. Obsłużyć nieparzyste limity, restart i brak jednej
+  grupy bez zagłodzenia pozostałych profili.
+- Zweryfikować długookresowy udział obu grup i regresję LEGACY oraz
+  STRUCTURED_V1 na testach bez produkcyjnych wywołań providerów.
+- Przed szerszą aktywacją profili potwierdzić przyczyny pominięć z 08B/10A.
+  Nie zmieniać scoringu ani progów w ramach tej naprawy.
+
+Osobny punkt naprawczy po 08A.R1: obsługa DevOps / Cloud. Obecny enum
+SearchProfile.Key nie zawiera tej roli. Sprawdzić rozpoznawanie stanowisk,
+klasyfikację CV, ograniczenia schematu i testy przed dodaniem profilu.
+Nie zastępować tej roli przypadkowym istniejącym kluczem.
+
+### 08B - pomiar od pobrania do rekomendacji
 
 Wykorzystać istniejące raporty `/api/admin/test/status`,
 `/api/admin/test/ingestion-metrics`, zapisane rewizje, oceny i decyzje.
@@ -80,18 +125,31 @@ poprawnych zapytań, a Remotive pominął zapytanie z powodu `RATE_LIMIT_COOLDOW
 Oba źródła wymagają dalszej diagnostyki.
 [Wyniki dostawców w odbiorze PR #73](DEPLOYMENT.md#odzyskanie-ofert-18-grudnia-2026).
 
-## 09 — więcej wartościowych źródeł
+#### Pomiar produkcyjny z 19 grudnia 2026
 
-- **09A — odbiór już istniejących integracji.** Najpierw SOLID.Jobs,
+184 automatyczne oceny konfiguracji 3 i profilu kandydata 1:
+176 NO_APPLICABLE_PROFILE, 7 EXCLUDED, 1 RECOMMENDATION.
+Jobicy odpowiada za 182 oceny; Remotive za jedną, jedna bez providera.
+Brak oczekujących i nieudanych zadań w badanym stanie, outbox pusty.
+W cyklu o 12:00 czasu polskiego 105 zwróconych ofert było duplikatami,
+Jooble zwrócił zero z dwóch poprawnych zapytań.
+Sprawdzić jedyną rekomendację, routing i blokady dostawy. Nie utożsamiać
+rekomendacji z powiadomieniem. Powtórzyć pomiar dla nowych rewizji,
+oddzielając historię od bieżącego stanu. Wspólny rejestr 08B/10A ma
+rozdzielać kalibrację i niezależną walidację według tożsamości oferty.
+
+## 09 - więcej wartościowych źródeł
+
+- **09A - odbiór już istniejących integracji.** Najpierw SOLID.Jobs,
   następnie wybrane tablice Greenhouse/Lever/Ashby rzeczywistych pracodawców
   pasujących do profili; Freelancehunt po potwierdzeniu dostępu, warunków
   i kosztów. Remote OK tylko jeśli daje nowe użyteczne wyniki.
   [Stan kontraktów i próby](PROVIDERS.md). Włączać pojedynczo, z limitami
   i deduplikacją; nie aktywować wszystkich na raz.
-- **09B — natywne alerty e-mail.** Sprawdzić dostępność alertów Just Join IT,
+- **09B - natywne alerty e-mail.** Sprawdzić dostępność alertów Just Join IT,
   No Fluff Jobs, Pracuj.pl, The Protocol, Bulldogjob, RocketJobs i alertów
   projektowych Useme/PeoplePerHour. To lista kandydatów, nie potwierdzenie
-  aktualnych możliwości każdego serwisu. Wybrać najpierw 1–2 źródła,
+  aktualnych możliwości każdego serwisu. Wybrać najpierw 1-2 źródła,
   które uzupełniają luki z 08. Użyć oficjalnego API lub zatwierdzonych
   alertów, zgodnie z warunkami dostępu, bez obchodzenia blokad.
   Przepływ: dedykowana skrzynka/etykieta → rozpoznanie wiadomości i ofert
@@ -114,15 +172,36 @@ Oba źródła wymagają dalszej diagnostyki.
   uzupełnianie opisów, ocena oraz dostawa Gmail → Discord pozostają otwarte.
   Kolejny etap: uzupełnianie treści z zatwierdzonych źródeł i istniejących
   integracji pracodawców przed oceną ofert.
-- **09C — rozszerzenie według wyników.** Kolejne źródło dopiero po
+- **09C - rozszerzenie według wyników.** Kolejne źródło dopiero po
   wykazaniu braku pokrycia. Odbiór każdego: realne poprawne odpowiedzi,
   test powtórnego pobrania, świeżość, brak istotnych regresji zasobów
   oraz nowe użyteczne oferty względem działających źródeł. Jeżeli
   próbka jest zbyt mała, nie ogłaszać sukcesu jakościowego.
 
-## 10 — trafność dopasowania
+### 09B - dalsze wykorzystanie zapisanych leadów
 
-### 10A — porównanie LEGACY i STRUCTURED_V1 na rzeczywistych ofertach
+Pomiar 19 grudnia: 740 leadów UNVERIFIED_INCOMPLETE (Indeed 208,
+Just Join IT 66, LinkedIn 259, No Fluff Jobs 207). Frazy w tytułach
+wskazują 218 leadów Java/backend/full stack i 152 dla dodatkowych
+profili; grupy mogą się pokrywać, nie są to unikalne zweryfikowane oferty.
+Próbka 24 tytułów zawiera stanowiska Junior Java i Associate Fullstack,
+także w Łodzi. Priorytet przed dodawaniem kolejnych źródeł.
+
+- Wstępnie porządkować kolejkę uzupełniania według aktywnych profili,
+  świeżości i dostępnych metadanych, bez twardego odrzucania po tytule.
+- Weryfikować aktualność, link, firmę, lokalizację i pełny opis przez
+  dozwolone źródła; brak dostępu pozostawić jawny, z ręcznym importem.
+- Sprawdzić potencjalne duplikaty w jednym portalu i między portalami
+  (np. Link Group i GFT), wykorzystując istniejące tożsamości i rewizje.
+- Uzupełniać małymi partiami z limitami, cooldown, wznowieniem i kontrolą
+  zasobów QNAP. Nie pobierać masowo wszystkich historycznych leadów.
+- Odebrać pełny przepływ Gmail -> weryfikacja -> istniejący scoring ->
+  routing -> prywatny Discord, bez podwójnych powiadomień.
+  Zmierzyć liczbę świeżych unikalnych ofert i faktycznych dostaw.
+
+## 10 - trafność dopasowania
+
+### 10A - porównanie LEGACY i STRUCTURED_V1 na rzeczywistych ofertach
 
 W [odbiorze PR #73](DEPLOYMENT.md#odbiór-produkcyjny-pr-73) potwierdzono
 działanie automatycznego zapisu ocen w produkcyjnym cyklu `STRUCTURED_V1`.
@@ -131,7 +210,7 @@ odniesienia do walidacji. Próby HOLDOUT/Independent
 nie zawierały ELIGIBLE + RELEVANT, a Top 5 HOLDOUT v2 zawierało trzy
 INELIGIBLE przy wymaganym zerze. Nie resetować tych wyników.
 
-Zebrać nową etykietowaną próbę z 08–09 (cel początkowy: 80–120 realnych
+Zebrać nową etykietowaną próbę z 08-09 (cel początkowy: 80-120 realnych
 ofert z kilku obszarów, minimum 20 ELIGIBLE + RELEVANT; gdy ich brakuje,
 najpierw poprawić zasięg). Uwzględnić PL/EN, brak wynagrodzenia,
 niejasną zdalność, poziom stanowiska, wymagania obowiązkowe, transfer
@@ -184,13 +263,13 @@ a `RECOMMENDATION` ani razu. Przyczyny wysokiego udziału
 - Ocenić kompletność danych pozyskiwanych z dokumentów kandydata,
   klasyfikację dokumentu CV DevOps Data Engineer i trafność rankingu CV.
 
-### 10B — poprawa rzeczywistych przyczyn pominięć
+### 10B - poprawa rzeczywistych przyczyn pominięć
 
-Na podstawie błędów z 10A korygować słownik PL–EN, rozpoznanie ról,
+Na podstawie błędów z 10A korygować słownik PL-EN, rozpoznanie ról,
 wymagania, interpretację lokalizacji i wynagrodzeń, scoring oraz ranking.
 Wykorzystać istniejące oceny kwalifikacji i dowodów. Nie obniżać
 wszystkich progów dla uzyskania większej liczby powiadomień.
-Wyjaśnić przy każdej rekomendacji 2–3 najważniejsze dopasowania,
+Wyjaśnić przy każdej rekomendacji 2-3 najważniejsze dopasowania,
 braki i warunki do weryfikacji. Porównać zmianę na niezależnej próbie.
 Jeśli wynik się nie poprawi, udokumentować przyczynę. Zalecenie pozostania
 przy `LEGACY` w takim przypadku pochodzi z okresu, gdy był to aktywny
@@ -198,7 +277,33 @@ tryb produkcyjny. Na produkcji działa obecnie `STRUCTURED_V1`.
 Odbiór techniczny PR #73 potwierdził zapis ocen, a walidacja jakości
 nadal wymaga porównania z `LEGACY` w 10A.
 
-### 10C — ograniczony odbiór STRUCTURED_V1
+#### 10B.R - naprawa ekstrakcji wymagań PL/EN
+
+W 184 automatycznych ocenach konfiguracji 3 i profilu 1: 109 UNKNOWN
+seniority, 62 konflikty seniority, 178 pustych list doświadczenia,
+174 pustych list umiejętności i 172 pustych list języków. To liczby
+diagnostyczne, nie odsetek błędów parsera.
+
+Dwa potwierdzone przypadki regresyjne: Logz.io Full-Stack Engineer
+(Mid-Level), batch 34, i Mindbox Fullstack Developer (Java + Angular),
+batch 106. Obie role rozpoznano jako FULL_STACK_DEVELOPER, ale profil
+Full Stack był nieaktywny. W opisach są wymagania pominięte w ekstrakcji.
+Logz.io wymaga 4+ lat komercyjnego full stack, Mindbox minimum 5 lat,
+Java 8 lub 17, Spring Boot i Angular. Nie traktować tych ofert jako
+potwierdzonych trafnych rekomendacji.
+
+- 10B.R1: sekcje wymagań PL/EN, w tym What We Look For; sprawdzić HTML.
+- 10B.R2: staż, doświadczenie komercyjne i wymagania per obszar.
+- 10B.R3: seniority stanowiska, nie osób w zespole; sprawdzić konflikt.
+- 10B.R4: wiele wymagań w akapicie, alternatywy wersji i technologii.
+- 10B.R5: wymagania językowe PL/EN bez wymyślania poziomu CEFR.
+- 10B.R6: oddzielić obowiązki, wymagania i technologie mile widziane.
+- Dodać testy regresji obu przypadków i negatywne przypadki kontrolne,
+  bez kopiowania prywatnych CV. Potwierdzić przyczyny w kodzie przed
+  zmianami; nie obniżać progów. Sprawdzić stan wyłączonej semantyki,
+  ale nie włączać jej bez pomiaru korzyści w 12A.
+
+### 10C - ograniczony odbiór STRUCTURED_V1
 
 Dopiero po zaliczeniu jakości aktywować jeden zatwierdzony profil pilotażowo,
 z prywatnym przeglądem i kontrolowanym kanałem, bez jednoczesnego
@@ -206,13 +311,11 @@ podwajania powiadomień. Porównać rzeczywiste cykle, błędy i zasoby.
 Zachować poprzednią rewizję konfiguracji, procedurę powrotu do LEGACY
 oraz historię ocen i outbox. Kolejne profile dodawać pojedynczo.
 
-## 11 — od rekomendacji do aplikacji
+## 11 - od rekomendacji do aplikacji
 
-Kolejność prac to 11C w tym tygodniu (14–20 grudnia 2026), następnie
-Application Tracking i Recruitment Tracking w 11B. Codzienna krótka lista
-z 11A pozostaje w planie, ale ma niższy priorytet.
+Priorytet etapu 11 to dobór istniejącego CV (11C.1 i 11C.2). List motywacyjny, historia aplikacji i rekrutacji, codzienna lista, ML oraz agent pozostają w planie odłożonym, bez ustalonego terminu.
 
-### 11C - Application Assistance (w tym tygodniu)
+### 11C - Application Assistance
 
 - **11C.1 - dobór CV.** Dla zapisanej oceny
   wyselekcjonowanej oferty prywatny endpoint
@@ -243,13 +346,19 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
   potwierdził automatyczny zapis ocen. [Regresja doboru CV](DEPLOYMENT.md#regresja-doboru-cv-11c1)
   utrzymała pozytywny wynik odbioru funkcjonalnego 11C.1.
 
+- Dalszy odbiór 11C.1: sprawdzić ranking istniejących siedmiu CV dla
+  Java, Full Stack, integracji, supportu, QA, analityki i przyszłego
+  DevOps. Zweryfikować klasyfikację CV DevOps Data Engineer (obecnie
+  backend) i CLOUDATUS. CV może pasować do wielu profili; dobór nie
+  zmienia scoringu i nie wymaga tworzenia nowego dokumentu.
+
 - **11C.2 - wsparcie aplikowania przez Discord.** W prywatnym powiadomieniu
   Discord wskazać wybrane CV, zalecany język
   aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
   na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).
   Uzasadnić wybór, wskazać braki względem wymagań i podać krótkie wskazówki
   do aplikacji na podstawie zatwierdzonych faktów o kandydacie.
-- **11C.3 - list motywacyjny na żądanie.** Po zaakceptowaniu oferty
+- **11C.3 - list motywacyjny na żądanie (odłożone).** Po zaakceptowaniu oferty
   przez użytkownika wygenerować gotowy,
   spersonalizowany Cover Letter do rekrutera przez istniejący mechanizm
   Discord. Korzystać wyłącznie z zatwierdzonych faktów o kandydacie, bez
@@ -258,9 +367,9 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
 - Sprawdzić, czy wsparcie oszczędza czas. Osobny panel webowy rozważyć
   tylko wtedy, gdy Discord faktycznie utrudnia pracę.
 
-### 11B - historia aplikacji i informacja zwrotna
+### 11B - historia aplikacji i informacja zwrotna (odłożone)
 
-1. **Application Tracking (kolejny wysoki priorytet).** Rozszerzyć istniejącą
+1. **Application Tracking (odłożone).** Rozszerzyć istniejącą
    decyzję [Aplikowano](MANUAL-IMPORT.md#import-i-decyzje-w-discordzie)
    o trwałą historię aplikacji z datą wysłania, firmą, stanowiskiem,
    powiązaną ofertą oraz faktycznie wykorzystanym CV i Cover Letter.
@@ -274,12 +383,12 @@ z 11A pozostaje w planie, ale ma niższy priorytet.
    aplikacji i odpowiadającymi im statusami. Rozróżniać odrzucenie oferty
    przez użytkownika, brak odpowiedzi i odrzucenie aplikacji przez pracodawcę.
 
-### 11A - codzienna krótka lista
+### 11A - codzienna krótka lista (odłożone)
 
 Zaprojektować jeden widok z najlepszymi aktualnymi ofertami, warunkami
 do sprawdzenia i osobno wskazanymi rolami awaryjnymi.
 Tryb INSTANT stosować tylko dla naprawdę mocnych, zgodnych okazji, a
-dla dziennego digestu przyjąć limit 5–10 nowych pozycji jako punkt wyjścia do uzgodnienia po teście. Unikać ponownej wysyłki tej samej oferty. Pokazać link, źródło,
+dla dziennego digestu przyjąć limit 5-10 nowych pozycji jako punkt wyjścia do uzgodnienia po teście. Unikać ponownej wysyłki tej samej oferty. Pokazać link, źródło,
 datę, lokalizację, wynagrodzenie (jeśli znane), krótkie uzasadnienie
 i przyciski decyzji. Nie włączać digestu przed jego odrębnym odbiorem.
 
@@ -303,7 +412,7 @@ przeszukiwania, nie gwarancja odpowiedzi pracodawców.
   użyć Playwright for Java, bez Selenium. Wysyłać aplikację wyłącznie po
   zatwierdzeniu jej przez użytkownika.
 
-## 12 — opcjonalna semantyka i wyszukiwanie wektorowe
+## 12 - opcjonalna semantyka i wyszukiwanie wektorowe
 
 HNSW to indeks przybliżonego wyszukiwania najbliższych wektorów, nie model
 embeddingów ani algorytm oceny dopasowania. W obecnym LEGACY
@@ -314,8 +423,8 @@ w aktywnych ścieżkach biznesowych. Indeksy zachować z uwagi na schemat
 i start Spring AI; nie przebudowywać ich teraz. Sam HNSW nie poprawi
 trafności rekomendacji ani nie obniży kosztu inferencji.
 
-- **12A — jakość reprezentacji, tylko przy wykazanej luce.** Jeśli 10
-  pokaże pomijanie parafraz, kompetencji pokrewnych lub ogłoszeń PL–EN,
+- **12A - jakość reprezentacji, tylko przy wykazanej luce.** Jeśli 10
+  pokaże pomijanie parafraz, kompetencji pokrewnych lub ogłoszeń PL-EN,
   porównać deterministyczne reguły, local-v1 i istniejący E5 na tym samym
   korpusie. [Odbiór E5](EMBEDDINGS.md#odbiór-sprzętowy-i-aktywacja)
   obejmuje zgodność CPU TS-451, limit 512 MiB, p95 do 10 s, cykl do 90 s,
@@ -324,7 +433,7 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
   i AI 05C tylko po wykazaniu dodatkowej korzyści, zatwierdzeniu kosztów
   i zakresu danych; nie wysyłać pełnego profilu, nie włączać płatnych
   usług automatycznie. Jeśli reguły wystarczą, pominąć etap.
-- **12B / 07C.1B — ewentualne wyszukiwanie wielu ofert po podobieństwie.**
+- **12B / 07C.1B - ewentualne wyszukiwanie wielu ofert po podobieństwie.**
   Przykłady: „pokaż podobne oferty do tej, na którą aplikowałem”,
   wyszukiwanie semantyczne w archiwum, dodatkowy kandydat do deduplikacji
   treści. Nie zakładać, że którakolwiek funkcja jest już potrzebna.
@@ -338,9 +447,6 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
   pochodzeniu nie mieszać, nie usuwać i nie przeliczać bez osobnej decyzji.
   [07C.1B i kryteria](pg17/README.md#kryteria-przed-pomiarem) pozostają
   NO-GO dla obecnych danych; nie obniżać kryteriów i nie aktywować
-  historycznego HNSW w ramach 08–11.
+  historycznego HNSW w ramach 08-11.
 
-Najbliższe prace prowadzić według kolejności z etapu 11. Prace nad źródłami,
-jakością danych i scoringiem zachowują kolejność 08 → 09 → 10, a pomiary
-jakości i zasięgu mogą odbywać się równolegle. Każdy etap ma mały zakres,
-mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury „na zapas”.
+Najbliższe prace: konfiguracja 08A i pomiar 08B/10A, naprawa ekstrakcji 10B.R oraz uzupełnianie Gmail 09B, rotacja 08A.R1, odbiór jakości 10A/10C i dobór CV w Discord 11C.2. DevOps oraz nowe źródła po sprawdzeniu pokrycia. Zadania niezależne mogą przebiegać równolegle. Każdy etap ma mały zakres, mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury na zapas.
