@@ -764,6 +764,36 @@ retry, limity wiadomości i klasyfikacja DevOps wymagają testów.
 Analiza statyczna, bez uruchamiania testów, API produkcyjnego i QNAP.
 Nie jest pełnym audytem wszystkich klas ani odbiorem funkcjonalnym.
 
+### 15F.2 - Pipeline, dostawa i granice bezpieczeństwa
+
+Odczyt kodu 1b1c1940, bez wykonania testów. GmailImportScheduler ma
+osobny worker, blokadę równoległego importu i cooldown Retry-After;
+nie przenosić pobierania pełnych opisów na wspólny scheduler.
+NotificationDispatcher co 5 s po zakończeniu poprzedniego wywołania
+pobiera jedną rezerwację, begin, send z canSend, settle; bez zewnętrznej
+transakcji. DiscordDelivery ma deadline 25 s, brak automatycznych retry
+HTTP, nonce bota, fingerprint dokładnego payloadu i rewizji, wyłączone
+mentions. 429 to RETRY_WAIT, niepewna dostawa UNKNOWN, sukces wymaga ID.
+Nie omijać outbox przy 11C.2. Zmiana renderowania może zmienić fingerprint
+istniejącej rezerwacji; testować retry starego payloadu po aktualizacji.
+
+OfferContentBuilder ma limit 2000 znaków, digest dzielony per profil.
+Instant skraca całość po dodaniu linku, więc rozbudowa treści może obciąć
+URL. Przyszły format powinien rezerwować miejsce na link i najważniejsze
+informacje, zachować przyciski i poprawne skracanie Unicode. Obecny tekst
+instant opisuje tryb lokalny (tokeny), co nie wyjaśnia STRUCTURED_V1.
+Zmienić opis w zakresie 11C.2, bez zmiany scoringu. Nie dodawać CV do
+publicznego kanału; prywatność kanału wymaga osobnego potwierdzenia.
+
+SecurityConfiguration: stateless, token OWNER porównywany MessageDigest,
+produkcja wymaga tokenu 32-128 znaków, domyślna odmowa, publiczne health
+GET/HEAD i POST Discord. DiscordInteractionController sprawdza Ed25519,
+czas (5 min, 30 s przyszłość), body 64 KiB, użytkownika i guild/channel;
+poza kanałem sterowania dopuszcza tylko decyzje związane z wiadomością.
+Limit jednej akcji background i czterech deferred. Zachować te granice.
+Nie potwierdzono konfiguracji kanałów, ekspozycji sieciowej ani pełnego
+bezpieczeństwa wszystkich endpointów. Dalszy audyt SQL i AI otwarty.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
