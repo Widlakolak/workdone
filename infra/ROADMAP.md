@@ -579,3 +579,54 @@ ponownej oceny, scoringu, Discord, SQL, bezpieczeństwa, AI, dokumentacji
 oraz pakiety Codex. Nie oznaczać jako ukończone bez odczytu implementacji
  i dowodów. Każdy pakiet: problem, dowód, zakres, testy, kryteria, zależności,
  ograniczenia i rollback. Otwarte decyzje oddzielić od zatwierdzonych.
+
+### 15F.0 - Wynik bazowy
+
+[Baseline offline](DEPLOYMENT.md#15f0---baseline-offline-19-grudnia-2026):
+wykonanie PASS, jakość wymaga dalszej pracy. Zachować identyczny korpus
+i osobno raportować straty przez limit TOP 5, planowanie, applicability
+i routing. Nie obniżać progów ani nie zmieniać modelu na podstawie
+syntetycznej próbki. Odbiór realnych ofert pozostaje otwarty.
+
+### 15F.3 - Kontrakt rotacji 08A.R1 (projekt do implementacji)
+
+Zatwierdzony cel: 50% logicznych prób wyszukiwania MAIN, 50% pozostałych
+aktywnych profili. Nie jest to podział liczby wyników ani gwarancja ofert.
+Proponowany kontrakt techniczny:
+
+1. Zachować istniejące filtry dostępności providera, cooldown, requestKey,
+   historię prób i deduplikację. Rozdzielić kwalifikujące się konteksty
+   na dwie pule przed limitem 64; nie dopuścić do obcięcia całej puli.
+2. W każdej puli wybierać najdawniej próbowane konteksty/profil,
+   zachowując istniejące rozstrzyganie remisów. Przy czterech slotach
+   wybrać dwa z każdej puli. Przy nieparzystym budżecie wyrównywać
+   przydział w kolejnych cyklach na podstawie trwałej historii.
+3. Wspólny requestKey wykonać raz, zapisać pokryte profile, ale zaliczyć
+   jedną próbę budżetową do puli, która wybrała zapytanie. Jeśli pula
+   nie ma kolejnego unikalnego zapytania, oddać wolny slot drugiej.
+4. Jooble: najpierw pierwsze strony wybranych grup, potem paginacja
+   w pozostałym budżecie. Zachować maks. 4 grupy, 6 HTTP, 3 strony na
+   grupę i 200 wyników. Nie zwiększać limitów ani ponawiać błędów
+   wbrew istniejącej polityce. RSS i LEGACY bez zmian.
+5. Osobno raportować planowane sloty, faktyczne próby pierwszej strony,
+   HTTP paginacji, pokryte profile, deduplikację, niewykorzystane sloty,
+   cooldown i błędy. Bez kluczy API i prywatnych kryteriów w logach.
+
+Testy odbiorowe: 2 MAIN i 6 pozostałych, budżet 4 daje 2+2 przy
+dostępnych unikalnych zapytaniach; budżety 1 i 3 wyrównują się przez
+kolejne cykle, także po restarcie. Sprawdzić brak jednej puli,
+wspólny requestKey, ponad 64 konteksty, pełne strony, limit wyników,
+cooldown, błąd historii, wyłączony profil i zmianę konfiguracji.
+Nie zaliczać niewykonanych zapytań jako prób. Przy niedostępnej historii
+nie deklarować gwarancji długookresowej; zachować bezpieczny fallback.
+Sprawdzić istniejące SearchPlannerTest i JoobleJobProviderTest przed
+dodaniem testów. Oddzielny eksperyment pojedyncza fraza vs lista
+w Jooble wymaga zgody na rzeczywiste zapytania; zero wyników nie
+potwierdza błędu składni.
+
+Odbiór produkcyjny po wdrożeniu: kilka naturalnych cykli, udział prób
+obu pul i pokrycie wszystkich dostępnych profili, bez wzrostu limitów,
+błędów i niekontrolowanego obciążenia. Dokładny sposób trwałego
+rozliczania nieparzystych slotów wymaga sprawdzenia modelu historii
+przed implementacją. Nie zatwierdzono zmiany schematu ani dodatkowych
+wywołań API. Wycofanie: poprzedni obraz i zachowana historia prób.
