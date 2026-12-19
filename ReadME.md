@@ -8,7 +8,7 @@ WorkDone to backendowy agent rekrutacyjny działający cyklicznie. Zbiera oferty
 WorkDone działa na QNAP TS-451 z PostgreSQL 17.10, pgvector 0.8.2 i Flyway V28.
 Backend po PR #73 działa od 17.12.2026. Aktywny tryb produkcyjny to
 `STRUCTURED_V1` (revision 4 / activation 5), z profilem kandydata
-version 2 / activation 2. Odbiór z 18.12.2026 potwierdził automatyczny
+version 2 / activation 2. Wcześniejszy odbiór z 18.12.2026 potwierdził automatyczny
 zapis ocen, odzyskanie 25 ofert Jobicy i działanie doboru CV z etapu 11C.1.
 [Odbiór produkcyjny PR #73](infra/DEPLOYMENT.md#odbiór-produkcyjny-pr-73).
 19.12.2026 aktywowano osiem profili bez restartu. Ręczny cykl i import
