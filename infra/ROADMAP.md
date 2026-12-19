@@ -809,3 +809,55 @@ Osobna ocena jakości roli, seniority, salary i rekomendacji; nie
 wymagać od zewnętrznego API gwarantowanej liczby wyników. Odbiór
 techniczny automatycznych batch nie zamyka odbioru jakości 10A/10C.
 Kolejny audyt: 15F.3A.4 RSS.
+
+#### 15F.3A.4 - RSS: wynik audytu i plan napraw
+
+Audyt podstawowy zakończony, pomiary w DEPLOYMENT.md. WWR transport
+i deduplikacja PASS w próbce; brak prawidłowej firmy w zapisanych
+rewizjach, niewykorzystane dane Headquarters, mało świeżych ofert.
+RemoteOK wyłączony, próbka wyłącznie historyczna. Brak batch dla RSS
+nie dowodzi awarii scoringu.
+
+- RSS-01 (P1): deterministyczne mapowanie WWR Firma: Stanowisko
+  z walidacją obu części i zachowaniem surowego tytułu w istniejących
+  danych źródłowych, jeśli kontrakt na to pozwala. Nie stosować
+  bezwarunkowo do innych feedów, nie używać nazwy portalu jako firmy.
+  Nie odtwarzać historycznych placeholderów.
+- RSS-02 (P1, zależność 10B.R): ekstrakcja Headquarters z HTML,
+  zachowanie dowodu źródłowego; oddzielić siedzibę, tryb pracy i
+  dostępność geograficzną. Obsłużyć wiele lokalizacji, aliasy krajów,
+  białe znaki, brak i konflikt danych. Nie wykluczać ani nie uznawać
+  dostępności wyłącznie na podstawie Headquarters. Bez AI i dodatkowego HTTP.
+- RSS-03 (P1): zachować URL, namespace, externalId, offer_id,
+  historię i decyzje użytkownika. Zmiana fingerprint podobieństwa
+  nie może tworzyć nowej tożsamości. Sprawdzić materialną zmianę
+  i metadata-only, powtórny import, konflikt tożsamości, claim,
+  brak duplikatów i zachowanie zabezpieczeń powiadomień.
+  Nie nadpisywać historycznych rewizji ani wprowadzać nowego schematu
+  bez wykazania potrzeby.
+- RSS-04 (P1): rozszerzyć RssJobProviderTest o fixture WWR z tytułem,
+  HTML Headquarters, wieloma krajami, brakiem/niejednoznacznym
+  prefiksem, datą i niepełnym opisem. Zachować null dla nieznanych
+  danych innych feedów i testy XML/HTTP/429/410/limitów/deduplikacji.
+  Dodać regresję zapisu na izolowanym PostgreSQL.
+- RSS-05 (P1): wspólny mechanizm kontrolowanej ponownej oceny
+  (15E.1/15F.6), nie osobny scoring RSS. Rozdzielić preview,
+  zapis oceny i dostawę; najpierw aktualne oferty, bez masowego
+  requeue i bez automatycznego odblokowania powiadomień.
+- RSS-06 (P1): mierzyć kompletność firmy, dowodów geograficznych,
+  dat, nowe/zmienione/duplikaty i świeżość per feed; oddzielić
+  brak nowych ofert od błędu transportu. Powiązać z REM-05.
+- RSS-07 (P2): porównać feed backend z szerszym zakresem kategorii
+  dopiero po naprawie mapowania i osobnej zgodzie na próbę.
+  Istniejąca deduplikacja pomija kategorie przy ogólnym feedzie,
+  wspólny limit wyników 100 może ograniczać późniejsze źródła.
+  Nie zwiększać limitów bez pomiaru.
+- RSS-08 (P2): ocenić aktualny kontrakt i dostępność RemoteOK
+  przed ewentualną reaktywacją. Historyczne 33 oferty nie dowodzą
+  bieżącej jakości. Nie włączać w ramach audytu.
+
+Odbiór: poprawne mapowanie fixture, zachowanie nieznanej eligibility
+bez zgadywania, stabilna tożsamość i idempotencja, brak regresji
+bezpieczeństwa i powiadomień, porównanie świeżych unikalnych ofert
+i pokrycia profili przy uzgodnionym budżecie. Priorytety są propozycją,
+nie zgodą na wdrożenie. Kolejny audyt: 15F.3A.5 Freelancehunt.
