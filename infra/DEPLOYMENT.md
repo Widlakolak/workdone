@@ -529,6 +529,37 @@ Preferowany mały zestaw testów pozytywnych i negatywnych zamiast
 masowego ponownego scoringu; zakres i wykonanie wymagają uzgodnienia.
 Nie zmieniono danych, konfiguracji ani limitów AI.
 
+### Diagnostyka leadów Gmail (19 grudnia 2026)
+
+Wszystkie 763 leady mają stan UNVERIFIED_INCOMPLETE. Tabela leadów
+nie zawiera daty publikacji ani pełnego opisu. Liczniki dopasowań
+poniżej dotyczą wyłącznie tytułów, kategorie mogą się nakładać.
+
+| Dostawca | Leady | Java | Backend | Full stack | Junior | Mid | Senior+ | Java Junior | Java Mid | Java bez Senior+ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| LinkedIn | 280 | 118 | 39 | 10 | 44 | 6 | 26 | 17 | 4 | 95 |
+| Indeed | 210 | 21 | 5 | 14 | 14 | 2 | 64 | 2 | 0 | 9 |
+| No Fluff Jobs | 207 | 24 | 1 | 16 | 0 | 2 | 81 | 0 | 2 | 9 |
+| Just Join IT | 66 | 25 | 1 | 9 | 10 | 1 | 3 | 4 | 0 | 23 |
+| Razem | 763 | 188 | 46 | 49 | 68 | 11 | 174 | 23 | 6 | 136 |
+
+Wszystkie leady mają niepusty tytuł. LinkedIn: 182/280 z firmą
+i 182/280 z lokalizacją; pozostałe źródła mają komplet tych pól.
+334 rekordy wiadomości: 192 PARSED, 142 NO_LEADS. 1303 wystąpienia
+leadów: 763 wstawione, 520 duplikatów, 20 konfliktów. NO_LEADS
+nie jest automatycznie błędem parsera. Jeden rekord nfj_lead_handoff
+nie potwierdza jeszcze skutecznego wzbogacenia.
+
+Wyniki uzasadniają analizę przyspieszenia 09B względem 10B.R,
+z zachowaniem niezbędnych zależności ekstrakcji. LinkedIn ma największy
+wolumen Java, Just Join IT największy udział Java bez oznaczeń Senior+
+(23/25). NFJ jest kandydatem do pierwszej próby technicznej ze względu
+na istniejący handoff. Kolejność implementacji pozostaje do uzgodnienia
+po sprawdzeniu kontraktów i dostępności źródeł. Nie znamy wieku,
+dostępności ani faktycznego dopasowania leadów; nie porównujemy ich
+bezpośrednio z siedmiodniową próbką pełnych ofert. Brak oznaczenia
+Senior+ nie potwierdza poziomu Junior/Mid.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
