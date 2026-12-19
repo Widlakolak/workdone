@@ -1070,3 +1070,48 @@ próbki uniemożliwia ranking skuteczności dostawców.
 
 Następny etap analizy: 15F.4 - projekt napraw ekstrakcji wymagań,
 z wykorzystaniem dowodów 15E i audytu źródeł. Bez programowania.
+
+#### 15F.4.1-2 - Normalizacja tekstu i słownik technologii (projekt 10B.R)
+
+Analiza statyczna wdrożonego commitu 1b1c1940. Bez wykonania testów.
+OfferText ogranicza surowy opis do 24000 znaków, 180 fragmentów,
+800 znaków na fragment; pomija urwane bloki i zachowuje znaczniki
+limitów. OfferRequirements oznacza pominięcia w sekcji obowiązkowej
+jako niejednoznaczne; ograniczenia blokują fallback roli z treści.
+- TXT-01 (P1): zmierzyć wpływ HTML na limit surowego opisu.
+- TXT-02/03 (P0): bezpieczna segmentacja niezależnych wymagań,
+  zachować zakres alternatyw, negacji, nawiasów i nagłówków.
+  Nie promować urwanego tekstu do wymagania.
+- TXT-04 (P1): diagnostyka pominięć bez logowania pełnych opisów.
+- TXT-05 (P0): regresja limitów, HTML/plain text, instrukcji w treści
+  i redakcji w istniejących ścieżkach zewnętrznych. Bez zwiększania
+  limitów lub dodatkowych wywołań AI bez pomiaru.
+
+MatchingVocabulary pl-en-v5: brak osobnych identyfikatorów Angular,
+Vaadin, Nx, NgRx, Oracle, PL/SQL, Bitbucket, SonarQube, ELK, IBM MQ,
+Liquibase, Feign, AWS, Azure, GCP, Terraform, LLM, ChatGPT, Gemini.
+Słownik wyszukiwania profili nie jest słownikiem oceny.
+JAVA_VERSION wymaga prefiksu java/jdk dla każdej wersji, nie zachowuje
+semantyki plusa. Przewidywania statyczne, nie wyniki testów.
+- VOC-01 (P0): dodać aliasy potwierdzone ofertami Mindbox i profilami
+  Java/Full Stack/Integration, rozszerzać pozostałe na podstawie
+  dowodów, nie masowo. Test granic słów i najdłuższych aliasów.
+- VOC-02 (P0): Java 8 or 17, Java 8/11/17, Java 17+, JDK 21,
+  zakresy i niejednoznaczne zapisy; nie redukować do pierwszej wersji.
+  Ustalić reprezentację i zgodność oceny CV przed implementacją.
+- VOC-03 (P0): zachować rozróżnienie exactSkill i relatedSkill.
+  Pokrewieństwo nie dowodzi spełnienia wymagania obowiązkowego.
+  Nie zakładać zgodności wersji bez jawnej reguły i dowodu.
+- VOC-04 (P1): wersjonowanie słownika i regresja ekstrakcji ofert,
+  faktów kandydata, rekomendacji CV i historycznych ocen.
+  Nie nadpisywać historii ani aktywować ponownej oceny automatycznie.
+- VOC-05 (P1): negatywne testy Java/JavaScript, SQL/PL/SQL,
+  React/React Native, krótkich aliasów JS/TS, wersji i kontekstu.
+  Zmierzyć wpływ limitu 96 trafień przed zmianą.
+
+Odbiór: rozszerzenie istniejących testów OfferRequirementsTest
+i testów dopasowania; niezależne wymagania zachowane nawet przy
+nierozpoznanej części zdania, niejednoznaczność jawna, brak nowych
+fałszywych hard exclusions. Bez nowego silnika i bibliotek.
+Następny krok 15F.4.3: obowiązkowe, preferowane i alternatywne
+wymagania, w tym przypadek groups == null z oferty Mindbox.
