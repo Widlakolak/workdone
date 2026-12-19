@@ -861,3 +861,38 @@ bez zgadywania, stabilna tożsamość i idempotencja, brak regresji
 bezpieczeństwa i powiadomień, porównanie świeżych unikalnych ofert
 i pokrycia profili przy uzgodnionym budżecie. Priorytety są propozycją,
 nie zgodą na wdrożenie. Kolejny audyt: 15F.3A.5 Freelancehunt.
+
+#### 15F.3A.5 - Freelancehunt: przygotowanie odbioru
+
+Audyt statyczny i odczytowy zakończony. Dostawca wyłączony, brak
+historii projektów i rezerwacji. Nie traktować jako awarii.
+
+- FH-01 (P1 przed aktywacją): potwierdzić aktualny kontrakt API v2,
+  uprawnienia konta, warunki dostępu i limity; token wyłącznie
+  w istniejącym mechanizmie sekretów. Osobna zgoda na próbę HTTP.
+- FH-02 (P1): potwierdzić taksonomię skillIds i dobrać wariant
+  Java/backend, integracje/automatyzacja, SQL i QA. Nie zgadywać ID,
+  nie odpytywać taksonomii dla każdego projektu. Zachować GLOBAL,
+  LEGACY i istniejące limity; nie tworzyć zapytań per profil bez pomiaru.
+- FH-03 (P1): zweryfikować istniejące testy offline oraz regresję
+  budżetu projektu, dostępności, wygaśnięcia, Plus/personal,
+  nieznanych flag, deduplikacji, restartu i Retry-After.
+  Sprawdzić wszystkie trasy powiadomień, także ponowną ocenę
+  i dostawę po upływie terminu. Nie obchodzić ograniczeń dostępu.
+- FH-04 (P1): uzgodnić odrębne kryteria ekonomiczne projektu
+  (budżet, zakres, szacowany nakład pracy, koszty, waluta).
+  Nie stosować minimum pensji etatowej do budżetu projektu,
+  nie wyliczać stawki godzinowej bez wiarygodnych godzin.
+  ProposalCount jako informacja, nie automatyczne wykluczenie.
+- FH-05 (P2): po spełnieniu powyższych warunków i osobnej zgodzie
+  wykonać ograniczony odbiór API, następnie kontrolowany import
+  i ocenę. Zacząć od jednej strony i maks. 10 projektów jako
+  proponowanego budżetu próby; nie zwiększać obecnych limitów.
+  Mierzyć unikalne dostępne projekty, kompletność, dopasowanie
+  i zasoby QNAP. W razie problemu pozostawić dostawcę wyłączonego.
+
+Odbiór: potwierdzony dostęp, poprawne mapowanie i izolacja od etatów,
+brak ujawnienia sekretów, brak dostawy niedostępnych projektów,
+testy offline i kontrolowany pomiar produkcyjny. Bez automatycznego
+składania ofert. Priorytety i budżet próby są propozycją.
+Kolejny audyt: 15F.3A.6 LinkedIn.
