@@ -630,3 +630,44 @@ błędów i niekontrolowanego obciążenia. Dokładny sposób trwałego
 rozliczania nieparzystych slotów wymaga sprawdzenia modelu historii
 przed implementacją. Nie zatwierdzono zmiany schematu ani dodatkowych
 wywołań API. Wycofanie: poprzedni obraz i zachowana historia prób.
+
+### 15F.3A - Audyt wszystkich źródeł przed implementacją
+
+Rozszerzenie diagnostyki zatwierdzone 19 grudnia 2026. Najpierw
+wykorzystać istniejące integracje, bez dodawania nowych portali.
+Rozróżniać dostępność transportu, skuteczność zapytań, kompletność
+treści, aktualność, deduplikację, ocenę i dostawę rekomendacji.
+
+| Etap | Zakres |
+| --- | --- |
+| 15F.3A.1 | Jooble: kontrakt API, frazy pojedyncze i listy, lokalizacja, totalCount, mapowanie odpowiedzi |
+| 15F.3A.2 | Remotive: cooldown, limity, format dat publikacji |
+| 15F.3A.3 | Jobicy: parametry wyszukiwania i pokrycie Junior/Mid |
+| 15F.3A.4 | RSS: każdy skonfigurowany kanał, w tym RemoteOK, jeśli aktywny |
+| 15F.3A.5 | Freelancehunt: harmonogram, dostępność, zapytania i wyniki |
+| 15F.3A.6 | LinkedIn: kompletność leadów i dozwolone pozyskanie opisów |
+| 15F.3A.7 | Just Join IT: kompletność leadów i dozwolone pozyskanie opisów |
+| 15F.3A.8 | No Fluff Jobs: parser, handoff i automatyzacja pełnej treści |
+| 15F.3A.9 | Indeed: kompletność leadów i dozwolone pozyskanie opisów |
+| 15F.3A.10 | Porównanie źródeł i decyzje o kolejności napraw |
+
+Dla każdego źródła zapisać wersję kodu, konfigurację bez sekretów,
+okno obserwacji, próby, odpowiedzi, błędy, cooldown, liczbę wyników,
+unikalne oferty, kompletność treści i dat oraz wyniki oceny.
+Brak pomiaru oznaczać jako niezweryfikowany, nie jako zero.
+Oddzielać brak nowych ofert od braku wyników i od duplikatów.
+
+Jooble: proponowana próba kontrolowana J1 Java/Poland, J2 Java
+Developer/Poland, J3 Java Developer, Java Backend Developer/Poland,
+J4 Java Developer/Łódź, J5 Java Developer bez lokalizacji (jeżeli
+kontrakt dopuszcza), J6 rzeczywiste zapytanie aplikacji. Najpierw
+sprawdzić kontrakt i kod. Porównać status HTTP, totalCount, liczbę
+elementów i czas, zmieniając jeden parametr względem odpowiedniej
+próby bazowej. Maksymalnie sześć żądań po osobnej zgodzie, w ramach
+dostępnego limitu; przerwać przy błędzie lub cooldown. Bez zapisu
+ofert, AI, ingestion i ujawniania klucza. Nie zakładać, że przecinek
+oznacza OR ani że brak wyników dowodzi błędu API.
+
+Najpierw analiza statyczna wszystkich źródeł, potem potrzebne
+kontrolowane pomiary. Wyniki w DEPLOYMENT.md. Nie zmieniać kodu,
+konfiguracji produkcyjnej ani harmonogramów w fazie diagnostyki.
