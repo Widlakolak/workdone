@@ -945,3 +945,39 @@ Priorytety proponowane. Szczegóły schematu, dostęp zewnętrzny,
 budżet prób i polityka zmian metadanych do osobnej akceptacji.
 Nie zatwierdzono migracji ani zwiększenia limitów.
 Kolejny audyt: 15F.3A.7 JustJoinIT.
+ 
+#### 15F.3A.7 - JustJoinIT
+
+66 leadów, 25 Java, kompletne podstawowe metadane. 75 pobrań
+NO_LEADS w 15 przebiegach, brak nowych leadów. Próbka EML zawiera
+4 oferty zgodne strukturalnie z parserem v1, wszystkie obecne w bazie.
+Przyczyna braku nowych leadów niepotwierdzona.
+
+- JJ-01 (P0 diagnostyki źródła): sprawdzić istniejące testy, odtworzyć
+  zanonimizowany HTML rzeczywistej wiadomości w Jsoup i pełnej ścieżce
+  Gmail format=full. Rozróżnić brak kart, niepoprawne URL, konflikt
+  wewnątrz wiadomości, limit i kodowanie. Quoted-printable tylko hipoteza;
+  potwierdzić kontrakt API przed zmianą dekodowania. Odbiór: 4 oczekiwane
+  slugi z próbki, wyjaśniona przyczyna lub jawnie otwarta diagnoza.
+  Ewentualna ograniczona próba API po osobnej zgodzie, bez zapisu treści,
+  tokenów i prywatnych identyfikatorów w logach lub repozytorium.
+- JJ-02 (P1, zależne od JJ-01): naprawić wyłącznie potwierdzony problem,
+  zachować walidację URL, nadawcy, limity i obsługę starszych formatów.
+- JJ-03 (P1, warunkowe): po naprawie zaplanować wersjonowanie parsera,
+  odzyskanie NO_LEADS, zgodność kursora i idempotencję; zachować historię,
+  nie usuwać rekordów ani nie zwiększać limitów bez pomiaru GM-05.
+- JJ-04 (P1, 09B): pełne opisy przez potwierdzony dozwolony dostęp,
+  reuse wzorca handoff NFJ; zachować tożsamość slugów.
+- JJ-05 (P1, 10B.R): regresje Medior, konflikt Senior w tytule/Mid
+  w metadanych, języki w tytule, Krakow/Kraków; najpierw sprawdzić
+  istniejące mechanizmy, nie zakładać braków bez testu.
+- JJ-06 (P1, 09B): rozważyć dodatkowe metadane alertu (salary, waluta,
+  tryb, umowa, seniority, days-left, kategoria slug) jako obserwacje
+  do priorytetyzacji. Nie utożsamiać preferencji alertu z ofertą,
+  nie wymyślać okresu/podstawy wynagrodzenia ani daty publikacji.
+  Test braku pensji, sprzecznego seniority, powtórzenia i aktualizacji
+  obserwacji, zachować UNVERIFIED_INCOMPLETE do pełnej weryfikacji.
+  Wspólny model z GM-01/03, bez osobnego silnika dopasowania.
+
+Priorytety proponowane. Nie zatwierdzono migracji, zmian limitów ani
+naprawy dekodowania. Kolejny audyt: 15F.3A.8 No Fluff Jobs.
