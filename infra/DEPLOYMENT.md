@@ -794,6 +794,30 @@ Limit jednej akcji background i czterech deferred. Zachować te granice.
 Nie potwierdzono konfiguracji kanałów, ekspozycji sieciowej ani pełnego
 bezpieczeństwa wszystkich endpointów. Dalszy audyt SQL i AI otwarty.
 
+### 15F.0 - Baseline offline (19 grudnia 2026)
+
+Izolowany worktree main a64b240, Java 21. Polecenie
+`gradlew.bat offlineMatchingEvaluation semanticHashBenchmark --no-daemon --console=plain`
+zakończone BUILD SUCCESSFUL w 26 s, 7/7 zadań wykonanych.
+Ostrzeżenia deprecated API w SemanticWorkerClient i JustJoinLeadPreviewTest,
+oraz unchecked operations w drugim pliku. Bez zmian kodu.
+Zgodność backendu z wdrożonym 1b1c1940 niepotwierdzona wynikiem git diff.
+
+Raport matching-quality-v1: 22 syntetyczne przypadki, konfiguracja i
+kandydat v1, pięć profili. TOP 5: cztery trafne, jeden niejednoznaczny.
+Pominięto 7/11 wartościowych przypadków: trzy przez limit raportu,
+dwa przez planowanie, jeden przez applicability, jeden przez routing.
+Brak błędnych twardych wykluczeń (0/15), średnie coverage 73,2%.
+Porównanie 15 ofert zatrudnienia: LEGACY 0/5 wartościowych,
+STRUCTURED_V1 4/5; oba bez INSTANT. NO_REAL_OFFER_MEASUREMENT.
+Nie utożsamiać wyniku z jakością produkcyjnej konfiguracji v4.
+Macierz semantyczna: 40 przypadków po pięć wartości, zakres 0-0,6682.
+Bez etykiet oczekiwanych dopasowań nie oceniać recall ani zmieniać progów.
+Raport opportunity coverage i niezależna ewaluacja realnych ofert
+pozostają do pełnego odczytu. Nie uruchamiano liveTest.
+CI run 50520295956 zakończony sukcesem, w tym testy PG17 i próba
+migracji; nie jest to wynik nowych zadań offline.
+
 ## Ponowne potwierdzenie dostępu AI
 
 Wersją potwierdzenia jest `NO_COST_VERIFIED_AT` z dokładnością do sekundy UTC.
