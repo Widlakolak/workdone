@@ -25,12 +25,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.List;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
@@ -88,6 +92,53 @@ class GmailReadOnlyClientTest {
         getMessage("m3", "Label_1", multipart(SENDER, external));
         assertThat(client.probe(tokenFile(SCOPE), 3))
                 .isEqualTo(new GmailReadOnlyClient.Report(3, 0, 2, 1, 0, 0, 0, false));
+        server.verify();
+    }
+
+    @Test
+    void importsFourJustJoinItCardsFromDecodedFullPayloadEvenWhenAllLeadsAreKnown() throws Exception {
+        String fixture;
+        try (var input = getClass().getResourceAsStream("/email/justjoinit-four-cards.html")) {
+            fixture = new String(Objects.requireNonNull(input).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var parser = new JustJoinItAlertParser();
+        String sender = "no-reply@justjoin.it";
+        var expected = List.of("fixture-job-1", "fixture-job-2", "fixture-job-3", "fixture-job-4");
+        var direct = parser.parseCompleted(sender, fixture).orElseThrow();
+        assertThat(direct.outcome()).isEqualTo(EmailAlertParser.Outcome.PARSED);
+        assertThat(direct.leads()).extracting(EmailAlertParser.Lead::externalId).containsExactlyElementsOf(expected);
+        assertThat(direct.leads()).allSatisfy(lead -> {
+            assertThat(lead.sourceUrl()).isEqualTo("https://justjoin.it/job-offer/" + lead.externalId());
+            assertThat(lead.title()).isNotBlank();
+            assertThat(lead.company()).isEqualTo("Fixture Łódź");
+            assertThat(lead.location()).isEqualTo("Fixture Łódź");
+        });
+
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(BASE + "/messages?labelIds=Label_1&q=from%3Ano-reply%40justjoin.it+OR+from%3Ajobs%40hello.justjoin.it"
+                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken", "{\"messages\":[{\"id\":\"fixture-jj\"}]}");
+        var payload = html(fixture);
+        var headers = payload.withArray("headers");
+        headers.addObject().put("name", "From").put("value", sender);
+        // EML had this header. The mock explicitly supplies already decoded HTML, not a captured API response.
+        headers.addObject().put("name", "Content-Transfer-Encoding").put("value", "quoted-printable");
+        getMessage("fixture-jj", "Label_1", payload);
+
+        var store = mock(JdbcEmailAlertStore.class);
+        var key = JdbcEmailAlertStore.MessageKey.forGmail("synthetic", "fixture-jj", parser.version(), "justjoinit");
+        when(store.complete(any(), any())).thenAnswer(invocation -> {
+            assertThat(invocation.<JdbcEmailAlertStore.MessageKey>getArgument(0)).isEqualTo(key);
+            var alert = invocation.<EmailAlertParser.CompletedAlert>getArgument(1);
+            assertThat(alert.providerNamespace()).isEqualTo("justjoinit");
+            assertThat(alert.outcome()).isEqualTo(EmailAlertParser.Outcome.PARSED);
+            assertThat(alert.leads()).isEqualTo(direct.leads());
+            return new JdbcEmailAlertStore.Completion(true,
+                    new JdbcEmailAlertStore.ProcessingResult(alert.outcome(), 4, 0, 4, 0, 0));
+        });
+        var report = GmailImportPass.importOnce(new GmailAlertImporter(client, store), parser, tokenFile(SCOPE),
+                "synthetic", temp.resolve("cursor"));
+        assertThat(report).isEqualTo(new GmailAlertImporter.Report(1, 1, 0, 1, 0, 0, 1, 0, 0, 4, 0, 4, 0, 0, 0, 0));
         server.verify();
     }
 
