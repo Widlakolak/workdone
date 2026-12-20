@@ -1391,3 +1391,58 @@ Następny etap 15F.4.10 - testy regresyjne.
 Uzupełnienie 15F.4.8 (GEO-06): FULLY_REMOTE wykrywa konflikt
 z obowiązkowymi dniami, lecz sam nie dodaje REMOTE; test jawnej
 deklaracji fully remote w środku zdania, negacji i kontekstu.
+
+#### 15F.4.10 - Macierz regresji i odbiór napraw ekstrakcji
+
+Inwentaryzacja metod testowych wdrożonego 1b1c1940:
+AssessmentEngineTest 29, OfferRequirementsTest 28,
+EligibilityEvaluatorTest 23, QualificationTest 15,
+SalaryEligibilityTest 12, ProfileApplicabilityTest 11,
+RoleRecognitionTest 9, ApprovedEvidenceTest 8.
+Razem 135 metod, nie pomiar coverage ani wynik wykonania.
+Rozszerzać istniejące testy, nie dublować ich bez potrzeby.
+
+- REG-01 (P0): TXT/VOC/REQ/EXP/LNG/EDU w OfferRequirementsTest,
+  QualificationTest i ApprovedEvidenceTest. Zachować istniejące
+  AND/OR, negacje, limity, ochronę instrukcji, scalanie okresów
+  i niepewność dat. Dodać niezależne fakty w złożonej klauzuli.
+- REG-02 (P0): SEN/GEO w EligibilityEvaluatorTest; SAL w
+  SalaryEligibilityTest i FreelanceEligibilityTest. Granice,
+  brak danych, sprzeczności, alternatywy, pochodzenie i jednostki.
+- REG-03 (P0): ROLE w RoleRecognitionTest i ProfileApplicabilityTest.
+  Aktywne/wyłączone profile, target, Java vs inny stack, wielorole,
+  słabe sygnały i fallback. Nie zmieniać polityki bez uzgodnienia.
+- REG-04 (P0): AssessmentEngineTest: pełny przepływ dowodów,
+  applicability, eligibility, qualification, scoring i routing.
+  Brak dowodu nie jest potwierdzeniem ani automatycznym odrzuceniem.
+  Nie promować nierozstrzygniętego obowiązkowego wymagania przez
+  semantic score. Zachować blokady ręczne i emergency.
+- REG-05 (P0): przypadki regresji Mindbox, Databento L1, GitLab
+  Python, Logz.io Java/Kotlin, JJIT Medior, WWR Headquarters,
+  Indeed estimated, Freelancehunt budget. Zanonimizowane fixture,
+  jawne oczekiwane fakty i niepewność; nie przypisywać etykiety
+  trafności na podstawie samego tytułu. Bez live API.
+- REG-06 (P1): CvRecommendationTest i notificationPostgresTest:
+  zgodność dowodu z konkretną rewizją CV, brak wymyślonych faktów,
+  aktualność oceny i zachowanie blokad dostarczenia. Bez wysyłki.
+- REG-07 (P0): przed i po implementacji uruchomić istniejące test
+  oraz odpowiednie izolowane zadania CI (aiBudgetPostgresTest,
+  notificationPostgresTest, gmailIndeedPostgresTest), bootJar
+  i postgresFixtures zgodnie z zakresem. offlineMatchingEvaluation
+  i semanticHashBenchmark porównać z baseline 15F.0 przy identycznym
+  corpus/config/asOf; nie traktować syntetycznej próbki jako
+  pomiaru realnej trafności. Osobno offlineRealMatchingEvaluation
+  po przygotowaniu niezależnych danych i validateIndependentInputs.
+- REG-08 (P0): kryterium odbioru każdej paczki: istniejące testy
+  przechodzą, nowe testy potwierdzają oczekiwane fakty i wynik,
+  brak nowych błędnych hard exclusions w uzgodnionych fixture,
+  brak utraty niezależnych obowiązkowych wymagań, brak dodatkowych
+  wywołań AI, brak zmian historii i polityki bez zgody.
+  Raportować różnice wyników, nie wymagać identycznych score dla
+  naprawionych przypadków. Testy integracyjne na izolowanej PG17.
+
+Nie uruchomiono testów w tym etapie. Inwentaryzacja nazw metod
+nie potwierdza pełnego pokrycia asercjami; Codex ma przeczytać
+istniejące testy przed rozszerzeniem. Priorytety proponowane.
+Bez kodowania, migracji, requeue, zmian produkcji i powiadomień.
+Następny etap 15F.4.11 - konsolidacja dokumentacji.
