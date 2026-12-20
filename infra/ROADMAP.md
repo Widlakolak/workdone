@@ -1397,9 +1397,10 @@ deklaracji fully remote w środku zdania, negacji i kontekstu.
 Inwentaryzacja metod testowych wdrożonego 1b1c1940:
 AssessmentEngineTest 29, OfferRequirementsTest 28,
 EligibilityEvaluatorTest 23, QualificationTest 15,
-SalaryEligibilityTest 12, ProfileApplicabilityTest 11,
+SalaryEligibilityTest 12, ProfileApplicabilityTest 12,
 RoleRecognitionTest 9, ApprovedEvidenceTest 8.
-Razem 135 metod, nie pomiar coverage ani wynik wykonania.
+Razem 136 metod oznaczonych adnotacjami testowymi w ośmiu klasach,
+w tym parametryzowane; nie pomiar coverage, liczba wywołań ani wynik wykonania.
 Rozszerzać istniejące testy, nie dublować ich bez potrzeby.
 
 - REG-01 (P0): TXT/VOC/REQ/EXP/LNG/EDU w OfferRequirementsTest,
@@ -1425,13 +1426,17 @@ Rozszerzać istniejące testy, nie dublować ich bez potrzeby.
 - REG-06 (P1): CvRecommendationTest i notificationPostgresTest:
   zgodność dowodu z konkretną rewizją CV, brak wymyślonych faktów,
   aktualność oceny i zachowanie blokad dostarczenia. Bez wysyłki.
-- REG-07 (P0): przed i po implementacji uruchomić istniejące test
-  oraz odpowiednie izolowane zadania CI (aiBudgetPostgresTest,
-  notificationPostgresTest, gmailIndeedPostgresTest), bootJar
-  i postgresFixtures zgodnie z zakresem. offlineMatchingEvaluation
-  i semanticHashBenchmark porównać z baseline 15F.0 przy identycznym
-  corpus/config/asOf; nie traktować syntetycznej próbki jako
-  pomiaru realnej trafności. Osobno offlineRealMatchingEvaluation
+- REG-07 (P0): odtworzyć regresję na aktualnym main przed poprawką,
+  lokalnie uruchomić testy adekwatne do zmienionego kodu i potrzebne
+  kontrole kompilacji. Przy zmianach persystencji, migracji lub
+  współbieżności odpowiednie testy izolowanej PG17. Zadania
+  aiBudgetPostgresTest, notificationPostgresTest, gmailIndeedPostgresTest,
+  bootJar i postgresFixtures stosować zgodnie z zakresem; pełny test
+  i standardowy build Docker w CI. Nie powtarzać zaliczonych kontroli
+  bez zmiany kodu. offlineMatchingEvaluation i semanticHashBenchmark
+  porównać z baseline 15F.0 przy identycznym corpus/config/asOf,
+  w zakresie zmiany lub odbioru zintegrowanego; nie traktować syntetycznej
+  próbki jako pomiaru realnej trafności. Osobno offlineRealMatchingEvaluation
   po przygotowaniu niezależnych danych i validateIndependentInputs.
 - REG-08 (P0): kryterium odbioru każdej paczki: istniejące testy
   przechodzą, nowe testy potwierdzają oczekiwane fakty i wynik,
@@ -1446,3 +1451,101 @@ nie potwierdza pełnego pokrycia asercjami; Codex ma przeczytać
 istniejące testy przed rozszerzeniem. Priorytety proponowane.
 Bez kodowania, migracji, requeue, zmian produkcji i powiadomień.
 Następny etap 15F.4.11 - konsolidacja dokumentacji.
+
+#### 15F.4.11 - Konsolidacja pakietów wykonawczych 10B.R
+
+Projekt ekstrakcji 15F.4.1-10 zakończony. Szczegóły i przypadki
+odbioru pozostają w tych sekcjach; poniższa kolejka przypisuje
+zadania do pakietów, nie tworzy drugiej listy napraw. Status:
+do implementacji po uzgodnieniu; brak zmian w kodzie i aktywnej
+konfiguracji. Punkt odniesienia 1b1c1940, przed pracą sprawdzić main
+i istniejące PR, aby nie powielać już wykonanych zmian.
+
+| Pakiet | Identyfikatory | Cel i zależności |
+| --- | --- | --- |
+| 10B.R-A | TXT-01-05, VOC-01-05, REQ-01-05 (R1/R4/R6) | Normalizacja, słownik i niezależność klauzul; fundament B/C. Najpierw odtworzyć Mindbox. |
+| 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Zakres stażu, jawne wymagania i dowody kandydata; po A, bez zmiany polityki kwalifikacji. |
+| 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Poziom stanowiska, rozpoznanie roli i stosowalność profilu; po A, z regresją kwalifikacji z B. |
+| 10B.R-D | GEO-01-06 | Pochodzenie lokalizacji, zakres i obecność w biurze; korzysta z segmentacji A. |
+| 10B.R-E | SAL-01-06 | Pochodzenie, porównywalność i alternatywy wynagrodzenia; korzysta z segmentacji A. |
+
+Kolejność A -> B/C -> D/E jest proponowana; D/E mogą być niezależne
+po uzgodnieniu wspólnego kontraktu tekstu i metadanych. Wydzielić
+mniejsze PR, jeżeli zadanie łączy zmianę reprezentacji danych
+z oceną lub dotyczy kilku mapperów. Nie rozpoczynać kilku zmian
+tego samego parsera równocześnie. REG-01-08 są wspólnymi kryteriami
+każdego pakietu, a nie osobnym dużym PR z powielonymi testami.
+SEN-01 i ROLE-06 można zacząć od diagnostyki odczytowej; nie
+wymagają wcześniejszego requeue. GEO-02 i SAL-01 uzgodnić z 09B
+oraz mapperami dostawców, bez osobnego mechanizmu dla portali.
+GEO-06 obejmuje również przypadek FULLY_REMOTE z 15F.4.9.
+
+Minimalny zakres lokalnej regresji (z katalogu backend, Gradle
+wrapper; nazwy klas potwierdzone w 1b1c1940):
+
+- A: OfferRequirementsTest, QualificationTest, RoleRecognitionTest,
+  AssessmentEngineTest; wspólne testy zgodności słownika z CV
+  i faktami kandydata, jeśli zmienia się ich normalizacja.
+- B: OfferRequirementsTest, QualificationTest, ApprovedEvidenceTest,
+  AssessmentEngineTest, CvRecommendationTest.
+- C: RoleRecognitionTest, ProfileApplicabilityTest, EligibilityEvaluatorTest,
+  AssessmentEngineTest, CvRecommendationTest.
+- D: EligibilityEvaluatorTest, FreelanceEligibilityTest,
+  AssessmentEngineTest i testy zmienionych mapperów.
+- E: SalaryEligibilityTest, FreelanceEligibilityTest,
+  AssessmentEngineTest i testy zmienionych mapperów.
+
+Przykład selekcji dla A:
+`./gradlew test --tests '*OfferRequirementsTest' --tests '*QualificationTest' --tests '*RoleRecognitionTest' --tests '*AssessmentEngineTest'`.
+Dopasować listę do faktycznego diffu. Nazwy zadań offline i PG
+potwierdzone w backend/build.gradle.kts: REG-07. Nie uruchamiać
+liveTest ani importów Gmail jako regresji parsera. Pełny test i build
+Docker w CI; po zmianach danych odpowiednie izolowane testy PG17.
+Nie czekać na CI w pętli. Nie scalać ani nie wdrażać bez polecenia.
+
+Przed zmianą zachowania:
+
+- Obecne testy celowo odrzucają zapis `8-12k PLN` (w fixture zapis
+  z półpauzą) jako INVALID. SAL-02 ma rozszerzyć obsługę dopiero po
+  ustaleniu znaczenia wspólnego przyrostka i jednostki; bez dopisywania
+  umowy, podstawy lub okresu. Konwencja WEEKLY oraz nakład pracy
+  freelance pozostają do uzgodnienia.
+- Ogólny tytuł Software Developer i pojedyncza wzmianka Java nie
+  dowodzą roli backend; ROLE-01 ma wymagać dodatkowego dowodu,
+  a ROLE-04 nie zmieniać obecnego zakresu FULL_STACK bez decyzji.
+- Jawny mierzalny zamiennik dyplomu (np. 3 lata doświadczenia)
+  ma już regresję. EDU-01 rozszerza przypadki ekstrakcji i nie
+  znosi ochrony przed nieudokumentowanym stażem.
+- VOC-02, LNG-01 i EXP-03: uzgodnić reprezentację wersji, opisowej
+  biegłości i praktycznego doświadczenia z Qualification oraz
+  zatwierdzonymi faktami, bez automatycznych zmian historii.
+- EXP-05: tolerancja niedoboru stażu pozostaje decyzją o polityce,
+  nie naprawą parsera. Nie zmieniać bramek i wag scoringu.
+- GEO-01: przecięcie zakresów tylko dla dowodów opisujących
+  kompatybilne ograniczenia; GEO-03: brak automatycznego przeliczenia
+  80/20 bez potwierdzonego kierunku i podstawy czasu.
+- Brak danych, nierozpoznana treść i potwierdzona sprzeczność pozostają
+  różnymi stanami. Nie zmieniać decyzji o powiadomieniach ani domyślnie
+  odblokowywać ofert do INSTANT.
+
+Odbiór zintegrowany:
+
+1. Fixture z REG-05 służą do reprodukcji błędów, nie są niezależną
+   próbą jakości. Dla każdej wskazać źródło dowodu, oczekiwane fakty,
+   niepewność, applicability, eligibility i qualification.
+2. Porównać baseline 15F.0 na identycznych danych, osobno mierzyć
+   utracone wymagania, błędne wykluczenia, brak stosowalnego profilu,
+   rekomendacje i routing. Zachować rozdzielenie MAIN i pozostałych.
+3. Niezależny odbiór 10A/10C wymaga nowych, etykietowanych, aktualnych
+   pełnych opisów, nie samych tytułów i nie fixture użytych do naprawy.
+   15F.6: preview ponownej oceny z różnicami przed osobną zgodą na zapis.
+4. 09B można projektować równolegle; odbiór scoringu pełnych opisów
+   po ich pozyskaniu i naprawie ekstrakcji. 11C.2 pozostaje osobnym
+   odbiorem rekomendacji CV i dostawy.
+
+Nie wykonano testów aplikacji ani pomiarów produkcyjnych. Ponownie
+policzono adnotacje testowe ośmiu klas: 136, nie 135; poprawiono
+inwentaryzację 15F.4.10 oraz REG-07 zgodnie z AGENTS.md.
+Kolejny etap analizy 15F.5 - pozyskiwanie pełnych treści ofert
+z leadów Gmail w ramach 09B. Bez obchodzenia ograniczeń dostępu,
+bez masowego pobierania i bez zmian produkcji.
