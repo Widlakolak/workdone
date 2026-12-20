@@ -956,25 +956,23 @@ Kolejny audyt: 15F.3A.7 JustJoinIT.
 66 leadów, 25 Java, kompletne podstawowe metadane. 75 pobrań
 NO_LEADS w 15 przebiegach, brak nowych leadów. Próbka EML zawiera
 4 oferty zgodne strukturalnie z parserem v1, wszystkie obecne w bazie.
-Przyczyna braku nowych leadów niepotwierdzona.
+Ten odczyt poprzedza wynik C01 z 20.12.2026.
 
-- JJ-01 (P0 diagnostyki źródła): sprawdzić istniejące testy, odtworzyć
-  zanonimizowany HTML rzeczywistej wiadomości w Jsoup i pełnej ścieżce
-  Gmail format=full. Rozróżnić brak kart, niepoprawne URL, konflikt
-  wewnątrz wiadomości, limit i kodowanie. Quoted-printable tylko hipoteza;
-  potwierdzić kontrakt API przed zmianą dekodowania. Odbiór: 4 oczekiwane
-  slugi z próbki, wyjaśniona przyczyna lub jawnie otwarta diagnoza.
-  Ewentualna ograniczona próba API po osobnej zgodzie, bez zapisu treści,
-  tokenów i prywatnych identyfikatorów w logach lub repozytorium.
-  C01: parser v1 zwraca cztery oczekiwane slugi z odkodowanego EML
-  oraz jego zanonimizowanej struktury. Brak powiązania próbki z NO_LEADS
-  i rzeczywistej odpowiedzi Gmail format=full. Diagnoza otwarta;
-  C02/JJ-02/JJ-03 pozostają wstrzymane. [Wynik C01](DEPLOYMENT.md#c01---diagnostyka-justjoinit).
-- JJ-02 (P1, zależne od JJ-01): naprawić wyłącznie potwierdzony problem,
+- JJ-01 (C01) zakończone z udokumentowanymi ograniczeniami. Kontrola
+  parsera i ścieżki Gmail format=full zwróciła cztery oczekiwane slugi
+  na zanonimizowanym materiale. Skan produkcyjny doszedł do końca
+  i usunął kursor. Wszystkie 11 wiadomości pobranych po zakończeniu skanu
+  miało wynik PARSED. Przyczyny historycznych NO_LEADS nie ustalono
+  dla wszystkich przypadków. [Wynik C01](DEPLOYMENT.md#c01---diagnostyka-justjoinit).
+- JJ-02 (P1, warunkowe): wznowić po potwierdzeniu problemu w aktualnych
+  alertach ofertowych. Naprawić wyłącznie potwierdzony problem,
   zachować walidację URL, nadawcy, limity i obsługę starszych formatów.
 - JJ-03 (P1, warunkowe): po naprawie zaplanować wersjonowanie parsera,
   odzyskanie NO_LEADS, zgodność kursora i idempotencję; zachować historię,
   nie usuwać rekordów ani nie zwiększać limitów bez pomiaru GM-05.
+  Priorytetem są aktualne oferty pracy, na które kandydat może jeszcze
+  aplikować. Obsługa historycznych szablonów wyłącznie w celu odzyskania
+  starych ogłoszeń jest poza bieżącym zakresem.
 - JJ-04 (P1, 09B): pełne opisy przez potwierdzony dozwolony dostęp,
   reuse wzorca handoff NFJ; zachować tożsamość slugów.
 - JJ-05 (P1, 10B.R): regresje Medior, konflikt Senior w tytule/Mid
@@ -1046,14 +1044,14 @@ Kolejny audyt: 15F.3A.9 Indeed.
 Audyt podstawowy 15F.3A.1-10 zakończony. Odbiór jakości i implementacja
 pozostają otwarte. Proponowana kolejność, bez zgody na wdrożenie:
 
-1. Diagnostyka JJ-01, kontrakt regionalny Jooble i daty REM-01.
+1. Kontrakt regionalny Jooble i daty REM-01. Diagnostyka JJ-01 zakończona.
    Nie blokować całej ścieżki 09B przez oczekiwanie na Remotive.
 2. 08A.R1 i Jooble: podział 50/50, pojedyncze frazy, wspólne limity,
    deduplikacja i testy wielocyklowe. Zachować GLOBAL/RSS/LEGACY.
 3. 10B.R: ekstrakcja wymagań, roli, seniority, geografii, języków,
    alternatyw i wynagrodzenia. Regresje Mindbox, Jobicy, JJIT/NFJ.
 4. 09B równolegle z 2-3: NFJ jako pierwszy odbiór handoff,
-   następnie LinkedIn, JustJoinIT po diagnozie i Indeed. Kolejność
+   następnie LinkedIn, JustJoinIT i Indeed. Kolejność
    zależy od potwierdzonego dostępu, nie od samej liczby leadów.
    GM-01/02/03 i wspólne opcjonalne metadane; bez osobnych silników.
 5. JOB-A, RSS-01-06 i naprawy Remotive w niezależnych małych PR.
@@ -2454,8 +2452,8 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 
 | Pakiet | Zakres i sekcja odniesienia | Zależność / odbiór | Wysiłek startowy |
 |---|---|---|---|
-| C01 | JJ01 diagnoza parsera i Gmail full, 15F.3A | Odtworzenie na zanonimizowanym fixture; bez zgadywania kodowania | Średni |
-| C02 | JJ02/JJ03 naprawa potwierdzonej przyczyny | C01; regresja, bez utraty historii i kursora | Średni |
+| C01 | JJ01 diagnoza parsera i Gmail full, 15F.3A | Zakończone 20.12.2026 z udokumentowanymi ograniczeniami | Średni |
+| C02 | JJ02/JJ03 warunkowa naprawa | Potwierdzony problem w aktualnych alertach ofertowych, regresja, zachowanie historii i kursora | Średni |
 | C03 | REM01 data publikacji i kontrakt źródła | Potwierdzony format/strefa; fixture poprawne i błędne | Średni |
 | C04 | 08A.R1 planowanie 50/50 i cap64 | Testy wielocyklowe, restart, nieparzyste limity, dedup | Wysoki |
 | C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
@@ -2468,7 +2466,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
 | C13 | 09B pilotaż NFJ | C12; istniejący handoff, idempotencja, bez automatycznej wysyłki | Średni |
 | C14 | 09B LinkedIn | C12-C13; tylko potwierdzona ścieżka dostępu | Średni |
-| C15 | 09B JustJoinIT | C02,C12-C13; potwierdzony dostęp | Średni |
+| C15 | 09B JustJoinIT | C12-C13 i potwierdzony dostęp | Średni |
 | C16 | 09B Indeed | C12-C13; potwierdzony dostęp, pochodzenie salary | Średni |
 | C17 | JOB-A selekcja Jobicy | Kontrakt API potwierdzony; bez zwiększenia budżetu | Średni |
 | C18 | RSS01-RSS08 normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
@@ -2482,8 +2480,9 @@ Bramki przekrojowe PERF/SEC/AI z 15F.9-11 obowiązują każdy
 pakiet, nie oznaczają nowych usług. Baseline zasobów przed
 pilotażem; regionalność Jooble i dostęp źródeł wyjaśnić osobno.
 JOB-B, RemoteOK, Freelancehunt, DevOps/Cloud i dalsze funkcje
-pozostają warunkowe, poza powyższą kolejką. C01 może zakończyć
-się samą dokumentacją; C02 tylko gdy przyczyna potwierdzona.
+pozostają warunkowe, poza powyższą kolejką. C15 może rozwijać obsługę
+aktualnych ofert JustJoinIT po spełnieniu swoich warunków dostępu
+i zależności C12-C13. C02 pozostaje warunkowe.
 Kolejka jest propozycją organizacyjną, nie zatwierdzeniem
 wszystkich zmian ani sztywnym zakazem podziału zbyt dużego PR.
 
@@ -2510,7 +2509,7 @@ powiadomienia wymagają osobnej zgody.
 
 - [x] 15G.1 stan produkcji v4, źródła, oceny i Discord (DEPLOYMENT).
 - [ ] 15G.2 Jooble: regionalność, limit i jakość wyników.
-- [ ] 15G.3 JustJoinIT: przyczyna NO_LEADS.
+- [x] 15G.3 JustJoinIT: C01 zakończone z udokumentowanymi ograniczeniami.
 - [ ] 15G.4 Remotive: format dat i strefa.
 - [ ] 15G.5 Gmail: potwierdzenie ścieżek pełnych opisów.
 - [ ] 15G.6 kontrolowana ocena rzeczywistych ofert.
@@ -2533,7 +2532,7 @@ tej próbki. C23: transport nadal nieodebrany, brak tras v4.
 
 A (15G.1) zakończony. B (15G.2-5) zakończony w zakresie
 odczytów produkcyjnych; otwarte warunki: odpowiedź Jooble,
-strefa Remotive, izolowany test JJIT C01, dostęp i kontrakty
+strefa Remotive, dostęp i kontrakty
 pełnych opisów C12-C16. Nie powtarzać odczytów bez nowej przesłanki.
 C grupuje 15G.6-8 oraz weryfikację rekomendacji i CV.
 D grupuje 15G.9-12. Zmiana organizacji, nie zniesienie kryteriów
@@ -2550,7 +2549,8 @@ Bez zmiany progów, masowego requeue, aktywacji AI i nowych usług.
 Propozycja grupowania C01-C23 (do akceptacji, osobny PR na
 spójny zakres, rozdzielić jeśli diff lub ryzyko nadmierne):
 
-1. C01-C02: JJIT diagnoza i warunkowa naprawa; najpierw reprodukcja.
+1. C01 zakończone. C02 wymaga potwierdzenia problemu w aktualnych
+   alertach ofertowych JustJoinIT.
 2. C03/C19: Remotive daty, skip/429 i selekcja; strefa potwierdzona.
 3. C04-C05: planowanie 50/50 i Jooble; kontrakt dostawcy przed pilotem.
 4. C06-C07: normalizacja, wymagania, doświadczenie, języki, edukacja.
