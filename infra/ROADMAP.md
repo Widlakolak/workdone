@@ -2534,3 +2534,33 @@ pełnych opisów C12-C16. Nie powtarzać odczytów bez nowej przesłanki.
 C grupuje 15G.6-8 oraz weryfikację rekomendacji i CV.
 D grupuje 15G.9-12. Zmiana organizacji, nie zniesienie kryteriów
 odbioru ani zatwierdzenie implementacji. Szczegóły w DEPLOYMENT.
+
+#### 15G - Wynik i propozycja krótszej kolejki
+
+Odczyty A-D zakończone. Nie oznacza to pełnego odbioru 15G.6-11:
+rzeczywiste etykiety i preview, CV, budżety AI, pomiar szczytowy,
+Cloudflare/ACL oraz niezależne testy pozostają otwarte. Włączyć
+je jako bramki odpowiednich pakietów, nie powtarzać audytu statycznego.
+Bez zmiany progów, masowego requeue, aktywacji AI i nowych usług.
+
+Propozycja grupowania C01-C23 (do akceptacji, osobny PR na
+spójny zakres, rozdzielić jeśli diff lub ryzyko nadmierne):
+
+1. C01-C02: JJIT diagnoza i warunkowa naprawa; najpierw reprodukcja.
+2. C03/C19: Remotive daty, skip/429 i selekcja; strefa potwierdzona.
+3. C04-C05: planowanie 50/50 i Jooble; kontrakt dostawcy przed pilotem.
+4. C06-C07: normalizacja, wymagania, doświadczenie, języki, edukacja.
+5. C08-C10: role, seniority, geografia, wynagrodzenie; rozdzielić
+   niezależne zmiany jeśli potrzebne.
+6. C11-C12: jakość leadów i wspólny kontrakt pełnego opisu.
+7. C13-C16: adaptery pełnych opisów kolejno NFJ, LinkedIn, JJIT,
+   Indeed; osobne odbiory dostępu i regresji, nie jeden duży PR.
+8. C17-C18: Jobicy i RSS; niezależne testy dostawców.
+9. C20-C21: kontrolowana ponowna ocena i jakość rankingu;
+   najpierw niezależne etykiety i preview, bez masowego requeue.
+10. C22-C23: CV i Discord; snapshot, prywatność, PG17 i odbiór dostawy.
+
+To 10 bloków organizacyjnych, nie obietnica 10 PR ani zgoda na
+pominięcie kryteriów C01-C23. Każdy zachowuje wcześniejsze
+zależności i bramki PERF/SEC/AI. Jooble i Remotive mają otwarte
+warunki zewnętrzne; nie blokować niezależnych prac.
