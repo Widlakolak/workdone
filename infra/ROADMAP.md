@@ -2524,3 +2524,13 @@ C08: regresja Databento 1997 (Senior z metadanych, L1 i minimum
 2 lata w opisie, nie dowód Mid), kontrola Newsweek 1992
 (frontend nie jest Full Stack). C21: bez zmiany progów na podstawie
 tej próbki. C23: transport nadal nieodebrany, brak tras v4.
+
+#### 15G - Organizacja pozostałych odczytów
+
+A (15G.1) zakończony. B (15G.2-5) zakończony w zakresie
+odczytów produkcyjnych; otwarte warunki: odpowiedź Jooble,
+strefa Remotive, izolowany test JJIT C01, dostęp i kontrakty
+pełnych opisów C12-C16. Nie powtarzać odczytów bez nowej przesłanki.
+C grupuje 15G.6-8 oraz weryfikację rekomendacji i CV.
+D grupuje 15G.9-12. Zmiana organizacji, nie zniesienie kryteriów
+odbioru ani zatwierdzenie implementacji. Szczegóły w DEPLOYMENT.
