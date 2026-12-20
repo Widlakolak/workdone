@@ -2072,3 +2072,80 @@ etykietami -> REASSESS preview -> porównanie wariantów ->
 zatwierdzenie ewentualnych zmian -> odbiór 10A/C -> 11C.2.
 Nie zmieniono wag, progów, kodu ani produkcji. Przykłady liczbowe
 są obliczeniami z kodu, nie wynikami rzeczywistych ofert.
+
+#### 15F.8 - Discord i rekomendacja CV (11C.2)
+
+Audyt OfferContentBuilder, CvRecommendation, AssessmentController
+i NotificationDispatcher w 1b1c1940. Istniejący GET
+/api/admin/assessments/{offerId}/revisions/{offerRevision}/cv-recommendation
+wymaga assessmentId i statusu RECOMMENDATION (nie gwarantuje band
+INSTANT ani aktualności). Używa wersji kandydata z oceny, aktualnej
+listy applicationDocuments, daty oceny i bieżącej ekstrakcji.
+Nie jest odtworzeniem historycznego wyboru CV. Dispatcher co 5 s
+claim/begin/send/settle, bez transakcji obejmującej HTTP.
+
+- CV-01 (P0): wykorzystać CvRecommendation jako lokalny mechanizm,
+  bez nowego AI, kontenera i wewnętrznego HTTP do admin API.
+  Ranking: zgodność języka, liczba spełnionych REQUIRED, focus,
+  doświadczenie, dowody praktyczne, PREFERRED, UNSPECIFIED,
+  stabilny relativeRef i revisionId. RECOMMENDED nie oznacza
+  spełnienia wszystkich wymagań: suitable dopuszcza co najmniej
+  jeden dopasowany obowiązkowy warunek techniczny i pozostałe
+  luki. Pokazywać luki, UPDATE_CV i classificationReview,
+  nie generować fikcyjnych kwalifikacji. Dowody CV pochodzą z
+  proposals konkretnego dokumentu, nie z sumy profilu kandydata.
+  Zweryfikować klasyfikację dokumentów, w tym DevOps, bez
+  automatycznego zmieniania ich treści.
+- CV-02 (P0): przypiąć ofertę, assessmentId, wersję kandydata,
+  rewizję dokumentu, wersję ekstrakcji i moment wyboru.
+  Ustalić kontrakt snapshotu przed utworzeniem outbox; zmiana
+  dokumentów po zapisie nie może zmieniać payload retry.
+  Historyczny endpoint nie jest dowodem historycznej rekomendacji.
+  Brak CV lub błąd rekomendacji nie powinien blokować poprawnej
+  oferty; jawny status niedostępności, bez zgadywania. Nie
+  wysyłać plików CV ani certyfikatów automatycznie.
+- DIS-01 (P0): krótka wiadomość po polsku: tytuł, firma, profil,
+  matching/priority jako punkty, wynagrodzenie z walutą, okresem,
+  podstawą i kontraktem tylko gdy potwierdzone, tryb i geografia,
+  2-3 dowody dopasowania, najważniejsze luki, rekomendowane CV
+  lub UPDATE_CV, źródło i data publikacji lub brak danych, link.
+  Nie używać ocena lokalna (tokeny) dla STRUCTURED_V1.
+  Rozróżnić review i potwierdzone dane, nie prezentować
+  coverage jako kompletności opisu. Bez pełnego opisu i danych
+  osobowych. Proponowana makieta nie zatwierdza nowych akcji.
+- DIS-02 (P0): limit MESSAGE_LIMIT=2000; obecny instant builder
+  dopisuje URL bez rezerwacji miejsca, digestLine może usunąć
+  za długi link. Sprawdzić końcowy payload i zachować pełny
+  zweryfikowany URL; skracać najpierw treść opcjonalną, bez
+  przecięcia surrogate pair, markdown i linku. Jeżeli nie da
+  się zmieścić bezpiecznego linku, jawny błąd/stan do odbioru,
+  nie fałszywy link. Zachować allowed_mentions i walidację URL.
+  Nazwa CV wyłącznie bezpieczna etykieta, nie ścieżka relativeRef,
+  bez UUID, tokenów, pełnych faktów i danych kontaktowych.
+- DIS-03 (P0): nie omijać outbox, lease, canSend, aktywacji,
+  decyzji użytkownika, nonce i fingerprint. Retry tego samego
+  zdarzenia zachowuje payload; 429 respektuje Retry-After,
+  niepewna dostawa pozostaje UNKNOWN. Nie resetować SENT ani
+  wznawiać historycznych ofert bez osobnej polityki REASSESS.
+  Zmiana szablonu nie jest powodem ponownej wysyłki.
+- DIS-04 (P1): zachować istniejące akcje decyzji i autoryzację;
+  ewentualne szczegóły tylko dla uprawnionego użytkownika,
+  powiązane z wiadomością i rewizją. Nie dodawać automatycznej
+  aplikacji, cover letter ani nowego digestu bez zgody.
+  Dodatkowe dokumenty (maks. 3 w obecnym API) tylko jako
+  opcjonalna informacja w szczegółach, nie automatyczne pliki.
+- DIS-05 (P0): testy offline CvRecommendation i formatowania:
+  język PL/EN/UNKNOWN, brak CV, niepełna ekstrakcja, brak
+  wymaganego stacku, luki mimo RECOMMENDED, dokument zmieniony
+  po ocenie, classificationReview, brak salary/date, długi URL,
+  emoji/Unicode, markdown/mentions, limit 2000, brak wycieku.
+  Testy PG17 outbox: retry identycznego payload, zmiana aktywacji,
+  decyzja przed wysyłką, UNKNOWN/429, restart, brak duplikatu.
+  Odbiór najpierw lokalny payload bez HTTP, potem osobno
+  zatwierdzona pojedyncza wiadomość testowa i kontrola dostawy.
+  Nie włączać digestu ani wysyłać testu na produkcję w analizie.
+
+Zależności: 10B.R, 10A/C, aktualna klasyfikacja CV i odbiór
+routingu. Format, zakres szczegółów i polityka snapshotu są
+propozycjami do zatwierdzenia. Bez zmian kodu, produkcji,
+dokumentów CV i bez wysyłki Discord w 15F.8.
