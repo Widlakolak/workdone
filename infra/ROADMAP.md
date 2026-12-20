@@ -23,16 +23,16 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
 ### Kolejność prac
 
-1. **08A/08B + wstępna diagnostyka 10A** - aktualny priorytet:
-   potwierdzić aktywne profile i zapytania, rozdzielić przyczyny pominięć
-   i sprawdzić dopasowanie na zapisanych rewizjach ofert.
-2. **09B** - pełna ścieżka Gmail -> uzupełnienie opisu -> scoring -> Discord.
-3. **09A/09C** - rozszerzyć źródła dopiero po wykazaniu braków w 08B.
-4. **10A/10B** - pomiar i poprawa jakości dopasowania po uzyskaniu
-   zatwierdzonych etykiet.
-5. **10C** - kontrolowany odbiór jakości produkcyjnej.
-6. **11C.2** - rekomendacja istniejącego CV na Discordzie; może być
-   wykonywany równolegle z 10 po ustabilizowaniu etapu 08B.
+1. **08A/08B + wstępna diagnostyka 10A** - konfiguracja aktywna,
+   dokończyć odbiór automatycznego cyklu i pomiar rzeczywistych ofert.
+2. **08A.R1** - rotacja 50/50 po pomiarze Jooble z 19 grudnia.
+3. **10B.R** - naprawa ekstrakcji wymagań PL/EN.
+4. **09B** - Gmail -> uzupełnienie opisu -> scoring -> Discord. Projekt
+   i niezależne przygotowanie pozyskania treści można prowadzić równolegle;
+   odbiór scoringu wymaga 10B.R.
+5. **10A/10C** - niezależny pomiar i odbiór jakości produkcyjnej.
+6. **11C.2** - rekomendacja istniejącego CV na Discordzie.
+7. **09A/09C** - rozszerzenie źródeł po wykazaniu braków w 08B.
 
 Generowanie listów motywacyjnych, historia aplikowania, dzienne zestawienia,
 ML, reranking, HNSW, agenci AI i frontend pozostają odłożone. Nie oznacza się
@@ -59,32 +59,49 @@ pomiaru. Nie zmieniać na ślepo progów produkcyjnych.
 #### Ustalenia konfiguracji z 19 grudnia 2026
 
 Profil kandydata v2 (aktywacja 2, szkic 6) zatwierdzony na QNAP.
-Konfiguracja wyszukiwania nadal wymaga osobnego odbioru.
+Konfiguracja v4 (aktywacja 5) aktywna na QNAP po odbiorze ustawień.
+Odbiór techniczny zaliczony, odbiór jakości i harmonogramu pozostaje otwarty.
+[Wyniki produkcyjne](DEPLOYMENT.md#odbiór-konfiguracji-v4-19-grudnia-2026).
 
 - MAIN: Java Backend i Full Stack. Dodatkowe: Integration & Automation,
   Technical Support / Implementation, QA / Testing, Data Analyst,
   AI Training & Evaluation, Freelance Developer oraz przyszły DevOps / Cloud.
-  Other Income pozostaje wyłączony. Dodatkowe profile mapować na istniejące
-  priorytety po sprawdzeniu kontraktu konfiguracji.
-- Przygotować rewizję konfiguracji v4: alternatywne frazy PL/EN per profil,
+  Other Income pozostaje wyłączony. Sześć dodatkowych profili ma priorytet MEDIUM. Osiem profili aktywowano
+  jednocześnie; DevOps / Cloud pozostaje w planie.
+- Rewizja konfiguracji v4 zawiera alternatywne frazy PL/EN per profil,
   preferowane kompetencje na podstawie zatwierdzonych CV, osobno faktyczne
   wymagania obowiązkowe. Nie wymagać wszystkich technologii z CV.
   Sprawdzić semantykę zapytań każdego providera, nie zakładać operatora OR.
-- Uzgodnić prywatnie lokalizację, tryb pracy, limit dni w biurze,
-  seniority, minimalne i nieznane wynagrodzenie oraz osobne warunki freelance. Nie aktywować zmian bez zatwierdzenia.
+- Preferencje uzgodniono prywatnie. Oferty bez wynagrodzenia pozostają
+  dopuszczalne; minimum dla freelance nie zostało ustalone. Zmiany wymagają
+  zatwierdzenia przed aktywacją.
 - Zweryfikować wpływ LEGACY mustHaveKeywords na fallback; nie usuwać
-  globalnych reguł bez testu regresji. Aktywować profile etapami,
-  uwzględniając ograniczenia rotacji przed 08A.R1.
+  globalnych reguł bez testu regresji. Porównanie v3 i v4 potwierdziło
+  brak zmian ustawień poza globalnymi preferencjami i wybranymi rewizjami.
 - Po dodaniu lub zmianie CV proponować aktualizację faktów i kryteriów
   do zatwierdzenia, bez automatycznej zmiany aktywnej konfiguracji.
 
+Osobno sprawdzić routing ofert bez wynagrodzenia: obecny filtr może zwrócić
+`ELIGIBLE` przy braku kwoty. Zachować dopuszczalność ofert, a ewentualne
+oznaczenie do weryfikacji uzgodnić i przetestować w 10B.
+
 #### 08A.R1 - naprawa rotacji i budżetu zapytań (do wykonania)
+
+Dodatkowy test po 15E.3: limit 64 kontekstów przed rotacją nie może
+wycinać całych profili według klucza. Zachować reprezentację obu grup
+przed limitem i przed paginacją, bez zwiększania budżetu.
 
 Uzgodniono podział 50/50 budżetu wyszukiwania między aktywne profile MAIN
 i pozostałe aktywne profile. Obecny SearchPlanner sortuje według ostatniej
 próby, a priorytet jest dopiero kolejnym kryterium. Nie gwarantuje to
 podziału budżetu. Rozszerzyć istniejącą rotację ważoną bez nowych usług
 i bez zwiększania limitów providerów.
+
+Pomiar ręczny 19.12.2026: Jooble wykonał 4 logiczne wyszukiwania i 4
+żądania HTTP, wszystkie udane, bez ofert. MAIN 1/4 (Full Stack), MEDIUM
+3/4 (Technical Support, QA, Data Analyst), Java Backend 0/4. Raport zawiera
+48 pominięć i 4 deduplikacje zapytań. To wynik jednego cyklu, nie dowód
+trwałego zagłodzenia ani przyczyny zerowej liczby ofert.
 
 - Rozliczać osobno konteksty, logiczne zapytania i rzeczywiste żądania HTTP,
   w tym paginację Jooble. Podział dotyczy limitowanych wyszukiwań, nie RSS.
@@ -93,8 +110,24 @@ i bez zwiększania limitów providerów.
   grupy bez zagłodzenia pozostałych profili.
 - Zweryfikować długookresowy udział obu grup i regresję LEGACY oraz
   STRUCTURED_V1 na testach bez produkcyjnych wywołań providerów.
-- Przed szerszą aktywacją profili potwierdzić przyczyny pominięć z 08B/10A.
-  Nie zmieniać scoringu ani progów w ramach tej naprawy.
+- Przyjąć logiczne wyszukiwania jako jednostkę podziału 50/50; osobno
+  kontrolować HTTP i paginację. Jooble ma limit 4 grup planera, 6 żądań
+  HTTP, 3 stron na wyszukiwanie i 200 wyników na cykl. Paginacja nie może
+  zużyć całego budżetu przed pierwszą próbą drugiej grupy.
+- Proponowany algorytm: najpierw podział miejsc między grupy MAIN i
+  pozostałe, następnie istniejąca kolejność najstarszych prób wewnątrz
+  grupy. Przy 4 miejscach i dostępnych obu grupach po 2 miejsca.
+  Nieparzyste limity wyrównywać w kolejnych cyklach na podstawie trwałej
+  historii; wolne miejsca przekazywać drugiej grupie. Uwzględnić
+  deduplikację i zapytania współdzielone, nie liczyć ich podwójnie.
+- Testy: 2 MAIN + 6 MEDIUM, wielocyklowa rotacja, limit 1 i 3, restart,
+  brak jednej grupy, wspólny requestKey, cooldown, błąd zapisu historii,
+  paginacja i limit wyników. Zachować zachowanie RSS i LEGACY.
+- Osobno zbadać zerowe wyniki Jooble: obecnie frazy są łączone przecinkiem,
+  bez gwarancji OR. Porównać pojedyncze frazy z listą na kontrolowanej
+  próbie, bez zwiększania limitów i bez logowania klucza API.
+- Nie zmieniać scoringu ani progów w ramach tej naprawy. Wszystkie osiem
+  profili pozostaje aktywnych; obserwować kolejne cykle.
 
 Osobny punkt naprawczy po 08A.R1: obsługa DevOps / Cloud. Obecny enum
 SearchProfile.Key nie zawiera tej roli. Sprawdzić rozpoznawanie stanowisk,
@@ -165,7 +198,7 @@ rozdzielać kalibrację i niezależną walidację według tożsamości oferty.
   [Zakres i kontrakt zapisu](EMAIL-INGESTION.md#trwała-deduplikacja-09b9).
   09B.21 zamknięty. Odebrano 162 leady z 61 wiadomości dla 8 profili.
   09B.22 odebrany produkcyjnie na QNAP dla Indeed, LinkedIn,
-  No Fluff Jobs i Just Join IT. Zapisano 471 leadów
+  No Fluff Jobs i Just Join IT. W historycznej migawce odbioru zapisano 471 leadów
   `UNVERIFIED_INCOMPLETE`.
   [Wyniki odbioru i ograniczenia](EMAIL-INGESTION.md#końcowy-odbiór-produkcyjny-czterech-źródeł-09b22).
   Zakres obejmuje pobranie alertów, zapis leadów i wznowienie. Automatyczne
@@ -180,7 +213,18 @@ rozdzielać kalibrację i niezależną walidację według tożsamości oferty.
 
 ### 09B - dalsze wykorzystanie zapisanych leadów
 
-Pomiar 19 grudnia: 740 leadów UNVERIFIED_INCOMPLETE (Indeed 208,
+Migawka po kolejnym imporcie 19 grudnia: 763 niepełne leady,
+188 z Java w tytule, 136 z Java bez jawnego seniority senior+.
+To sygnały tytułowe, nie potwierdzone aktualne oferty. Wykorzystać
+LeadProfilePreview i NfjLeadHandoff; pozyskanie treści można projektować
+niezależnie od 10B.R, odbiór scoringu po naprawie ekstrakcji.
+Rozważyć przyspieszenie części pozyskiwania treści, bez zmiany uzgodnionej
+kolejności etapów. Handoff wymaga pełnego opisu i jest idempotentny;
+zmiana treści po handoff wymaga osobnego kontraktu. Nie obchodzić
+ograniczeń dostępu do źródeł.
+
+
+Wcześniejszy pomiar 19 grudnia: 740 leadów UNVERIFIED_INCOMPLETE (Indeed 208,
 Just Join IT 66, LinkedIn 259, No Fluff Jobs 207). Frazy w tytułach
 wskazują 218 leadów Java/backend/full stack i 152 dla dodatkowych
 profili; grupy mogą się pokrywać, nie są to unikalne zweryfikowane oferty.
@@ -303,13 +347,52 @@ potwierdzonych trafnych rekomendacji.
   zmianami; nie obniżać progów. Sprawdzić stan wyłączonej semantyki,
   ale nie włączać jej bez pomiaru korzyści w 12A.
 
+#### 10B.R - kryteria techniczne po analizie statycznej 15E
+
+Szczegóły: [diagnostyka 15E](DEPLOYMENT.md#15e2b-15e6---dalsza-analiza-statyczna-bez-qnap).
+Przed implementacją odtworzyć przypadki na istniejących testach.
+Rozszerzyć 10B.R1-R6 o następujące kryteria:
+
+- Zachować normalizację OfferText i limity; jawnie raportować pominięte
+  fragmenty, testować HTML, skróty, długie akapity i negacje.
+- Mindbox: MID, 60 miesięcy tworzenia oprogramowania, osobny wymóg
+  doświadczenia w drugim obszarze, Java 8 LUB 17, Spring Boot i Angular,
+  pozostałe wymagane technologie oraz preferencje i język. Nie wymuszać
+  rekomendacji. Logz.io: 4+ lat komercyjnego full stack i seniority roli.
+- Zachować niejednoznaczność tam, gdzie nie można bezpiecznie rozdzielić
+  alternatyw. Nie zamieniać braku dowodu w potwierdzony brak kompetencji.
+- Sprawdzić ProfileApplicability, w tym ogólne tytuły developer/engineer,
+  nie-Java backend, role pokrewne i zatrudnienie vs freelance.
+- Nie zmieniać wag 35/25/20/10/10 ani progów przed niezależnym pomiarem.
+
+#### Ponowna ocena zapisanych ofert i jakość dat (propozycja do uzgodnienia)
+
+Wykorzystać AssessmentHistory CURRENT/STALE/NONE, preview bez semantyki,
+evaluate i requeue. Nie uruchamiać masowej ponownej oceny przy aktywacji.
+Najpierw próbka identycznych rewizji v3/v1 i v4/v2, następnie selekcja
+aktualnych ofert z limitami, zachowaniem historii, decyzji i dostaw.
+Preview nie jest pełnym cyklem (m.in. brak kursów walut i aktywacji).
+Requeue wyłącza notifications_allowed; osobno zaprojektować bezpieczne
+dopuszczenie wartościowej oferty do dostawy, bez usuwania zabezpieczeń.
+Testy: restart, zmiana aktywacji podczas pracy, brak powtórnej dostawy,
+historia, limit partii i koszt AI. Nie zatwierdzono automatyzacji.
+
+Jooble updated nie jest publishedAt; snippet nie gwarantuje pełnego
+opisu. Remotive wymaga sprawdzenia formatów publicationDate.
+Rozróżnić datę publikacji, aktualizacji i obserwacji. Brak daty daje
+freshness=50, nie jest dowodem aktualności. Nie uzupełniać dat na ślepo.
+Zbadać historyczne FILTERED/NO_BATCH i UNKNOWN przed zmianą stanów.
+
 ### 10C - ograniczony odbiór STRUCTURED_V1
 
-Dopiero po zaliczeniu jakości aktywować jeden zatwierdzony profil pilotażowo,
-z prywatnym przeglądem i kontrolowanym kanałem, bez jednoczesnego
-podwajania powiadomień. Porównać rzeczywiste cykle, błędy i zasoby.
-Zachować poprzednią rewizję konfiguracji, procedurę powrotu do LEGACY
-oraz historię ocen i outbox. Kolejne profile dodawać pojedynczo.
+STRUCTURED_V1 i osiem profili v4 są już aktywne. Dopiero po zaliczeniu
+jakości przeprowadzić kontrolowany odbiór dostawy dla jednego
+zatwierdzonego profilu, z prywatnym przeglądem i kontrolowanym kanałem,
+bez podwajania powiadomień. Nie wyłączać pozostałych profili ani nie zmieniać
+aktywnej konfiguracji w ramach przygotowania tego pilotażu. Porównać
+rzeczywiste cykle, błędy i zasoby. Zachować poprzednią rewizję konfiguracji,
+procedurę powrotu do LEGACY oraz historię ocen i outbox. Rozszerzenie
+odbioru na pozostałe profile po zaliczeniu pilotażu.
 
 ## 11 - od rekomendacji do aplikacji
 
@@ -352,7 +435,11 @@ Priorytet etapu 11 to dobór istniejącego CV (11C.1 i 11C.2). List motywacyjny,
   backend) i CLOUDATUS. CV może pasować do wielu profili; dobór nie
   zmienia scoringu i nie wymaga tworzenia nowego dokumentu.
 
-- **11C.2 - wsparcie aplikowania przez Discord.** W prywatnym powiadomieniu
+- **11C.2 - wsparcie aplikowania przez Discord.** Wykorzystać istniejące
+  CvRecommendation i przypięte rewizje dokumentów; nie powielać rankingu.
+  Obsłużyć RECOMMENDED, UPDATE_CV, braki i klasyfikację do weryfikacji.
+  Testować prywatność, retry, limity wiadomości i brak duplikatów.
+  Nie wysyłać automatycznie plików ani aplikacji. W prywatnym powiadomieniu
   Discord wskazać wybrane CV, zalecany język
   aplikacji i wersję językową CV oraz dodatkowe załączniki, jeśli odpowiadają
   na wymagania oferty (np. certyfikat kursu Java lub materiały z LinkedIn).
@@ -449,4 +536,2031 @@ trafności rekomendacji ani nie obniży kosztu inferencji.
   NO-GO dla obecnych danych; nie obniżać kryteriów i nie aktywować
   historycznego HNSW w ramach 08-11.
 
-Najbliższe prace: konfiguracja 08A i pomiar 08B/10A, naprawa ekstrakcji 10B.R oraz uzupełnianie Gmail 09B, rotacja 08A.R1, odbiór jakości 10A/10C i dobór CV w Discord 11C.2. DevOps oraz nowe źródła po sprawdzeniu pokrycia. Zadania niezależne mogą przebiegać równolegle. Każdy etap ma mały zakres, mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury na zapas.
+Najbliższe prace: odbiór funkcjonalny 08A i pomiar 08B/10A, rotacja 08A.R1, naprawa ekstrakcji 10B.R, uzupełnianie Gmail 09B, odbiór jakości 10A/10C i dobór CV w Discord 11C.2. DevOps oraz nowe źródła po sprawdzeniu pokrycia. Zadania niezależne mogą przebiegać równolegle. Każdy etap ma mały zakres, mierzalny odbiór i osobny PR. Bez rozbudowy infrastruktury na zapas.
+
+## 15F - przygotowanie implementacji (analiza, bez zmian kodu)
+
+Punkt odniesienia: wdrożony commit 1b1c1940. Przed każdym PR porównać
+z aktualnym main. Nie powtarzać zaliczonych kontroli bez zmiany kodu.
+Audyt nazw metod testowych nie jest wykonaniem testów ani pomiarem pokrycia.
+
+### 15F.1 - istniejące testy i kolejka implementacji
+
+1. 08A.R1: SearchPlannerTest, JoobleJobProviderTest. Istnieje test rotacji
+   przy wyczerpaniu HTTP przez paginację. Rozszerzyć o podział MAIN/MEDIUM,
+   limit 64, wspólne klucze, restart i nieparzyste budżety. Nie powielać
+   testów paginacji, limitów, błędów i deduplikacji zapytań.
+2. 10B.R: OfferRequirementsTest, RoleRecognitionTest, QualificationTest,
+   ProfileApplicabilityTest, AssessmentEngineTest. Istnieją testy HTML,
+   alternatyw, długich klauzul, doświadczenia, języków i instrukcji w treści.
+   Najpierw odtworzyć Mindbox i Logz.io, następnie minimalne poprawki R1-R6.
+3. 09B: GmailAlertImportPostgresTest, GmailLeadPreviewPostgresTest,
+   parsery czterech portali, NfjLeadHandoffPostgresTest. Handoff ma testy
+   restartu, współbieżności, konfliktów, rollbacku i walidacji opisu.
+   Nie budować nowego importu; ustalić dozwolone źródło pełnej treści.
+4. 10B/10A: daty i ponowna ocena po zatwierdzeniu kontraktu. Wykorzystać
+   PostgresMatchingProbe, PostgresOfferProbe, istniejące preview oraz
+   offlineMatchingEvaluation i offlineRealMatchingEvaluation. Bez
+   masowego requeue i bez prywatnych danych w repozytorium.
+5. 11C.2: CvRecommendationTest, NotificationPostgresTest,
+   DiscordOfferPostgresTest. Istnieją testy przypiętej rewizji CV,
+   języka, załączników i braku zapisu oceny. Outbox ma testy aktywacji,
+   retry, restartu, decyzji, wygaśnięcia i niepewnej dostawy. Rozszerzyć
+   o format rekomendacji CV, prywatność, UPDATE_CV i brak duplikatów.
+
+### Bramki przed kodowaniem i odbiorem
+
+Gradle (backend, Java 21): test wyklucza live i trzy tagi PostgreSQL;
+celowane testy przez ./gradlew test --tests '*NazwaTestu'. CI wykonuje
+ test aiBudgetPostgresTest notificationPostgresTest gmailIndeedPostgresTest
+ bootJar postgresFixtures oraz smoke-test PG17, kontrole skryptów i worker.
+Testy PostgreSQL wymagają izolowanej bazy fixture. Nie używać produkcyjnej.
+Nie uruchamiać liveTest ani zadań Gmail bez osobnej zgody i kontroli danych.
+Pełną regresję pozostawić CI zgodnie z AGENTS.md. Workflow publikuje obraz
+na push main, nie na PR ani workflow_dispatch. Nie scalać ani wdrażać.
+
+15F.2-15F.13: dalszy audyt pipeline, kontrakty rotacji, ekstrakcji, Gmail,
+ponownej oceny, scoringu, Discord, SQL, bezpieczeństwa, AI, dokumentacji
+oraz pakiety Codex. Nie oznaczać jako ukończone bez odczytu implementacji
+ i dowodów. Każdy pakiet: problem, dowód, zakres, testy, kryteria, zależności,
+ ograniczenia i rollback. Otwarte decyzje oddzielić od zatwierdzonych.
+
+### 15F.0 - Wynik bazowy
+
+[Baseline offline](DEPLOYMENT.md#15f0---baseline-offline-19-grudnia-2026):
+wykonanie PASS, jakość wymaga dalszej pracy. Zachować identyczny korpus
+i osobno raportować straty przez limit TOP 5, planowanie, applicability
+i routing. Nie obniżać progów ani nie zmieniać modelu na podstawie
+syntetycznej próbki. Odbiór realnych ofert pozostaje otwarty.
+
+### 15F.3 - Kontrakt rotacji 08A.R1 (projekt do implementacji)
+
+Zatwierdzony cel: 50% logicznych prób wyszukiwania MAIN, 50% pozostałych
+aktywnych profili. Nie jest to podział liczby wyników ani gwarancja ofert.
+Proponowany kontrakt techniczny:
+
+1. Zachować istniejące filtry dostępności providera, cooldown, requestKey,
+   historię prób i deduplikację. Rozdzielić kwalifikujące się konteksty
+   na dwie pule przed limitem 64; nie dopuścić do obcięcia całej puli.
+2. W każdej puli wybierać najdawniej próbowane konteksty/profil,
+   zachowując istniejące rozstrzyganie remisów. Przy czterech slotach
+   wybrać dwa z każdej puli. Przy nieparzystym budżecie wyrównywać
+   przydział w kolejnych cyklach na podstawie trwałej historii.
+3. Wspólny requestKey wykonać raz, zapisać pokryte profile, ale zaliczyć
+   jedną próbę budżetową do puli, która wybrała zapytanie. Jeśli pula
+   nie ma kolejnego unikalnego zapytania, oddać wolny slot drugiej.
+4. Jooble: najpierw pierwsze strony wybranych grup, potem paginacja
+   w pozostałym budżecie. Zachować maks. 4 grupy, 6 HTTP, 3 strony na
+   grupę i 200 wyników. Nie zwiększać limitów ani ponawiać błędów
+   wbrew istniejącej polityce. RSS i LEGACY bez zmian.
+5. Osobno raportować planowane sloty, faktyczne próby pierwszej strony,
+   HTTP paginacji, pokryte profile, deduplikację, niewykorzystane sloty,
+   cooldown i błędy. Bez kluczy API i prywatnych kryteriów w logach.
+
+Testy odbiorowe: 2 MAIN i 6 pozostałych, budżet 4 daje 2+2 przy
+dostępnych unikalnych zapytaniach; budżety 1 i 3 wyrównują się przez
+kolejne cykle, także po restarcie. Sprawdzić brak jednej puli,
+wspólny requestKey, ponad 64 konteksty, pełne strony, limit wyników,
+cooldown, błąd historii, wyłączony profil i zmianę konfiguracji.
+Nie zaliczać niewykonanych zapytań jako prób. Przy niedostępnej historii
+nie deklarować gwarancji długookresowej; zachować bezpieczny fallback.
+Sprawdzić istniejące SearchPlannerTest i JoobleJobProviderTest przed
+dodaniem testów. Oddzielny eksperyment pojedyncza fraza vs lista
+w Jooble wymaga zgody na rzeczywiste zapytania; zero wyników nie
+potwierdza błędu składni.
+
+Odbiór produkcyjny po wdrożeniu: kilka naturalnych cykli, udział prób
+obu pul i pokrycie wszystkich dostępnych profili, bez wzrostu limitów,
+błędów i niekontrolowanego obciążenia. Dokładny sposób trwałego
+rozliczania nieparzystych slotów wymaga sprawdzenia modelu historii
+przed implementacją. Nie zatwierdzono zmiany schematu ani dodatkowych
+wywołań API. Wycofanie: poprzedni obraz i zachowana historia prób.
+
+### 15F.3A - Audyt wszystkich źródeł przed implementacją
+
+Rozszerzenie diagnostyki zatwierdzone 19 grudnia 2026. Najpierw
+wykorzystać istniejące integracje, bez dodawania nowych portali.
+Rozróżniać dostępność transportu, skuteczność zapytań, kompletność
+treści, aktualność, deduplikację, ocenę i dostawę rekomendacji.
+
+| Etap | Zakres |
+| --- | --- |
+| 15F.3A.1 | Jooble: kontrakt API, frazy pojedyncze i listy, lokalizacja, totalCount, mapowanie odpowiedzi |
+| 15F.3A.2 | Remotive: cooldown, limity, format dat publikacji |
+| 15F.3A.3 | Jobicy: parametry wyszukiwania i pokrycie Junior/Mid |
+| 15F.3A.4 | RSS: każdy skonfigurowany kanał, w tym RemoteOK, jeśli aktywny |
+| 15F.3A.5 | Freelancehunt: harmonogram, dostępność, zapytania i wyniki |
+| 15F.3A.6 | LinkedIn: kompletność leadów i dozwolone pozyskanie opisów |
+| 15F.3A.7 | Just Join IT: kompletność leadów i dozwolone pozyskanie opisów |
+| 15F.3A.8 | No Fluff Jobs: parser, handoff i automatyzacja pełnej treści |
+| 15F.3A.9 | Indeed: kompletność leadów i dozwolone pozyskanie opisów |
+| 15F.3A.10 | Porównanie źródeł i decyzje o kolejności napraw |
+
+Dla każdego źródła zapisać wersję kodu, konfigurację bez sekretów,
+okno obserwacji, próby, odpowiedzi, błędy, cooldown, liczbę wyników,
+unikalne oferty, kompletność treści i dat oraz wyniki oceny.
+Brak pomiaru oznaczać jako niezweryfikowany, nie jako zero.
+Oddzielać brak nowych ofert od braku wyników i od duplikatów.
+
+Jooble: proponowana próba kontrolowana J1 Java/Poland, J2 Java
+Developer/Poland, J3 Java Developer, Java Backend Developer/Poland,
+J4 Java Developer/Łódź, J5 Java Developer bez lokalizacji (jeżeli
+kontrakt dopuszcza), J6 rzeczywiste zapytanie aplikacji. Najpierw
+sprawdzić kontrakt i kod. Porównać status HTTP, totalCount, liczbę
+elementów i czas, zmieniając jeden parametr względem odpowiedniej
+próby bazowej. Maksymalnie sześć żądań po osobnej zgodzie, w ramach
+dostępnego limitu; przerwać przy błędzie lub cooldown. Bez zapisu
+ofert, AI, ingestion i ujawniania klucza. Nie zakładać, że przecinek
+oznacza OR ani że brak wyników dowodzi błędu API.
+
+Najpierw analiza statyczna wszystkich źródeł, potem potrzebne
+kontrolowane pomiary. Wyniki w DEPLOYMENT.md. Nie zmieniać kodu,
+konfiguracji produkcyjnej ani harmonogramów w fazie diagnostyki.
+
+#### 15F.3A.1 - Jooble: wynik audytu i pakiet naprawczy
+
+Diagnostyka transportu i eksperyment J1-J6 zakończone. Wyniki w DEPLOYMENT.md.
+Regionalność klucza i przyczyna wszystkich historycznych zerowych odpowiedzi
+pozostają otwarte. Nie zmieniono produkcji.
+
+Proponowany zakres dla Codex po akceptacji:
+
+- P0: potwierdzić u Jooble rynek klucza, limit i możliwość dostępu do polskiego
+  indeksu; porównać wyniki po osobnej zgodzie na testy. Nie wymieniać klucza
+  ani endpointu bez potwierdzenia.
+- P0: pojedyncze frazy jako rotowane warianty Jooble STRUCTURED_V1 zamiast
+  jednej listy przecinkowej. Zachować LEGACY i pozostałych dostawców.
+- P1: oddzielić rynek geograficzny od remoteOnly; rozważyć zapytania krajowe
+  i lokalne filtrowanie miast. Nie uznawać pustej lokalizacji za remote.
+- P1: połączyć rotację fraz z 08A.R1 (50/50 MAIN i pozostałe profile),
+  zachować trwałą historię, deduplikację i istniejące limity HTTP/wyników.
+- P1: rozróżnić poprawną pustą tablicę jobs od błędu odpowiedzi; raportować
+  totalCount, liczbę zwróconych ofert, wariant, rynek i serie zerowych wyników.
+  Diagnostyka bez klucza API, URL z kluczem i danych kandydata.
+
+Odbiór: testy offline pojedynczych fraz, rotacji wielocyklowej i restartu,
+limitów, deduplikacji, pustych odpowiedzi, błędów i cooldown; brak regresji
+LEGACY. Kontrolowany test dostawcy po zgodzie, porównanie unikalnych ofert
+z dostępnością dla Polski i Junior/Mid przy tym samym budżecie HTTP.
+Nie wymagać gwarantowanej liczby ofert od zewnętrznego API. Sam HTTP 200
+nie stanowi odbioru jakości. Zależność: 08A.R1 i późniejsza ocena 10A/C.
+Kolejny audyt: 15F.3A.2 Remotive, początkowo tylko odczyt.
+
+#### 15F.3A.2 - Remotive: wynik audytu i pakiet naprawczy
+
+Audyt podstawowy zakończony, dowody w DEPLOYMENT.md. Proponowany zakres:
+
+- REM-01 (P0): potwierdzić strefę czasową źródła, obsłużyć daty z offsetem
+  i bez offsetu, zachować source_date, zaplanować osobno bezpieczną naprawę
+  historyczną i ponowną ocenę. Nie podstawiać UTC bez potwierdzenia.
+- REM-02 (P1): odróżnić planowe pominięcie od RATE_LIMITED i cooldownu
+  po 429; zachować atomową rezerwację, ochronę limitów i circuit breaker.
+  Zmiana wspólna dla dostawców, wymaga regresji.
+- REM-03 (P2): zbadać przesunięcia harmonogramu na granicy next_at,
+  bez skracania minimalnego interwału 6h ani omijania rezerwacji.
+- REM-04 (P2): ocenić pokrycie profili przed rozszerzeniem kategorii;
+  pozostawić GLOBAL i deduplikację kontekstów.
+- REM-05 (P1): raportować nowe/zmienione/duplikaty i serie bez nowych ofert,
+  oddzielnie od awarii transportu.
+- REM-06 (P1): potwierdzić kontrakt category i faktyczne URI bez sekretów,
+  porównać kategorie nowych odpowiedzi po osobnej zgodzie na test API.
+  Historyczne rewizje sprzed obecnego kontenera nie dowodzą błędu API.
+- REM-07 (P1): długie opisy jako przypadki regresji 10B.R, sprawdzić
+  długość po normalizacji i zachowanie wymagań, bez automatycznego
+  podnoszenia limitów.
+- REM-08 (P1): deterministyczne testy offline URI, category/search/limit,
+  dat z offsetem i bez, błędnych dat, pustej odpowiedzi, deduplikacji,
+  granicy next_at, restartu, 429 i wpływu daty na freshness. Wykorzystać
+  istniejące testy wspólne; live nie zastępuje offline.
+
+Odbiór: poprawna normalizacja zgodna z potwierdzonym kontraktem, brak
+fałszywych alarmów planowego pominięcia, brak zwiększenia liczby żądań,
+regresja pozostałych dostawców i porównanie dostępnych dla Polski ofert.
+Propozycja: utrzymać Remotive jako źródło uzupełniające, bez osobnego
+rozbudowanego planera. Nie zmieniać obecnie konfiguracji produkcji.
+Kolejny audyt: 15F.3A.3 Jobicy.
+
+#### 15F.3A.3 - Jobicy: wynik audytu i plan napraw
+
+Audyt podstawowy zakończony, pomiary w DEPLOYMENT.md. Transport PASS
+w próbce, źródło daje nowe oferty i automatyczne oceny v4. Pokrycie
+Junior/Mid słabe, nie potwierdzono poprawności wszystkich wykluczeń.
+Nie usuwać Jobicy i nie zmieniać ustawień produkcji w ramach audytu.
+
+JOB-A - lepsze wyszukiwanie na aktualnym endpointcie (pierwszy etap):
+
+- JOB-01 (P1): porównać obecną szeroką konfigurację z wariantem
+  geograficznym dostępnym dla Polski i kategoriami technicznymi.
+  Użyć potwierdzonych slugów dostawcy, nie utożsamiać Europe/Worldwide
+  z dostępnością, zachować lokalną ocenę restrykcji.
+- JOB-02 (P1): ocenić rotację szerokiego feedu i wariantów MAIN/pozostałe
+  profile (zależność 08A.R1). Parametry tag/industry brać z jawnych
+  kryteriów; nie tworzyć osobnego zapytania dla każdego profilu na
+  każdy cykl. Zachować GLOBAL, jeśli jeden feed obsługuje wspólne
+  kryteria. Planować wariant przed rezerwacją wspólnego cooldownu.
+  Utrzymać LEGACY, dotychczasowe limity i trwałą deduplikację.
+- JOB-03 (P1): obserwować nowe i zmienione oferty, udział duplikatów,
+  skuteczność wariantów, pokrycie lokalizacji i ról. Brak nowych ofert
+  i planowy cooldown nie są awarią. Rozdzielić błędy transportu,
+  puste odpowiedzi i pominięcia (wspólne REM-02/REM-05).
+- JOB-04 (P0 dla jakości, w ramach 10B.R): przypadek 1997 jako test
+  konfliktu etykiety źródłowej z tytułem, stażem i opisem roli.
+  Wiarygodne sprzeczne dowody mają prowadzić do review, bez
+  automatycznego INSTANT lub rekomendacji przy nierozstrzygniętej
+  eligibility. Zachować wykluczenie przy potwierdzonym seniority
+  (1846 jako kontrola). Przypadki 1883 i 1868 do regresji role
+  recognition/applicability: odróżnić rolę od wzmianki o technologii.
+  Nie tworzyć osobnego silnika tylko dla Jobicy.
+- JOB-05 (P1): zachować mapowanie salary i rawSalary; ocenić
+  porównywalność okresów, walut i podstawy wynagrodzenia w istniejącym
+  mechanizmie. Brak informacji ma pozostać nieporównywalny, nie
+  automatycznie zgodny. Nie zmieniać progów z tego pomiaru.
+- JOB-06 (P1): uzupełnić JsonJobProviderTest o daty z offsetem, błędne
+  daty, poprawną pustą odpowiedź, błędy JSON/HTTP, brakujące metadane,
+  jednostronne wynagrodzenia, walidację limitów i filtrów. Wspólne
+  testy rezerwacji i restartu rozszerzać tylko w brakujących miejscach.
+  Test live nie zastępuje offline.
+
+JOB-B - osobna ocena kontraktu API i pokrycia (po JOB-A):
+
+- JOB-07: dokumentacja deklaruje te same parametry REST na
+  /api/v2/remote-jobs i /api/jobs. Przed zmianą endpointu zweryfikować
+  kompatybilność DTO i metryk na fixture; próbę publicznego API
+  przeprowadzić dopiero po uzgodnieniu budżetu. Nie zakładać, że
+  sama zmiana URL poprawi wyniki. Nie używać dostępu Commercial.
+- JOB-08: rozważyć level/type i sortowanie jako warianty wyszukiwania,
+  nie twardy filtr wszystkich przebiegów. Pozostawić wariant bez
+  level dla Any, braków i sprzecznych etykiet. Pozyskiwać taksonomie
+  tylko w uzgodnionym budżecie; nie odpytywać ich dla każdej oferty.
+- JOB-09: jeżeli pomiar potwierdzi utratę wartościowych ofert przez
+  pierwszą stronę, zaprojektować ograniczoną paginację w istniejącym
+  executorze. Nie omijać rezerwacji ani circuit breaker; ograniczyć
+  całkowite HTTP i wyniki, zachować niezmienne filtry kursora, obsłużyć
+  hasMore/nextCursor, pętlę i wygaśnięcie kursora, 429 i restart.
+  Jeden przebieg na godzinę maksymalnie, strony sekwencyjne.
+  Ustalić osobny limit dla dodatkowych stron przed implementacją.
+  Na etapie JOB-A pozostawić najwyżej 1 HTTP/przebieg i count=50.
+- JOB-10: rozważyć odrębną weryfikację statusu po ID w uzgodnionym
+  budżecie. Nie oznaczać ofert closed z powodu wieku lub braku
+  w 7-dniowym feed; oddzielić active, closed, unknown i błąd HTTP.
+  Bez usuwania historii czy zapisanych ofert. Wdrożenie tylko po
+  potwierdzeniu potrzeby i osobnym odbiorze.
+
+Odbiór: deterministyczne testy offline aktualnego kontraktu,
+regresja LEGACY i innych źródeł, porównanie dostępnych z Polski
+unikalnych ofert Junior/Mid i pokrycia profili przy takim samym
+budżecie HTTP, potem kontrolowany eksperyment tylko po zgodzie.
+Osobna ocena jakości roli, seniority, salary i rekomendacji; nie
+wymagać od zewnętrznego API gwarantowanej liczby wyników. Odbiór
+techniczny automatycznych batch nie zamyka odbioru jakości 10A/10C.
+Kolejny audyt: 15F.3A.4 RSS.
+
+#### 15F.3A.4 - RSS: wynik audytu i plan napraw
+
+Audyt podstawowy zakończony, pomiary w DEPLOYMENT.md. WWR transport
+i deduplikacja PASS w próbce; brak prawidłowej firmy w zapisanych
+rewizjach, niewykorzystane dane Headquarters, mało świeżych ofert.
+RemoteOK wyłączony, próbka wyłącznie historyczna. Brak batch dla RSS
+nie dowodzi awarii scoringu.
+
+- RSS-01 (P1): deterministyczne mapowanie WWR Firma: Stanowisko
+  z walidacją obu części i zachowaniem surowego tytułu w istniejących
+  danych źródłowych, jeśli kontrakt na to pozwala. Nie stosować
+  bezwarunkowo do innych feedów, nie używać nazwy portalu jako firmy.
+  Nie odtwarzać historycznych placeholderów.
+- RSS-02 (P1, zależność 10B.R): ekstrakcja Headquarters z HTML,
+  zachowanie dowodu źródłowego; oddzielić siedzibę, tryb pracy i
+  dostępność geograficzną. Obsłużyć wiele lokalizacji, aliasy krajów,
+  białe znaki, brak i konflikt danych. Nie wykluczać ani nie uznawać
+  dostępności wyłącznie na podstawie Headquarters. Bez AI i dodatkowego HTTP.
+- RSS-03 (P1): zachować URL, namespace, externalId, offer_id,
+  historię i decyzje użytkownika. Zmiana fingerprint podobieństwa
+  nie może tworzyć nowej tożsamości. Sprawdzić materialną zmianę
+  i metadata-only, powtórny import, konflikt tożsamości, claim,
+  brak duplikatów i zachowanie zabezpieczeń powiadomień.
+  Nie nadpisywać historycznych rewizji ani wprowadzać nowego schematu
+  bez wykazania potrzeby.
+- RSS-04 (P1): rozszerzyć RssJobProviderTest o fixture WWR z tytułem,
+  HTML Headquarters, wieloma krajami, brakiem/niejednoznacznym
+  prefiksem, datą i niepełnym opisem. Zachować null dla nieznanych
+  danych innych feedów i testy XML/HTTP/429/410/limitów/deduplikacji.
+  Dodać regresję zapisu na izolowanym PostgreSQL.
+- RSS-05 (P1): wspólny mechanizm kontrolowanej ponownej oceny
+  (15E.1/15F.6), nie osobny scoring RSS. Rozdzielić preview,
+  zapis oceny i dostawę; najpierw aktualne oferty, bez masowego
+  requeue i bez automatycznego odblokowania powiadomień.
+- RSS-06 (P1): mierzyć kompletność firmy, dowodów geograficznych,
+  dat, nowe/zmienione/duplikaty i świeżość per feed; oddzielić
+  brak nowych ofert od błędu transportu. Powiązać z REM-05.
+- RSS-07 (P2): porównać feed backend z szerszym zakresem kategorii
+  dopiero po naprawie mapowania i osobnej zgodzie na próbę.
+  Istniejąca deduplikacja pomija kategorie przy ogólnym feedzie,
+  wspólny limit wyników 100 może ograniczać późniejsze źródła.
+  Nie zwiększać limitów bez pomiaru.
+- RSS-08 (P2): ocenić aktualny kontrakt i dostępność RemoteOK
+  przed ewentualną reaktywacją. Historyczne 33 oferty nie dowodzą
+  bieżącej jakości. Nie włączać w ramach audytu.
+
+Odbiór: poprawne mapowanie fixture, zachowanie nieznanej eligibility
+bez zgadywania, stabilna tożsamość i idempotencja, brak regresji
+bezpieczeństwa i powiadomień, porównanie świeżych unikalnych ofert
+i pokrycia profili przy uzgodnionym budżecie. Priorytety są propozycją,
+nie zgodą na wdrożenie. Kolejny audyt: 15F.3A.5 Freelancehunt.
+
+#### 15F.3A.5 - Freelancehunt: przygotowanie odbioru
+
+Audyt statyczny i odczytowy zakończony. Dostawca wyłączony, brak
+historii projektów i rezerwacji. Nie traktować jako awarii.
+
+- FH-01 (P1 przed aktywacją): potwierdzić aktualny kontrakt API v2,
+  uprawnienia konta, warunki dostępu i limity; token wyłącznie
+  w istniejącym mechanizmie sekretów. Osobna zgoda na próbę HTTP.
+- FH-02 (P1): potwierdzić taksonomię skillIds i dobrać wariant
+  Java/backend, integracje/automatyzacja, SQL i QA. Nie zgadywać ID,
+  nie odpytywać taksonomii dla każdego projektu. Zachować GLOBAL,
+  LEGACY i istniejące limity; nie tworzyć zapytań per profil bez pomiaru.
+- FH-03 (P1): zweryfikować istniejące testy offline oraz regresję
+  budżetu projektu, dostępności, wygaśnięcia, Plus/personal,
+  nieznanych flag, deduplikacji, restartu i Retry-After.
+  Sprawdzić wszystkie trasy powiadomień, także ponowną ocenę
+  i dostawę po upływie terminu. Nie obchodzić ograniczeń dostępu.
+- FH-04 (P1): uzgodnić odrębne kryteria ekonomiczne projektu
+  (budżet, zakres, szacowany nakład pracy, koszty, waluta).
+  Nie stosować minimum pensji etatowej do budżetu projektu,
+  nie wyliczać stawki godzinowej bez wiarygodnych godzin.
+  ProposalCount jako informacja, nie automatyczne wykluczenie.
+- FH-05 (P2): po spełnieniu powyższych warunków i osobnej zgodzie
+  wykonać ograniczony odbiór API, następnie kontrolowany import
+  i ocenę. Zacząć od jednej strony i maks. 10 projektów jako
+  proponowanego budżetu próby; nie zwiększać obecnych limitów.
+  Mierzyć unikalne dostępne projekty, kompletność, dopasowanie
+  i zasoby QNAP. W razie problemu pozostawić dostawcę wyłączonego.
+
+Odbiór: potwierdzony dostęp, poprawne mapowanie i izolacja od etatów,
+brak ujawnienia sekretów, brak dostawy niedostępnych projektów,
+testy offline i kontrolowany pomiar produkcyjny. Bez automatycznego
+składania ofert. Priorytety i budżet próby są propozycją.
+Kolejny audyt: 15F.3A.6 LinkedIn.
+
+#### 15F.3A.6 - LinkedIn i wspólne mechanizmy Gmail
+
+Audyt odczytowy i statyczny: 339 leadów, 137 Java, 23 Java junior/mid.
+Wysoki potencjał 09B, bez potwierdzenia aktualności i pełnych wymagań.
+Kanonizacja i tożsamość 339/339 poprawne strukturalnie. Zachować
+istniejące limity, kursory i klucze deduplikacji.
+
+- LI-01 (P1, 09B): zweryfikować dozwolony dostęp do pełnych opisów
+  i wykorzystać istniejący wzorzec handoff NFJ. Nie zakładać
+  dostępności API ani automatycznego pobierania stron LinkedIn.
+  Odbiór: kontrolowana próbka z pełnym opisem, pochodzeniem,
+  zachowaną tożsamością i oceną; brak obejścia ograniczeń dostępu.
+- LI-02 (P1, 09B): kolejka weryfikacji junior/mid, nieokreślony
+  seniority, senior+; uwzględnić aktualność, geografię i wszystkie
+  aktywne profile. Nie odrzucać nieznanej lokalizacji. Podział
+  budżetu enrichment wymaga osobnego uzgodnienia.
+- LI-03/04 (P1, 10B.R/09B): regresje polskich oznaczeń remote/hybrid,
+  krajowego remote vs EU/EOG/EMEA, trybu nieznanego i onsite.
+  Reuse Geography, nie tworzyć osobnego silnika LinkedIn.
+- LI-05 (P1): na zanonimizowanych fixture HTML potwierdzić przyczyny
+  braków metadanych i NO_LEADS. Rozszerzyć selektory tylko dla
+  potwierdzonych formatów; zachować walidację nadawcy, URL i limity.
+  Nie zakładać, że wszystkie braki są odzyskiwalne.
+- GM-01 (P1, wspólne Gmail): DUPLICATE nie uzupełnia pustych pól.
+  Zaprojektować monotoniczne uzupełnienie potwierdzonych braków
+  bez nadpisywania sprzecznych danych. Test null->wartość,
+  wartość->null, powtórzenie, równoległość i rollback.
+- GM-02 (P1): rozróżnić kolizję tożsamości od zmiany tytułu,
+  firmy/lokalizacji i konfliktu wewnątrz wiadomości. Zachować
+  ochronę tożsamości; nie scalać po samym tytule. Test zmiany
+  metadanych i sprzecznych ID/URL, osobne liczniki przyczyn.
+- GM-03 (P1, 09B): zaprojektować first/last observed i pochodzenie
+  obserwacji, odróżnić od daty publikacji i dostępności. Nie
+  wymyślać historycznych dat. Odbiór: priorytetyzacja świeżych
+  leadów i kontrola wygasłych bez utraty historii.
+- GM-04 (P2): trwałe statystyki per namespace i wersja parsera,
+  bez zmiany istniejących hashy i bez zapisywania prywatnych
+  treści wiadomości. Historyczne nieprzypisane rekordy pozostawić
+  nieznane. Porównać liczniki z logami.
+- GM-05 (P2): zmierzyć zaległości, czas pełnego skanu, NO_LEADS
+  według potwierdzonych formatów, limity i koszt API. Dopiero
+  potem rozważyć konfigurowalność limitów. Zachować pojedynczy
+  worker, osobne kursory, Retry-After i istniejące testy.
+
+Priorytety proponowane. Szczegóły schematu, dostęp zewnętrzny,
+budżet prób i polityka zmian metadanych do osobnej akceptacji.
+Nie zatwierdzono migracji ani zwiększenia limitów.
+Kolejny audyt: 15F.3A.7 JustJoinIT.
+ 
+#### 15F.3A.7 - JustJoinIT
+
+66 leadów, 25 Java, kompletne podstawowe metadane. 75 pobrań
+NO_LEADS w 15 przebiegach, brak nowych leadów. Próbka EML zawiera
+4 oferty zgodne strukturalnie z parserem v1, wszystkie obecne w bazie.
+Przyczyna braku nowych leadów niepotwierdzona.
+
+- JJ-01 (P0 diagnostyki źródła): sprawdzić istniejące testy, odtworzyć
+  zanonimizowany HTML rzeczywistej wiadomości w Jsoup i pełnej ścieżce
+  Gmail format=full. Rozróżnić brak kart, niepoprawne URL, konflikt
+  wewnątrz wiadomości, limit i kodowanie. Quoted-printable tylko hipoteza;
+  potwierdzić kontrakt API przed zmianą dekodowania. Odbiór: 4 oczekiwane
+  slugi z próbki, wyjaśniona przyczyna lub jawnie otwarta diagnoza.
+  Ewentualna ograniczona próba API po osobnej zgodzie, bez zapisu treści,
+  tokenów i prywatnych identyfikatorów w logach lub repozytorium.
+- JJ-02 (P1, zależne od JJ-01): naprawić wyłącznie potwierdzony problem,
+  zachować walidację URL, nadawcy, limity i obsługę starszych formatów.
+- JJ-03 (P1, warunkowe): po naprawie zaplanować wersjonowanie parsera,
+  odzyskanie NO_LEADS, zgodność kursora i idempotencję; zachować historię,
+  nie usuwać rekordów ani nie zwiększać limitów bez pomiaru GM-05.
+- JJ-04 (P1, 09B): pełne opisy przez potwierdzony dozwolony dostęp,
+  reuse wzorca handoff NFJ; zachować tożsamość slugów.
+- JJ-05 (P1, 10B.R): regresje Medior, konflikt Senior w tytule/Mid
+  w metadanych, języki w tytule, Krakow/Kraków; najpierw sprawdzić
+  istniejące mechanizmy, nie zakładać braków bez testu.
+- JJ-06 (P1, 09B): rozważyć dodatkowe metadane alertu (salary, waluta,
+  tryb, umowa, seniority, days-left, kategoria slug) jako obserwacje
+  do priorytetyzacji. Nie utożsamiać preferencji alertu z ofertą,
+  nie wymyślać okresu/podstawy wynagrodzenia ani daty publikacji.
+  Test braku pensji, sprzecznego seniority, powtórzenia i aktualizacji
+  obserwacji, zachować UNVERIFIED_INCOMPLETE do pełnej weryfikacji.
+  Wspólny model z GM-01/03, bez osobnego silnika dopasowania.
+
+Priorytety proponowane. Nie zatwierdzono migracji, zmian limitów ani
+naprawy dekodowania. Kolejny audyt: 15F.3A.8 No Fluff Jobs.
+
+#### 15F.3A.8 - No Fluff Jobs
+
+Audyt odczytowy zakończony. 207 leadów, 10/10 pobranych wiadomości
+PARSED, 10/10 slugów rzeczywistego alertu w bazie. Jeden handoff.
+Brak podstaw do przebudowy importera lub zwiększenia limitów.
+
+- NFJ-01 (P1, 09B): rozwijać istniejący NfjLeadHandoff po potwierdzeniu
+  dozwolonego dostępu do pełnych opisów. Zachować tożsamość, pochodzenie,
+  idempotencję, historię i ochronę powiadomień. Najpierw kontrolowana próbka,
+  bez masowego importu i bez obejścia ograniczeń dostępu.
+- NFJ-02 (P1, 09B, JJ-06, GM-01/03): wspólne opcjonalne metadane alertów,
+  salary-label jako surowa obserwacja i zwalidowana kwota/waluta.
+  Obsłużyć przedział, pojedynczą kwotę i nieujawnione zarobki.
+  Nie zakładać umowy, okresu ani netto/brutto; nie porównywać
+  nieporównywalnych kwot z minimum UoP. Zachować UNVERIFIED_INCOMPLETE.
+- NFJ-03 (P1, 10B.R/09B): wiele miast, aliasy, available remotely,
+  and also remotely; nie utożsamiać miasta z trybem pracy ani
+  dostępnością geograficzną. Reuse Geography.
+- NFJ-04 (P1, 10B.R): regresja Mid/Senior jako alternatywnego poziomu,
+  nie automatycznego wykluczenia; sprawdzić istniejący mechanizm przed
+  zmianą. Zachować regresję Mindbox i niezależną ocenę roli.
+- NFJ-05 (P1): zanonimizowane fixture HTML z 10 kartami, tracking/direct,
+  kwotami, brakiem pensji, wieloma miastami, remote, powtórzeniami
+  i konfliktem. Zachować testy v1->v2, kursora i walidacji URL.
+  Nie publikować surowych wiadomości ani prywatnych identyfikatorów.
+- NFJ-06 (P2, GM-04/05): mierzyć unikalne leady, kompletność metadanych,
+  pokrycie pełnymi opisami, aktualność, ocenę i dostawę osobno.
+  Nie traktować PARSED jako potwierdzenia dopasowania.
+
+Odbiór: testy offline, stabilne ID, poprawne opcjonalne metadane,
+brak regresji importu i powiadomień, kontrolowana próbka 09B po zgodzie.
+Priorytety proponowane; bez zatwierdzenia migracji lub zmian limitów.
+Kolejny audyt: 15F.3A.9 Indeed.
+
+#### 15F.3A.9 - Indeed
+
+- IND-01 (P1, 09B): opcjonalne wynagrodzenie z walutą, jednostką,
+  surowym dowodem i informacją o możliwym szacunku portalu.
+  Nie zakładać umowy ani brutto/netto. Reuse NFJ-02/JJ-06/GM-03.
+- IND-02 (P1): względny wiek ogłoszenia względem daty alertu,
+  nie dokładna data publikacji. Test wartości chwilowych, dni,
+  braków i powtórnych obserwacji.
+- IND-03 (P1, 09B): dozwolony dostęp do pełnych opisów, reuse handoff,
+  stabilna tożsamość i pochodzenie, kontrolowana próbka po zgodzie.
+- IND-04 (P2): diagnoza NO_LEADS na rzeczywistych formatach,
+  bez utożsamiania licznika z błędami parsera.
+- IND-05 (P2): zanonimizowane fixture 19 kart i innych potwierdzonych
+  formatów, wynagrodzenia, daty względne, braki, duplikaty i konflikty.
+  GM-01/02 wspólne, bez osobnej implementacji dla Indeed.
+
+#### 15F.3A.10 - Kolejność pakietów po audycie źródeł
+
+Audyt podstawowy 15F.3A.1-10 zakończony. Odbiór jakości i implementacja
+pozostają otwarte. Proponowana kolejność, bez zgody na wdrożenie:
+
+1. Diagnostyka JJ-01, kontrakt regionalny Jooble i daty REM-01.
+   Nie blokować całej ścieżki 09B przez oczekiwanie na Remotive.
+2. 08A.R1 i Jooble: podział 50/50, pojedyncze frazy, wspólne limity,
+   deduplikacja i testy wielocyklowe. Zachować GLOBAL/RSS/LEGACY.
+3. 10B.R: ekstrakcja wymagań, roli, seniority, geografii, języków,
+   alternatyw i wynagrodzenia. Regresje Mindbox, Jobicy, JJIT/NFJ.
+4. 09B równolegle z 2-3: NFJ jako pierwszy odbiór handoff,
+   następnie LinkedIn, JustJoinIT po diagnozie i Indeed. Kolejność
+   zależy od potwierdzonego dostępu, nie od samej liczby leadów.
+   GM-01/02/03 i wspólne opcjonalne metadane; bez osobnych silników.
+5. JOB-A, RSS-01-06 i naprawy Remotive w niezależnych małych PR.
+   JOB-B, szersze feedy, RemoteOK i Freelancehunt dopiero po pomiarze
+   oraz osobnym uzgodnieniu dostępu i budżetu.
+6. 15F.6: kontrolowana ponowna ocena aktualnych ofert, preview przed
+   zapisem, bez masowego requeue i odblokowywania powiadomień.
+7. 10A/10C: wspólna etykietowana próbka, pomiar całego lejka,
+   rozdzielenie wyników MAIN i pozostałych profili. 11C.2: CV
+   i Discord po potwierdzeniu jakości oraz bezpieczeństwa dostawy.
+
+Odbiór każdego pakietu: deterministyczne testy offline, regresja
+istniejących kontraktów i historii, CI, następnie osobno zatwierdzona
+próba produkcyjna. Mierzyć unikalne oferty, kompletność, świeżość,
+dostępność z Polski, pokrycie profili, poprawność oceny, dostawę,
+HTTP i zasoby QNAP. Dla Gmail dodatkowo lead -> pełny opis ->
+ocena -> dostawa; dla API puste odpowiedzi, duplikaty, planowe
+pominięcia i awarie oddzielnie. Nie gwarantować liczby ofert.
+Nie zwiększać limitów ani dodawać portali bez wykazanej luki.
+P0 źródła oznacza pilność diagnozy/naprawy w jego zakresie,
+nie bezwzględną kolejność biznesową. Brak wspólnej etykietowanej
+próbki uniemożliwia ranking skuteczności dostawców.
+
+Następny etap analizy: 15F.4 - projekt napraw ekstrakcji wymagań,
+z wykorzystaniem dowodów 15E i audytu źródeł. Bez programowania.
+
+#### 15F.4.1-2 - Normalizacja tekstu i słownik technologii (projekt 10B.R)
+
+Analiza statyczna wdrożonego commitu 1b1c1940. Bez wykonania testów.
+OfferText ogranicza surowy opis do 24000 znaków, 180 fragmentów,
+800 znaków na fragment; pomija urwane bloki i zachowuje znaczniki
+limitów. OfferRequirements oznacza pominięcia w sekcji obowiązkowej
+jako niejednoznaczne; ograniczenia blokują fallback roli z treści.
+- TXT-01 (P1): zmierzyć wpływ HTML na limit surowego opisu.
+- TXT-02/03 (P0): bezpieczna segmentacja niezależnych wymagań,
+  zachować zakres alternatyw, negacji, nawiasów i nagłówków.
+  Nie promować urwanego tekstu do wymagania.
+- TXT-04 (P1): diagnostyka pominięć bez logowania pełnych opisów.
+- TXT-05 (P0): regresja limitów, HTML/plain text, instrukcji w treści
+  i redakcji w istniejących ścieżkach zewnętrznych. Bez zwiększania
+  limitów lub dodatkowych wywołań AI bez pomiaru.
+
+MatchingVocabulary pl-en-v5: brak osobnych identyfikatorów Angular,
+Vaadin, Nx, NgRx, Oracle, PL/SQL, Bitbucket, SonarQube, ELK, IBM MQ,
+Liquibase, Feign, AWS, Azure, GCP, Terraform, LLM, ChatGPT, Gemini.
+Słownik wyszukiwania profili nie jest słownikiem oceny.
+JAVA_VERSION wymaga prefiksu java/jdk dla każdej wersji, nie zachowuje
+semantyki plusa. Przewidywania statyczne, nie wyniki testów.
+- VOC-01 (P0): dodać aliasy potwierdzone ofertami Mindbox i profilami
+  Java/Full Stack/Integration, rozszerzać pozostałe na podstawie
+  dowodów, nie masowo. Test granic słów i najdłuższych aliasów.
+- VOC-02 (P0): Java 8 or 17, Java 8/11/17, Java 17+, JDK 21,
+  zakresy i niejednoznaczne zapisy; nie redukować do pierwszej wersji.
+  Ustalić reprezentację i zgodność oceny CV przed implementacją.
+- VOC-03 (P0): zachować rozróżnienie exactSkill i relatedSkill.
+  Pokrewieństwo nie dowodzi spełnienia wymagania obowiązkowego.
+  Nie zakładać zgodności wersji bez jawnej reguły i dowodu.
+- VOC-04 (P1): wersjonowanie słownika i regresja ekstrakcji ofert,
+  faktów kandydata, rekomendacji CV i historycznych ocen.
+  Nie nadpisywać historii ani aktywować ponownej oceny automatycznie.
+- VOC-05 (P1): negatywne testy Java/JavaScript, SQL/PL/SQL,
+  React/React Native, krótkich aliasów JS/TS, wersji i kontekstu.
+  Zmierzyć wpływ limitu 96 trafień przed zmianą.
+
+Odbiór: rozszerzenie istniejących testów OfferRequirementsTest
+i testów dopasowania; niezależne wymagania zachowane nawet przy
+nierozpoznanej części zdania, niejednoznaczność jawna, brak nowych
+fałszywych hard exclusions. Bez nowego silnika i bibliotek.
+Następny krok 15F.4.3: obowiązkowe, preferowane i alternatywne
+wymagania, w tym przypadek groups == null z oferty Mindbox.
+
+#### 15F.4.3 - Obowiązkowość, alternatywy i niezależne wymagania
+
+Analiza statyczna OfferRequirements z wdrożonego 1b1c1940.
+Model Skill.alternatives reprezentuje koniunkcję płaskich grup OR,
+nie dowolne zagnieżdżone wyrażenia. groups == null przerywa
+przetwarzanie klauzuli przed zapisem doświadczenia i stopnia
+wykształcenia; języki są przetwarzane wcześniej. Podobne wczesne
+continue występują przy niejednoznaczności języka i lokalnych
+modyfikatorach. Nie przenosić zapisu przed continue mechanicznie:
+najpierw ustalić niezależność dowodów i zakres alternatywy.
+- REQ-01 (P0): zachować niezależne, jednoznaczne wymagania mimo
+  nieobsługiwanej części klauzuli; regresja Mindbox, TXT-02/03,
+  VOC-02. Nie zamieniać gałęzi OR na obowiązkowe AND.
+- REQ-02 (P0): zachować REQUIRED/PREFERRED/UNSPECIFIED,
+  obowiązki i kontekst projektu oddzielnie. Nie promować samej
+  listy technologii ani poziomu technologii do hard gate.
+- REQ-03 (P0): zakres negacji i lokalnych modyfikatorów commercial,
+  professional, practical, production, advanced. Zachować
+  niejednoznaczność sprzecznych dowodów; nie usuwać niezależnych faktów.
+- REQ-04 (P1): kanonizacja grup OR, deduplikacja powtórzeń i
+  pierwszeństwo jawnego wymagania nad preferencją. Sprawdzić limit
+  24 grup: addSkill pomija nowe grupy po limicie bez jawnego sygnału
+  w tym miejscu. Raportować niekompletność obowiązkowych wymagań.
+- REQ-05 (P1): nie rozszerzać modelu na dowolne drzewa logiczne
+  bez potwierdzonych przypadków i osobnej decyzji. Złożone alternatywy
+  nierozstrzygnięte, bez hard exclusion na podstawie pojedynczej gałęzi.
+
+Odbiór offline: Java AND Spring Boot; Kafka OR RabbitMQ;
+Java or Kotlin, and Spring Boot; Java and (Kafka or RabbitMQ);
+(Java and Spring Boot) or (Python and Django); Java 8 or 17
+z niezależnym doświadczeniem i językiem; required vs nice-to-have;
+negacja, powtórzone listing rows, lokalne modyfikatory, 25 grup.
+Sprawdzić nie tylko ekstrakcję, lecz Qualification, routing INSTANT
+i rekomendację CV. Nierozpoznana obowiązkowa część pozostaje review,
+nie dowodem niespełnienia. Zachować istniejące testy i historię.
+Nie wykonano testów ani zmian aplikacji. Priorytety proponowane.
+
+#### 15F.4.4 - Doświadczenie zawodowe i technologiczne
+
+Analiza statyczna RequirementEvidence, OfferRequirements, Qualification
+i ApprovedEvidence z wdrożonego 1b1c1940. Zachować zaakceptowane fakty,
+scalanie nakładających się okresów, przedziały niepewności dat,
+ograniczenie do asOf i niesumowanie niedatowanych deklaracji z
+okresami zatrudnienia. Sam okres pracy z wymienioną technologią
+wyznacza górną granicę możliwej ekspozycji, nie potwierdzony staż.
+- EXP-01 (P0): rozszerzyć PL/EN formy czasu: liczby słowne, rok/roku,
+  ułamki, odwrócona kolejność i working with. Nie zaokrąglać w górę
+  dowodu kandydata; jawnie ustalić konwersję wymagań na miesiące.
+- EXP-02 (P0): zachować niezależny staż przy złożonych klauzulach
+  (REQ-01, Mindbox), zakres technologii i roli, alternatywy vs AND.
+  ApprovedEvidence.duration dla technologii obecnie pomija requestedRoles;
+  nie przypisywać stażu z innej roli bez dowodu.
+- EXP-03 (P1): rozróżnić commercial/professional/project/educational/
+  transferable/unspecified oraz practical/hands-on (obecnie mapowane
+  na TRANSFERABLE). Ustalić semantykę bez automatycznego uznawania
+  projektów lub kursów za komercyjne doświadczenie.
+- EXP-04 (P1): projektowy staż wyłącznie z zaakceptowanego dowodu
+  czasu i zakresu; obecnie Project daje praktyczne skills bez miesięcy.
+  Nie wyprowadzać stażu z dat repozytorium lub całego czasu projektu.
+  Nie zmieniać aktywnego profilu kandydata w ramach analizy.
+- EXP-05 (P1): zweryfikować politykę experienceShortfallMonths:
+  obecnie zmienia reason, nie stan ani score; niedobór obowiązkowy
+  blokuje INSTANT, ale sam nie jest hard exclusion. Ustalić oczekiwania
+  przed zmianą. Maksimum wymagania obecnie nie jest używane w ocenie;
+  nie interpretować typowego zakresu jako zakazu większego stażu.
+- EXP-06 (P1): testy okresów nakładających się, dat częściowych,
+  ongoing, przyszłych dat, nieznanego czasu technologii, alternatyw,
+  równoważności, jawnego niedoboru i braku dowodu. Zachować
+  SUPPORTED/UNKNOWN/CONTRADICTED i odnośniki do faktów.
+
+Odbiór: 3 lata = 36 miesięcy, 2-4 lata = 24-48, 1,5 roku = 18,
+6 miesięcy komercyjnych, 3 lata pracy nie dowodzą 3 lat Java,
+18+12 z 6 miesiącami wspólnymi = 24; brak dowodu nie oznacza zera.
+Weryfikacja ekstrakcji, Qualification, INSTANT i CV na istniejących
+testach i zanonimizowanych fixture. Bez zmian wag scoringu, schematu,
+profilu i historii w ramach tego projektu analitycznego.
+Nie uruchomiono testów; priorytety i polityki są propozycją.
+
+#### 15F.4.5 - Seniority
+
+Analiza statyczna RequirementEvidence.roleLevel z wdrozonego 1b1c1940.
+Dowody: metadane, tytul, jawne etykiety LEVEL_LABEL i LEVEL_OPTIONS.
+Nie skanuje dowolnych wzmianek o poziomie czlonkow zespolu.
+Zachowac rozroznienie jawnych alternatyw i sprzecznych dowodow.
+Wczesniejsza probka 184 ocen: 109 UNKNOWN, 62 konflikty; liczniki
+nie sa miara bledow parsera, moga sie nakladac.
+- SEN-01 (P0): odczytowa probka konfliktow i UNKNOWN z zachowaniem
+  rewizji, zrodla, tytulu, metadanych i jawnych etykiet. Nie przypisywac
+  przyczyny bez dowodu. Bez masowej ponownej oceny.
+- SEN-02 (P0): kontekstowe rozpoznanie Medior, Stanowisko: Mid,
+  polskich odmian i etykiet potwierdzonych w ofertach. SSR,
+  Semi-Senior i Associate wymagaja dowodow znaczenia; bez globalnego
+  mapowania Associate na Junior. Test Mid Market Account Executive,
+  Associate Director, Senior Clinical Research Associate.
+- SEN-03 (P0): jawne Junior/Mid i Mid/Senior vs sprzecznosc
+  metadanych z tytulem. Zachowac REVIEW_REQUIRED dla konfliktu,
+  nie wybierac automatycznie wygodniejszego zrodla.
+- SEN-04 (P1): oddzielic poziom roli od stazu, technologii i poziomu
+  znajomosci umiejetnosci; nie wnioskowac seniority tylko z lat.
+- SEN-05 (P1): regresja aktywnej polityki v4: Junior/Mid accepted,
+  unknown ELIGIBLE, jawna alternatywa z Mid dopuszczona,
+  potwierdzony Senior EXCLUDED, konflikt REVIEW_REQUIRED.
+  Sprawdzic Qualification i routing INSTANT bez zmiany polityki.
+
+Przypadki rzeczywiste: Mindbox z etykieta Mid, JJIT Medior,
+NFJ Mid/Senior, Jobicy Databento L1 z metadanymi Senior i 2 latami
+(nie dowodzi konfliktu ani poziomu Junior), Indeed SSR.
+Odbior: testy PL/EN, negatywne konteksty, jawne alternatywy,
+sprzeczne zrodla, brak danych; zachowac historie i wersjonowanie.
+Analiza statyczna zakonczona, probka SEN-01 i testy pozostaja otwarte.
+Priorytety proponowane; bez zmian kodu, konfiguracji lub produkcji.
+
+#### 15F.4.6 - Języki i wykształcenie
+
+Analiza statyczna LanguageRequirements, CandidateFact, Qualification,
+RequirementEvidence i OfferRequirements z wdrożonego 1b1c1940.
+Parser języków obsługuje PL/EN/DE; fluent/biegły mapuje na C1,
+a płynny nie ma jawnego aliasu. Qualification.language może wykluczyć
+przy potwierdzonym niższym poziomie obowiązkowym. Model UNKNOWN
+oznacza również brak określonego minimum, co nie jest tym samym
+co nierozpoznany poziom. Native jest obecnie uporządkowany ponad C2.
+- LNG-01 (P0): zachować jawne CEFR, opisową biegłość i brak poziomu
+  jako odrębne dowody; nie przypisywać fluent automatycznie C1.
+  Ustalić reprezentację i zgodność historii przed implementacją.
+- LNG-02 (P0): lokalne przypisanie języka i poziomu, alternatywy,
+  zakresy B2/C1, niezależne wymagania mimo niejednoznaczności
+  (REQ-01). Nie zamieniać OR na AND ani poziomu na hard gate
+  bez potwierdzonego znaczenia.
+- LNG-03 (P1): aliasy PL/EN i dodatkowe języki według ofert,
+  spójność normalizacji faktów kandydata i CV; odróżnić native
+  od certyfikowanego C2. Test sprzecznych faktów i limitu 8 języków.
+- EDU-01 (P0): rozpoznanie jawnego degree or equivalent experience
+  oraz konkretnego stażu zastępczego, negacji i preferencji.
+  Zachować politykę degreeSubstitution i nie uznawać automatycznie
+  projektu, kursu lub nieukończonych studiów za dyplom.
+- EDU-02 (P1): Qualification.degree sprawdza ukończenie i rangę,
+  nie kierunek; rozpoznać wymagany kierunek, dziedziny pokrewne
+  tylko na podstawie jawnego dowodu, tytuł inżyniera i odpowiedniki.
+  Nie tworzyć hard exclusion za sam brak dyplomu.
+- EDU-03 (P1): testy ukończone/nieukończone/w trakcie/unknown,
+  jawny zamiennik 3 lat, ogólna równoważność bez kryteriów,
+  różne kierunki, limit 4 stopni, sprzeczności i historia.
+
+Odbiór: English B2, fluent English, płynny angielski, German B2,
+English B2 or German B2, B2/C1, native vs C2, brak i konflikt
+dowodów; Mindbox fluent English; degree preferred/required,
+no degree required, degree or 3 years software development,
+Computer Science degree. Sprawdzić ekstrakcję, Qualification,
+routing INSTANT i CV. Nie zmieniać aktywnych faktów kandydata,
+wag scoringu, polityki ani schematu w ramach analizy.
+Testy niewykonane; priorytety i reprezentacja opisowej biegłości
+pozostają propozycją. Następny etap 15F.4.7 - rozpoznawanie roli.
+
+#### 15F.4.7 - Rozpoznawanie roli i stosowalność profilu
+
+Analiza statyczna RoleRecognition i ProfileApplicability z 1b1c1940.
+Rozpoznanie roli korzysta z tytułu, wymagań, obowiązków i metadanych.
+Zachować rozróżnienie testów sprzętu i software, kontekstu klienta
+frontendowego, treningu modeli i integracji AI, tekstu niezwiązanego
+z rolą oraz ochronę przed instrukcjami w treści.
+176 NO_APPLICABLE_PROFILE z wcześniejszej próbki config3/candidate1
+nie jest liczbą błędów rozpoznania; aktywność profili była inna.
+- ROLE-01 (P0): regresja ogólnych tytułów Software Developer,
+  Java Software Engineer i Application Support & Modernisation.
+  Doprecyzowanie na podstawie dowodów obowiązków i technologii,
+  nie pojedynczej wzmianki Java. Powiązać z TXT/VOC/REQ.
+- ROLE-02 (P0): odróżnić backend wyłącznie innego stacku od jawnej
+  alternatywy Java lub inny stack i wymagań łączonych. Obecne
+  OTHER_BACKEND jest zbiorem wzorców, nie pełnym modelem alternatyw;
+  Python bez nazwy frameworka nie jest osobnym wzorcem tego zbioru.
+  Nie uznawać samego Java w kontekście za dowód roli Java.
+- ROLE-03 (P1): zweryfikować fallback dodatkowych profili:
+  pojedyncze dopasowanie keywords/required/preferred może wystarczyć
+  do applicability przy nierozpoznanej roli. Test SQL, API, CRM
+  w obcych rolach. Nie usuwać zabezpieczenia braku fallbacku
+  JAVA_BACKEND/FULL_STACK/FREELANCE_DEVELOPER.
+- ROLE-04 (P1): uzgodnić zakres FULL_STACK (obecnie obejmuje
+  FRONTEND_DEVELOPER), rozdzielić Java full stack od samego frontendu.
+  Nie zmieniać mapowania ani konfiguracji bez decyzji.
+- ROLE-05 (P1): testy wieloról, Implementation Specialist w dwóch
+  profilach, AI Engineer vs AI Evaluation vs Integration/Automation,
+  QA software vs hardware, freelance vs employment. Zachować
+  możliwość wielu ocen i odrębne dopasowanie kompetencji.
+- ROLE-06 (P1): diagnostyka przyczyn NO_APPLICABLE_PROFILE:
+  brak roli, wyłączony profil, target, inny backend, brak fallbacku.
+  Kontrolowana próbka z wcześniejszych ocen i nowych leadów dopiero
+  po pełnym opisie; bez masowego requeue i nowych wywołań AI.
+
+Odbiór: rozszerzyć RoleRecognitionTest i testy AssessmentEngine
+oraz CV; przypadki Mindbox Java Angular, GitLab Senior Python,
+Databento L1, techniczny product manager, Junior Java Software
+Engineer, Application Support & Modernisation. Oczekiwania dla
+niepełnych leadów pozostają hipotezami do weryfikacji pełnego opisu.
+Nie zmieniać wag, profili ani historii. Testy niewykonane.
+Priorytety proponowane. Następny etap 15F.4.8 - geografia i tryb pracy.
+
+#### 15F.4.8 - Geografia i tryb pracy
+
+Analiza statyczna Geography z wdrożonego 1b1c1940. Zachować osobne
+employerLocation, candidateLocation, officeLocation, zakresy ISO/EU/
+EEA/Europe/EMEA, negacje, alternatywy trybów, jednostki DAYS/VISITS,
+limity miast i jawne REVIEW_REQUIRED. Konfiguracja v4 bez zmian.
+- GEO-01 (P0): rozróżnić zgodne zawężenie zakresu od sprzeczności.
+  evaluateScope traktuje różne kompletne zbiory jako konflikt,
+  także Europe i Poland. Ustalić semantykę źródeł i koniunkcji;
+  nie zastępować automatycznie wszystkich konfliktów przecięciem.
+- GEO-02 (P0): zachować pochodzenie lokalizacji w mapperach i 09B.
+  Siedziba firmy nie jest miejscem pracy kandydata. Regresja
+  Jobicy/Remotive, RSS Headquarters i leadów Gmail.
+- GEO-03 (P0): obsługa jawnego maksimum dni (up to/do), minimum,
+  zakresów i proporcji 80/20 tylko z określonym kierunkiem i podstawą.
+  Nie zakładać pięciodniowego tygodnia bez dowodu. Mindbox jako
+  przypadek regresyjny. Zachować nieporównywalność wizyt i dni.
+- GEO-04 (P1): lokalny zakres optional/not required i obowiązkowych
+  warunków; attendance obecnie odrzuca całą linię z OPTIONAL.
+  Rozdzielić warunki wariantu hybrydowego i wspólne warunki.
+- GEO-05 (P1): zachować osobno początkowy onsite, docelowy tryb,
+  relokację, podróże i wymagania strefy czasowej. Obecnie initial
+  wymusza ONSITE, strefa czasowa daje review. Nie zmieniać polityki
+  akceptacji bez uzgodnienia.
+- GEO-06 (P1): testy granic limitu tygodniowego, zakresu 2-4 dni,
+  miesięcznych dni/wizyt, wielu biur i aliasów miast, sprzecznych
+  źródeł, braku danych, pracy zdalnej z PL i wykluczenia PL.
+  Łódź bez limitu nie oznacza automatycznej akceptacji braku danych.
+
+Odbiór: Worldwide/EU/EMEA z PL, US only, Europe excluding Poland,
+Europe + Poland jako zgodne zawężenie przy potwierdzonym zakresie,
+Warsaw 3 dni vs 4 dni, 2-4 dni review, Łódź bez limitu,
+nieznana obecność, opcjonalne spotkanie i obowiązkowe dni w jednej
+klauzuli, 80/20 z i bez kierunku, remote z obowiązkowym biurem.
+Zachować istniejące zabezpieczenia i testy eligibility oraz routing.
+Nie wykonano testów ani zmian aplikacji, konfiguracji i produkcji.
+Priorytety proponowane; semantyka zawężenia i proporcji do uzgodnienia.
+Następny etap 15F.4.9 - wynagrodzenie.
+
+#### 15F.4.9 - Wynagrodzenie
+
+Analiza statyczna RemunerationParser i SalaryEligibility z 1b1c1940.
+Zachować rozróżnienie contract/basis/VAT/period/currency/workload,
+alternatywy, pochodzenie kwoty, kurs i datę kursu. Brak wynagrodzenia
+pozostaje ELIGIBLE zgodnie z aktywną polityką; nie oznacza spełnienia
+minimum. Nie zmieniać progów ani preferencji.
+- SAL-01 (P0): zweryfikować pierwszeństwo źródeł. listingRemuneration
+  tworzy Range bez basis/VAT; niepuste employerPosting.compensation
+  zwraca MISSING przed analizą innych pól. Nie uzupełniać braków
+  niezgodną kwotą ani zgadywać brutto/netto. Testy 09B i mapperów.
+- SAL-02 (P0): formaty PL/EN, 10-15k (obecnie różne przyrostki
+  odrzucane), widełki, od/do, alternatywy UoP/B2B, szacunki,
+  sprzeczności i limity klauzul. Sam symbol dolara nie dowodzi USD.
+- SAL-03 (P1): zachować porównywalność okresów; annual /12,
+  hourly/daily tylko przy jawnej podstawie czasu. WEEKLY obecnie
+  nieprzeliczany na MONTHLY. Ustalić konwencję przed rozszerzeniem.
+  Nie zakładać 160 godzin ani pełnego etatu bez polityki.
+- SAL-04 (P0): regresja minimum, widełek przecinających próg,
+  nieznanych granic, braku reguły dla kontraktu i wielu alternatyw.
+  Brak reguły nie jest dowodem spełnienia minimum UoP.
+  Rozróżnić MISSING/PARTIAL/INVALID i estimated w diagnostyce.
+- SAL-05 (P1): freelance budget oddzielnie od pensji; bez
+  przeliczenia na stawkę godzinową bez potwierdzonego nakładu,
+  podstawy i waluty. Nie ustalać minimum B2B/freelance bez decyzji.
+- SAL-06 (P1): test kursów brakujących, przyszłych i przeterminowanych,
+  części etatu, VAT, alternatyw i routing INSTANT. Bez nowych usług
+  kursowych ani wywołań AI w ramach naprawy ekstrakcji.
+
+Odbiór: porównywalna kwota poniżej minimum EXCLUDED, zakres
+przecinający minimum REVIEW_REQUIRED, dolna granica spełniająca
+minimum ELIGIBLE; brak kwoty ELIGIBLE z nieznanym dowodem.
+Testy NFJ/Indeed (szacunki i brak podstawy), Jobicy, projekty
+Freelancehunt, dane strukturalne i tekst. Bez zmian produkcji.
+Testy niewykonane; priorytety i konwencje proponowane.
+Następny etap 15F.4.10 - testy regresyjne.
+
+Uzupełnienie 15F.4.8 (GEO-06): FULLY_REMOTE wykrywa konflikt
+z obowiązkowymi dniami, lecz sam nie dodaje REMOTE; test jawnej
+deklaracji fully remote w środku zdania, negacji i kontekstu.
+
+#### 15F.4.10 - Macierz regresji i odbiór napraw ekstrakcji
+
+Inwentaryzacja metod testowych wdrożonego 1b1c1940:
+AssessmentEngineTest 29, OfferRequirementsTest 28,
+EligibilityEvaluatorTest 23, QualificationTest 15,
+SalaryEligibilityTest 12, ProfileApplicabilityTest 12,
+RoleRecognitionTest 9, ApprovedEvidenceTest 8.
+Razem 136 metod oznaczonych adnotacjami testowymi w ośmiu klasach,
+w tym parametryzowane; nie pomiar coverage, liczba wywołań ani wynik wykonania.
+Rozszerzać istniejące testy, nie dublować ich bez potrzeby.
+
+- REG-01 (P0): TXT/VOC/REQ/EXP/LNG/EDU w OfferRequirementsTest,
+  QualificationTest i ApprovedEvidenceTest. Zachować istniejące
+  AND/OR, negacje, limity, ochronę instrukcji, scalanie okresów
+  i niepewność dat. Dodać niezależne fakty w złożonej klauzuli.
+- REG-02 (P0): SEN/GEO w EligibilityEvaluatorTest; SAL w
+  SalaryEligibilityTest i FreelanceEligibilityTest. Granice,
+  brak danych, sprzeczności, alternatywy, pochodzenie i jednostki.
+- REG-03 (P0): ROLE w RoleRecognitionTest i ProfileApplicabilityTest.
+  Aktywne/wyłączone profile, target, Java vs inny stack, wielorole,
+  słabe sygnały i fallback. Nie zmieniać polityki bez uzgodnienia.
+- REG-04 (P0): AssessmentEngineTest: pełny przepływ dowodów,
+  applicability, eligibility, qualification, scoring i routing.
+  Brak dowodu nie jest potwierdzeniem ani automatycznym odrzuceniem.
+  Nie promować nierozstrzygniętego obowiązkowego wymagania przez
+  semantic score. Zachować blokady ręczne i emergency.
+- REG-05 (P0): przypadki regresji Mindbox, Databento L1, GitLab
+  Python, Logz.io Java/Kotlin, JJIT Medior, WWR Headquarters,
+  Indeed estimated, Freelancehunt budget. Zanonimizowane fixture,
+  jawne oczekiwane fakty i niepewność; nie przypisywać etykiety
+  trafności na podstawie samego tytułu. Bez live API.
+- REG-06 (P1): CvRecommendationTest i notificationPostgresTest:
+  zgodność dowodu z konkretną rewizją CV, brak wymyślonych faktów,
+  aktualność oceny i zachowanie blokad dostarczenia. Bez wysyłki.
+- REG-07 (P0): odtworzyć regresję na aktualnym main przed poprawką,
+  lokalnie uruchomić testy adekwatne do zmienionego kodu i potrzebne
+  kontrole kompilacji. Przy zmianach persystencji, migracji lub
+  współbieżności odpowiednie testy izolowanej PG17. Zadania
+  aiBudgetPostgresTest, notificationPostgresTest, gmailIndeedPostgresTest,
+  bootJar i postgresFixtures stosować zgodnie z zakresem; pełny test
+  i standardowy build Docker w CI. Nie powtarzać zaliczonych kontroli
+  bez zmiany kodu. offlineMatchingEvaluation i semanticHashBenchmark
+  porównać z baseline 15F.0 przy identycznym corpus/config/asOf,
+  w zakresie zmiany lub odbioru zintegrowanego; nie traktować syntetycznej
+  próbki jako pomiaru realnej trafności. Osobno offlineRealMatchingEvaluation
+  po przygotowaniu niezależnych danych i validateIndependentInputs.
+- REG-08 (P0): kryterium odbioru każdej paczki: istniejące testy
+  przechodzą, nowe testy potwierdzają oczekiwane fakty i wynik,
+  brak nowych błędnych hard exclusions w uzgodnionych fixture,
+  brak utraty niezależnych obowiązkowych wymagań, brak dodatkowych
+  wywołań AI, brak zmian historii i polityki bez zgody.
+  Raportować różnice wyników, nie wymagać identycznych score dla
+  naprawionych przypadków. Testy integracyjne na izolowanej PG17.
+
+Nie uruchomiono testów w tym etapie. Inwentaryzacja nazw metod
+nie potwierdza pełnego pokrycia asercjami; Codex ma przeczytać
+istniejące testy przed rozszerzeniem. Priorytety proponowane.
+Bez kodowania, migracji, requeue, zmian produkcji i powiadomień.
+Następny etap 15F.4.11 - konsolidacja dokumentacji.
+
+#### 15F.4.11 - Konsolidacja pakietów wykonawczych 10B.R
+
+Projekt ekstrakcji 15F.4.1-10 zakończony. Szczegóły i przypadki
+odbioru pozostają w tych sekcjach; poniższa kolejka przypisuje
+zadania do pakietów, nie tworzy drugiej listy napraw. Status:
+do implementacji po uzgodnieniu; brak zmian w kodzie i aktywnej
+konfiguracji. Punkt odniesienia 1b1c1940, przed pracą sprawdzić main
+i istniejące PR, aby nie powielać już wykonanych zmian.
+
+| Pakiet | Identyfikatory | Cel i zależności |
+| --- | --- | --- |
+| 10B.R-A | TXT-01-05, VOC-01-05, REQ-01-05 (R1/R4/R6) | Normalizacja, słownik i niezależność klauzul; fundament B/C. Najpierw odtworzyć Mindbox. |
+| 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Zakres stażu, jawne wymagania i dowody kandydata; po A, bez zmiany polityki kwalifikacji. |
+| 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Poziom stanowiska, rozpoznanie roli i stosowalność profilu; po A, z regresją kwalifikacji z B. |
+| 10B.R-D | GEO-01-06 | Pochodzenie lokalizacji, zakres i obecność w biurze; korzysta z segmentacji A. |
+| 10B.R-E | SAL-01-06 | Pochodzenie, porównywalność i alternatywy wynagrodzenia; korzysta z segmentacji A. |
+
+Kolejność A -> B/C -> D/E jest proponowana; D/E mogą być niezależne
+po uzgodnieniu wspólnego kontraktu tekstu i metadanych. Wydzielić
+mniejsze PR, jeżeli zadanie łączy zmianę reprezentacji danych
+z oceną lub dotyczy kilku mapperów. Nie rozpoczynać kilku zmian
+tego samego parsera równocześnie. REG-01-08 są wspólnymi kryteriami
+każdego pakietu, a nie osobnym dużym PR z powielonymi testami.
+SEN-01 i ROLE-06 można zacząć od diagnostyki odczytowej; nie
+wymagają wcześniejszego requeue. GEO-02 i SAL-01 uzgodnić z 09B
+oraz mapperami dostawców, bez osobnego mechanizmu dla portali.
+GEO-06 obejmuje również przypadek FULLY_REMOTE z 15F.4.9.
+
+Minimalny zakres lokalnej regresji (z katalogu backend, Gradle
+wrapper; nazwy klas potwierdzone w 1b1c1940):
+
+- A: OfferRequirementsTest, QualificationTest, RoleRecognitionTest,
+  AssessmentEngineTest; wspólne testy zgodności słownika z CV
+  i faktami kandydata, jeśli zmienia się ich normalizacja.
+- B: OfferRequirementsTest, QualificationTest, ApprovedEvidenceTest,
+  AssessmentEngineTest, CvRecommendationTest.
+- C: RoleRecognitionTest, ProfileApplicabilityTest, EligibilityEvaluatorTest,
+  AssessmentEngineTest, CvRecommendationTest.
+- D: EligibilityEvaluatorTest, FreelanceEligibilityTest,
+  AssessmentEngineTest i testy zmienionych mapperów.
+- E: SalaryEligibilityTest, FreelanceEligibilityTest,
+  AssessmentEngineTest i testy zmienionych mapperów.
+
+Przykład selekcji dla A:
+`./gradlew test --tests '*OfferRequirementsTest' --tests '*QualificationTest' --tests '*RoleRecognitionTest' --tests '*AssessmentEngineTest'`.
+Dopasować listę do faktycznego diffu. Nazwy zadań offline i PG
+potwierdzone w backend/build.gradle.kts: REG-07. Nie uruchamiać
+liveTest ani importów Gmail jako regresji parsera. Pełny test i build
+Docker w CI; po zmianach danych odpowiednie izolowane testy PG17.
+Nie czekać na CI w pętli. Nie scalać ani nie wdrażać bez polecenia.
+
+Przed zmianą zachowania:
+
+- Obecne testy celowo odrzucają zapis `8-12k PLN` (w fixture zapis
+  z półpauzą) jako INVALID. SAL-02 ma rozszerzyć obsługę dopiero po
+  ustaleniu znaczenia wspólnego przyrostka i jednostki; bez dopisywania
+  umowy, podstawy lub okresu. Konwencja WEEKLY oraz nakład pracy
+  freelance pozostają do uzgodnienia.
+- Ogólny tytuł Software Developer i pojedyncza wzmianka Java nie
+  dowodzą roli backend; ROLE-01 ma wymagać dodatkowego dowodu,
+  a ROLE-04 nie zmieniać obecnego zakresu FULL_STACK bez decyzji.
+- Jawny mierzalny zamiennik dyplomu (np. 3 lata doświadczenia)
+  ma już regresję. EDU-01 rozszerza przypadki ekstrakcji i nie
+  znosi ochrony przed nieudokumentowanym stażem.
+- VOC-02, LNG-01 i EXP-03: uzgodnić reprezentację wersji, opisowej
+  biegłości i praktycznego doświadczenia z Qualification oraz
+  zatwierdzonymi faktami, bez automatycznych zmian historii.
+- EXP-05: tolerancja niedoboru stażu pozostaje decyzją o polityce,
+  nie naprawą parsera. Nie zmieniać bramek i wag scoringu.
+- GEO-01: przecięcie zakresów tylko dla dowodów opisujących
+  kompatybilne ograniczenia; GEO-03: brak automatycznego przeliczenia
+  80/20 bez potwierdzonego kierunku i podstawy czasu.
+- Brak danych, nierozpoznana treść i potwierdzona sprzeczność pozostają
+  różnymi stanami. Nie zmieniać decyzji o powiadomieniach ani domyślnie
+  odblokowywać ofert do INSTANT.
+
+Odbiór zintegrowany:
+
+1. Fixture z REG-05 służą do reprodukcji błędów, nie są niezależną
+   próbą jakości. Dla każdej wskazać źródło dowodu, oczekiwane fakty,
+   niepewność, applicability, eligibility i qualification.
+2. Porównać baseline 15F.0 na identycznych danych, osobno mierzyć
+   utracone wymagania, błędne wykluczenia, brak stosowalnego profilu,
+   rekomendacje i routing. Zachować rozdzielenie MAIN i pozostałych.
+3. Niezależny odbiór 10A/10C wymaga nowych, etykietowanych, aktualnych
+   pełnych opisów, nie samych tytułów i nie fixture użytych do naprawy.
+   15F.6: preview ponownej oceny z różnicami przed osobną zgodą na zapis.
+4. 09B można projektować równolegle; odbiór scoringu pełnych opisów
+   po ich pozyskaniu i naprawie ekstrakcji. 11C.2 pozostaje osobnym
+   odbiorem rekomendacji CV i dostawy.
+
+Nie wykonano testów aplikacji ani pomiarów produkcyjnych. Ponownie
+policzono adnotacje testowe ośmiu klas: 136, nie 135; poprawiono
+inwentaryzację 15F.4.10 oraz REG-07 zgodnie z AGENTS.md.
+Kolejny etap analizy 15F.5 - pozyskiwanie pełnych treści ofert
+z leadów Gmail w ramach 09B. Bez obchodzenia ograniczeń dostępu,
+bez masowego pobierania i bez zmian produkcji.
+
+#### 15F.5.1 - Istniejący handoff i stan kolejki 09B
+
+Analiza statyczna wersji 1b1c1940 oraz zapisanych wyników 19 grudnia.
+Flyway V28 potwierdzono wcześniej na QNAP. Nie wykonano teraz odczytu
+produkcji, żądań do portali ani testów aplikacji.
+
+V25: email_alert_lead ma klucz (provider_namespace, external_id),
+unikalny canonical_url, tytuł, firmę, lokalizację i stały stan
+UNVERIFIED_INCOMPLETE. Brak dat, relacji do konkretnej wiadomości,
+pełnego opisu i statusu dostępności. processed_at wiadomości nie jest
+datą publikacji ani datą obserwacji konkretnego leada. JdbcEmailAlertStore
+pod blokadą tożsamości rozpoznaje konflikt, istniejącą ofertę i duplikat;
+nie aktualizuje metadanych istniejącego leada, nie wiąże go z rewizją
+i nie potwierdza kompletności opisu. Licznik EXISTING_OFFER nie oznacza
+pełnej treści. Zachować historię V25, deduplikację i wersje parserów.
+
+V28: nfj_lead_handoff jest osobnym potwierdzeniem (namespace, ID,
+request_sha256, offer_id, offer_revision, CREATED/EXISTING, created_at).
+NFJ zachowuje stan leada nawet po handoff. GmailLeadPreview (lokalny
+entry point w test sources) grupuje tytuły przez LeadProfilePreview
+i aktywne profile albo prywatny plik. Nie uruchamia scoringu.
+Czyta wszystkie UNVERIFIED_INCOMPLETE, bez wyłączenia potwierdzeń
+handoff, nie sortuje po świeżości; ContentBlock wynika z dostawcy,
+nie z próby na ogłoszeniu. Nie traktować podglądu jako kolejki pracy.
+
+Historyczna próbka: 763 wiersze V25 (LinkedIn 280, Indeed 210,
+NFJ 207, JJIT 66), 188 z Java w tytule, 136 bez jawnego Senior+.
+Jeden zapis V28 (Mindbox, NFJ) powiązany z ocenioną rewizją; nie jest
+to miara automatycznego pokrycia. Nie zakładać, że 762 pozostałe
+wiersze nie mają odpowiednika w ofertach. Nie znamy wieku ani
+aktualności leadów i nie mamy etykiety ich trafności.
+
+Istniejąca ścieżka NFJ:
+
+1. Użytkownik potwierdza publikację i przekazuje opis do
+   POST /api/admin/offers/gmail/nofluffjobs/{externalId}/handoff.
+   Owner token, no-store, limit JSON 64 KiB; sourceUrl/sourcePlatform
+   nie mogą być nadpisane, tożsamość z V25.
+2. ManualOfferRequest normalizuje opis (limit 24000 znaków wejścia);
+   hasFullDescription wymaga 48 liter lub cyfr. To próg techniczny,
+   nie dowód pełności, aktualności ani zgodności opisu z publikacją.
+3. NfjLeadHandoff pod transakcyjną blokadą tożsamości tworzy
+   JobOfferRecord z provenance PROVIDER; korzysta z TechStackExtractor,
+   OfferEnricher i JdbcOfferStore.observeVerifiedLead. Domyślna
+   lokalizacja oferty może pochodzić z leada, ale nie jest tym samym
+   co jawne employerLocation lub candidateLocation w SourceMetadata.
+4. CREATED tworzy PENDING z możliwością zwykłego routingu. EXISTING
+   wiąże bieżącą rewizję przy tym samym opisie i zgodnej tożsamości,
+   bez zmiany jej pozostałych pól, oceny i dostawy. Inna treść,
+   również uzupełnienie pustego opisu, daje konflikt. Ten sam
+   znormalizowany request odtwarza receipt po restarcie; zmiana
+   requestu nie tworzy kolejnej rewizji.
+5. Ocena przez zwykły claimPending/STRUCTURED_V1 i istniejący outbox.
+   Handoff nie jest wywołaniem scoringu w HTTP ani gwarancją Discord.
+   Zapis nowej oferty może uruchomić normalne powiadomienia; nie
+   traktować produkcyjnego POST jako niewinnego preview.
+   Zwykły manual import ma odrębną provenance i blokadę dostawy.
+
+NfjLeadHandoffPostgresTest (tag gmail-postgres) obejmuje restart,
+współbieżność, konflikt tożsamości, zmieniony replay, rollback,
+walidację opisu i zachowanie ścieżki manual. Nie wykonano tych
+testów ponownie. Mindbox potwierdza zapis i ocenę v3, nie odbiór
+v4, dostawy ani jakości ekstrakcji (REG-05/10B.R).
+
+- HAND-01 (P0, GM-04/NFJ-01): najpierw metryka rzeczywistej kolejki
+  read-only: rozłączne klasy receipt / istniejąca zgodna tożsamość
+  bez receipt / konflikt / brak odpowiednika. W receipt rozróżnić
+  bieżącą i historyczną rewizję, status oceny i pełność niezależnie.
+  Nie zmieniać stanu V25 ani automatycznie kolejkować.
+- HAND-02 (P0, 09B): wspólny kontrakt przekazania zweryfikowanej
+  treści dla czterech źródeł, per-namespace walidacja ID/URL.
+  Zachować kompatybilny endpoint NFJ i receipt V28; ewentualna
+  migracja po projekcie, bez niszczenia historii. Nie rozszerzać
+  ogólnego regex NFJ na inne namespace.
+- HAND-03 (P0, 10B.R/GM-03): potwierdzenie pełnej, aktualnej
+  publikacji i dozwolonego pochodzenia opisu poza progiem długości.
+  Zachować brak danych, osobną geografię, daty i metadane; nie
+  uzupełniać opisem ze snippet ani generować wymagań przez AI.
+  Sprawdzić kolejność ustawienia tytułu i ekstrakcji technologii
+  (obecnie toOffer wywołane przed zastosowaniem fallbacku tytułu).
+- HAND-04 (P0): projekt jawnego przekazania poprawionego opisu
+  lub uzupełnienia istniejącej rewizji (osobny kontrakt od replay).
+  Przypięcie expectedRevision, walidacja tożsamości, nowa rewizja
+  tylko dla zmiany, zachowanie historii, decyzji i blokad. Nie
+  usuwać zabezpieczenia konfliktu z obecnego handoff.
+- HAND-05 (P0, REG-06): testy istniejącego kontraktu, nowej ścieżki,
+  prywatności, braku dodatkowej oceny przy replay i braku drugiego
+  powiadomienia, także przy historycznej lub już ocenionej rewizji.
+  Izolowana PG17, gmailIndeedPostgresTest i notificationPostgresTest
+  zgodnie z diffem. Bez wysyłki do produkcyjnego Discord.
+
+#### 15F.5.2 - Dozwolone źródło treści i tożsamość publikacji
+
+Punkt odniesienia: EMAIL-INGESTION.md 09B.23-26, wcześniejszy audyt
+źródeł 15F.3A i kod EmployerCareersProvider/EmployerBoardClient.
+Nie przeprowadzono nowej weryfikacji warunków dostępu w tym etapie.
+Zgodnie z istniejącym kontraktem GmailLeadPreview blokuje automatyczne
+pozyskiwanie dla wszystkich czterech portali; najpierw potwierdzić
+aktualne uprawnienia. Sam publiczny URL, robots.txt lub dostępność
+odpowiedzi HTTP nie ustanawiają zgody na systematyczne pobieranie.
+Nie używać sesji zalogowanej, obchodzenia CAPTCHA, proxy ani
+nieudokumentowanych endpointów do obejścia ograniczeń.
+
+Dwie ścieżki do dalszego projektu:
+
+- Ręczne sprawdzenie konkretnego leada i przekazanie dozwolonego,
+  pełnego opisu z zachowaniem tożsamości. NFJ stanowi istniejący
+  wzorzec, dostęp do pozostałych źródeł ocenić osobno. Bez ręcznego
+  kopiowania masowych zbiorów.
+- Zatwierdzona tablica karier pracodawcy (Greenhouse, Lever, Ashby)
+  lub oficjalna integracja partnerska w jej dozwolonym zakresie.
+  Reuse klienta, parserów, rejestru tablic i limitów. Automatyczna
+  korelacja dopiero po uzyskaniu jednoznacznego powiązania lead-ATS.
+
+W próbie 09B.24 dwa boardy Greenhouse zwróciły 66 publikacji, ale
+nie potwierdzono ani jednej zgodności tożsamości z 162 leadami.
+Jedna para miała zgodną firmę i tytuł (także kraj); pozostała
+niejednoznaczna. Nie rejestrować aliasu ani wstawiać opisu wyłącznie
+na podstawie podobieństwa tytułu, firmy, miasta czy embeddingu.
+Nie utożsamiać niezależnego importu ofert pracodawcy z odzyskaniem
+leadów. ID i URL ATS oraz portalu mają różne przestrzenie nazw.
+
+EmployerCareersProvider wymaga włączonego dostawcy i gotowej
+tablicy z accessConfirmed, stosuje rezerwację okna poll oraz
+istniejący budżet do 6 tablic, 12 żądań i 150 wyników na przebieg.
+EmployerBoardClient buduje URI ze stałych origin ATS, maksymalna
+odpowiedź 4 MiB. Nie przenosić hosta ani URL z Gmail do klienta.
+Wzbogacanie leadów nie powinno dublować odpytywania tablic ani
+omijać ich cooldown. Nie aktywować dostawcy ani zmieniać limitów.
+
+- ACCESS-01 (P0, 09B): dla każdego źródła i tablicy udokumentować
+  zakres dostępu, dozwolone przechowywanie, jednoznaczny ID/URL,
+  źródło zgody i sposób wycofania. Brak potwierdzenia = brak HTTP.
+  Integracje partnerskie wymagają osobnego uzgodnienia.
+- ACCESS-02 (P0): jawne powiązanie konkretnego leada z publikacją
+  ATS po dowodzie (np. potwierdzony link rekrutacyjny lub mapowanie
+  dostarczone przez pracodawcę); nie przypisywać ID ATS bez dowodu.
+  Zgodność słaba to propozycja do ręcznej weryfikacji, nie zapis.
+  Osobno zachować tożsamości źródeł i pochodzenie treści, nie
+  scalać sprzecznych właścicieli URL. Reuse OfferIdentity i
+  istniejące mechanizmy rewizji/aliasów po sprawdzeniu kontraktu.
+- ACCESS-03 (P1): rozróżnić aktywną publikację, jawnie zamkniętą,
+  niedostępną treść, brak uprawnień, przejściowy błąd i nieustaloną
+  tożsamość. Brak wyniku przy niepełnej liście lub limitach nie
+  dowodzi zamknięcia oferty. Zachować cooldown i ograniczenia
+  pobierania, bez nieskończonych retry i bez logowania opisów.
+- ACCESS-04 (P1): offline fixture dla prawidłowej pary, zbieżnych
+  tytułów, innych miast/ID, zamknięcia, niepełnej listy, niedostępu,
+  konfliktów i zmiany opisu. Bez prawdziwych tokenów i prywatnych
+  wiadomości w Git.
+
+Priorytet proponowany: NFJ jako odbiór istniejącej ścieżki,
+pozostałe portale dopiero po potwierdzonym dostępie i tożsamości.
+Nie wymuszać pełnej automatyzacji kosztem ograniczeń źródeł.
+HAND/ACCESS rozwijają GM-04, NFJ-01, IND-03 i 09B, nie zastępują
+zadań parserów i nie wymagają nowego systemu matching.
+
+Kolejny etap 15F.5.3 - projekt kolejki pozyskania i pilotażu.
+Ustalić liczebność po deduplikacji, świeżość lub jej brak,
+priorytet aktywnych profili, budżety, wznawianie, obserwowalność
+i warunki odbioru bez zmian produkcyjnych.
+
+#### 15F.5.3 - Kolejka pozyskania, budżety i pilotaż 09B
+
+Analiza statyczna wersji 1b1c1940. Nie wykonano nowych pomiarów QNAP.
+Dotyczy pracy nad leadami, nie harmonogramu pobierania Gmail ani
+kolejki oceny ofert. Nie wprowadzać brokera, osobnego procesu ani
+nowego silnika scoringu w tym zakresie.
+
+Rozdzielenie pracy na trzy etapy:
+
+1. Podgląd odczytowy i selekcja (HAND-01). Dla ustalonej migawki
+   policzyć unikalne leady po kluczu namespace/ID, rozłączne klasy
+   tożsamości, dostęp i podstawę priorytetu. Nie pobierać opisów,
+   nie wywoływać scoringu ani aktualizować stanu w podglądzie.
+2. Pozyskanie tylko z zatwierdzonego źródła oraz potwierdzenie
+   treści, aktualności i powiązania (ACCESS-01-04, HAND-03).
+   Na początku ręcznie; automatyczna kolejka dopiero po pilotażu
+   i uzgodnieniu kontraktu. Nie przetwarzać całej bazy historycznej.
+3. Handoff pod istniejącą blokadą tożsamości (HAND-02/04/05).
+   Do istniejącego pipeline trafia dopiero zweryfikowany opis.
+   Ocena i dostawa są niezależnymi etapami z własnymi limitami.
+
+- QUE-01 (P0): read-only raport rozłącznych klas:
+  RECEIPT_PRESENT, IDENTITY_CONFLICT, EXISTING_WITHOUT_RECEIPT,
+  NO_KNOWN_OFFER. Przy receipt osobno sygnalizować konflikt
+  aktualnego właściciela, rewizję historyczną i brak aktualnej oceny;
+  nie zliczać ponownie tego samego leada w klasach głównych.
+  Sprawdzać zarówno offer_provider_identity (namespace/ID), jak
+  i wszystkie offer_url_alias z canonical_url, także starsze aliasy.
+  JdbcOfferStore.inspectIdentity woła current z FOR UPDATE;
+  nie używać tej metody w transakcji READ ONLY ani nie brać blokady
+  zapisu w raporcie. Współdzielić reguły rozstrzygania tożsamości
+  (w tym provenance MANUAL i namespace pracodawcy), ale oddzielić
+  odczyt migawki od weryfikacji pod blokadą przed handoff.
+  Samo złączenie na URL nie wystarcza do ustalenia zgodności.
+  Użyć REPEATABLE READ READ ONLY jak GmailLeadPreview, paginacji
+  z deterministycznym kluczem, agregatów bez opisów. Podsumowanie
+  musi się sumować do liczby leadów w tej samej migawce. Nie
+  zakładać aktualności wyniku przy kolejnym zapisie.
+- QUE-02 (P0, GM-03): przechowywać osobno datę pierwszej/ostatniej
+  obserwacji leada i datę publikacji tylko gdy znana, pochodzenie
+  oraz precyzję. Wymaga projektu rozszerzenia persystencji importu.
+  Nie nadawać historycznym wierszom daty migracji, processed_at
+  wiadomości ani nowego czasu jako daty publikacji. Duplikat
+  potwierdza obserwację, nie zmianę opisu; nie zmieniać historii V25.
+  Jawne braki i daty względne (IND-02) pozostają niepewne. Dopóki
+  nie ma pomiaru dat, nie nazywać rankingu kolejką najświeższych.
+- QUE-03 (P0): priorytet zainteresowania bez scoringu na leadzie.
+  Reuse LeadProfilePreview (TITLE_SIGNAL, NO_ENABLED_PROFILE,
+  TITLE_EXCLUDED, DIFFERENT_ROLE, INSUFFICIENT_TITLE_EVIDENCE)
+  i effective settings aktywnych profili. Uwzględnić wszystkie
+  wyniki roli, nie tylko dopasowanie Java. PRELIMINARY_INTEREST
+  nie oznacza eligibility ani rekomendacji. Jeśli lead ma sygnał
+  dla MAIN i dodatkowego profilu, jest jedną pozycją; przypisać
+  do MAIN na potrzeby planu i zachować oba profile w podglądzie.
+  Proponowany podział miejsc 50/50 między MAIN i pozostałe
+  zainteresowania inspirowany 08A.R1, nie jest dotychczasową
+  decyzją dla 09B. Wewnątrz puli rotacja profili i dostawców,
+  jawna świeżość przed nieznaną tylko przy porównywalnym dowodzie,
+  najstarsza gotowa próba i stabilny klucz. Wolne miejsca mogą
+  przejść do drugiej puli; przy nieparzystym budżecie wyrównywać
+  udział kolejnych przebiegów. Dodatkowo mała osobna kontrola
+  NEEDS_INFORMATION/OTHER, by ocenić utracone szanse, nie usuwać
+  tych leadów na podstawie tytułu. Przeplanować niepodjęte pozycje
+  po zmianie aktywacji konfiguracji; nie liczyć ponownie
+  zakończonych receipt i nie zmieniać oceny z historii.
+- QUE-04 (P0): dostęp, tożsamość i gotowość są osobnymi wymiarami
+  od priorytetu. Do próby automatycznej tylko po potwierdzonym
+  dostępie i powiązaniu, bez aktywnego cooldown i bez konfliktu.
+  Brak dostępu/powiązania lub aktualności kieruje do ręcznej
+  weryfikacji, nie retry HTTP. Potwierdzone zamknięcie wyłącza
+  z bieżącej pracy, ale nie usuwa leada ani historii. Przejściowy
+  błąd zapisuje reason i następne dopuszczalne okno. Nie zamieniać
+  braku z niepełnej listy w potwierdzone zamknięcie. Nowa
+  obserwacja nie odblokowuje automatycznie konfliktu, zakazu
+  dostępu ani wcześniejszych decyzji użytkownika.
+- QUE-05 (P1, dopiero automatyzacja): minimalna trwała ewidencja
+  pracy per lead (klucz, status próby, reason, attempts, next_at,
+  reservation token/expiry, wersja planu i odniesienie do dowodu)
+  po osobnym uzgodnieniu schematu. Nie przebudowywać stałego stanu
+  V25 i nie powielać receipt V28 ani tabel kolejki ofert.
+  Atomowa rezerwacja, krótka transakcja, HTTP poza transakcją,
+  zakończenie tylko dla aktualnego tokena i ponowna walidacja
+  dostępu/tożsamości. Wznowienie po awarii bez podwójnego zapisu;
+  po wygaśnięciu lease sprawdzić receipt przed ponowieniem.
+  Nie obiecywać exactly-once HTTP przy awarii i nie liczyć
+  ponownych prób jako nowych leadów. Reuse wzorca claimPending
+  i trwałego poll window, nie wywoływać claimPending dla leadów.
+  Nie trzymać nieograniczonej kolejki w pamięci ani zwiększać
+  liczby workerów na QNAP bez pomiarów.
+
+Budżety i odpowiedzialność:
+
+- GmailAlertImporter: 25 ID na stronę, do 2 stron i 5 prób FULL
+  na źródło/przebieg. GmailImportScheduler ma jeden worker,
+  chroni równoległe tick/manual i obsługuje Retry-After (retryAt
+  w pamięci). To limity odczytu wiadomości, nie opisów ofert.
+  Nie zwiększać ich w ramach 09B. Nie przenosić cooldown wyłącznie
+  w pamięci do nowej trwałej kolejki.
+- EmployerBoardPollStore już rezerwuje okna tablic, zapisuje
+  rotation_offset, respektuje blokadę origin i trwałe Retry-After.
+  EmployerCareersProvider: do 6 tablic, 12 żądań, 150 wyników
+  na przebieg. Wspólna rezerwacja i licznik HTTP dla normalnego
+  odkrywania i wzbogacania. Jedno pobranie tablicy może obsłużyć
+  wiele potwierdzonych relacji; nie odpytywać jej per lead.
+  Nie rozliczać jednego HTTP jako wielu żądań ani nie uważać
+  jednego zapytania z wieloma leadami za wiele rezerwacji.
+  Nie dokładać 12 żądań z kolejki do 12 żądań dostawcy.
+- Pierwsza próba automatyczna, wyłącznie po osobnej zgodzie:
+  proponowany limit do 2 zatwierdzonych tablic i 2 rzeczywistych
+  żądań HTTP łącznie, jeden wykonawca, bez dodatkowego retry
+  w tym przebiegu, nie więcej niż 5 leadów do weryfikacji treści.
+  To limity pilotażu, nie zmiana konfiguracji ani gwarancja liczby
+  wyników. Rezerwacje wspólne z providerem; przy braku
+  potwierdzonych relacji lub prawa dostępu limit rzeczywisty 0.
+  Priorytet respektowania Retry-After nad lokalnym harmonogramem.
+  Przy 401/403 wstrzymać źródło do wyjaśnienia, przy 429 odroczyć
+  origin; obsługa transport/5xx z ograniczoną liczbą prób
+  (propozycja maks. 3 łącznie, warunki do zatwierdzenia), bez
+  permanentnych błędów w pętli. Nie używać ogólnego 15-minutowego
+  cap circuit breaker do skrócenia jawnego Retry-After.
+- Ocena: istniejący claimPending ma partię 32, do 3 prób i
+  10-minutową rezerwację w 1b1c1940, własne ograniczenia dostawy.
+  Nie zwiększać partii, nie omijać limitów AI, nie uruchamiać
+  osobnego scoringu podczas pozyskania ani blokować istniejącej
+  kolejki oczekujących pełnych ofert. Gdy rośnie zaległość ocen
+  lub stan zasobów nie jest bezpieczny, odroczyć nowe handoff.
+  Konkretne progi zaległości i zużycia zasobów dopiero z pomiaru.
+- Nie włączać kolejnego harmonogramu produkcyjnego na tym etapie.
+  Najpierw ręczny kontrolowany przebieg, istniejące statusy,
+  pomiar czasu i zasobów. Praca nie może blokować wspólnego
+  schedulera ani trzymać połączenia do bazy podczas HTTP.
+
+- QUE-06 (P0): mierzyć oddzielnie stan kolejki i lejek dla
+  określonej kohorty unikalnych leadów (snapshot/asOf, źródło,
+  aktywacja konfiguracji). Liczba receipt, odpowiadające aktualne
+  rewizje, konflikty, brak odpowiednika; brak dostępu, ręczna
+  weryfikacja, znana/nieznana świeżość. Dalej: zaplanowane,
+  podjęte unikalne leady, próby HTTP, błędy/kody/cooldown,
+  zweryfikowane aktualne pełne opisy, CREATED/EXISTING/replay,
+  unikalne rewizje, CURRENT/STALE/NONE ocen, wynik i faktyczne
+  dostawy. Rozdzielić lead, lead-próbę, żądanie, ofertę, rewizję
+  i wiadomość; receipt EXISTING/replay nie jest nową ofertą.
+  Przy mierzeniu trafności denominator to niezależnie ocenione
+  pełne opisy, nie wszystkie tytuły. Raportować MAIN i pozostałe,
+  udział leadów bez danych i bez dostępu, nie liczyć ich jako
+  błędów scoringu. Bez treści, prywatnych URL, tokenów i danych
+  aplikacyjnych w logach. Zmierzyć AI requests/cache, czas, CPU,
+  RAM i zaległość ocen przed, podczas i po próbie; nie przedstawiać
+  pomiaru punktowego jako maksimum.
+
+#### 15F.5.4 - Kolejność odbioru 09B i bramki
+
+Projekt do uzgodnienia, żadnego zapisu produkcyjnego w 15F.5.
+
+1. Odczytowa inwentaryzacja aktualnej bazy i migawki v4 (QUE-01),
+   bez HTTP i zmian. Sprawdzić również receipt historyczne,
+   brak opisu w istniejących ofertach i aktualność partii ocen.
+   Dopiero wtedy podać liczbę pozycji oczekujących na wzbogacenie.
+2. Proponowana próbka do 10 leadów: do 5 MAIN i do 5 pozostałych
+   zainteresowań, z aktywnych profili i bez potwierdzonej kompletnej
+   rewizji, plus osobna kontrola do 2 tytułów niejednoznacznych.
+   Najpierw sam podgląd; zapisać powód wyboru, nie wykonywać
+   HTTP automatycznie. NFJ technicznie pierwszy ze względu na
+   istniejący endpoint; trafność na podstawie pełnej treści.
+   Bez wymuszania równych pul, jeżeli brak kandydatów.
+3. Offline: odtworzyć pełny opis NFJ na zanonimizowanej fixture,
+   walidacja, CREATED, replay po restarcie i EXISTING, konflikt,
+   rollback, brak powtórnej oceny/dostawy. Nie duplikować testów
+   NfjLeadHandoffPostgresTest. Rozszerzyć GmailLeadPreviewTest,
+   GmailLeadPreviewPostgresTest o klasy tożsamości bez zapisu,
+   aktualną konfigurację, daty i priorytety; dla automatyzacji
+   wykorzystać GmailImportSchedulerTest jako wzorzec równoległych
+   wywołań i EmployerCareersProviderTest dla limitów, rotacji,
+   częściowych odpowiedzi i dostępu. Testy lease, restartu,
+   współbieżności, replay, konfliktów i wspólnego poll/HTTP
+   dopiero jeśli powstaje trwała kolejka. REG-07 i izolowana PG17.
+4. Po zgodzie: jedna rzeczywista, dostępna publikacja NFJ bez
+   receipt i zgodnej pełnej oferty, z ręcznie potwierdzonym opisem.
+   Najpierw preview bez zapisu, ocenić kompletność i wersję
+   konfiguracji; scoring odbierać po 10B.R. Przed POST wyjaśnić,
+   że CREATED może uruchomić zwykłą dostawę Discord; jeśli nie
+   ma zgody na taką dostawę, pozostać przy offline/preview.
+   Po zapisie sprawdzić rewizję, status oceny i replay. Oczekiwane
+   201 CREATED i 200 replay z tymi samymi identyfikatorami, bez
+   dodatkowej rewizji. Jeśli 200 EXISTING nie liczyć nowej oferty.
+   Nie wymuszać INSTANT, nie zmieniać progów.
+5. Odbiór dostawy tylko gdy ocena kwalifikuje się do zwykłej trasy:
+   właściwe powiązanie outbox/item, SENT i wiadomość Discord.
+   Przy braku kwalifikacji zapisać powód; odbiór dostawy otwarty.
+   Nie wznawiać historycznych ocen, nie odblokowywać powiadomień.
+6. Pozostałe źródła i automatyzacja po ACCESS-01/02 oraz dowodzie
+   skuteczności i bezpiecznego budżetu; brak potwierdzonego dostępu
+   lub jednoznacznego powiązania zatrzymuje automatyzację danego
+   źródła. Nie blokuje ręcznego odbioru innych dozwolonych źródeł.
+   Nie wdrażać nowych usług ani limitów na podstawie samej liczby
+   leadów. Po próbie porównać rzeczywistą nową użyteczną treść
+   i zmierzone koszty, zdecydować osobno o dalszym zakresie.
+
+Warunek odbioru technicznego: rozliczalna kohorta, brak konfliktów
+scalonych automatycznie, niezmieniona historia Gmail, brak drugiej
+rewizji/oceny/dostawy po replay, brak dodatkowego HTTP poza
+dozwolonym budżetem i brak niezamierzonych powiadomień. Odbiór
+biznesowy: aktualne pełne opisy, ocena w kontekście aktywnych
+profili, niezależna weryfikacja trafności i dostawy; bez
+minimalnej gwarantowanej liczby ofert.
+
+15F.5 zakończony jako projekt; QUE/HAND/ACCESS pozostają do
+implementacji i odbioru 09B, zakres trwałej persystencji, proporcje
+kolejki i limity pilotażu wymagają zatwierdzenia. Nie wykonano
+testów, HTTP, migracji, requeue ani zmian produkcji.
+Kolejny etap 15F.6 - projekt kontrolowanej ponownej oceny
+aktualnych zapisanych ofert z istniejącymi rewizjami, preview,
+kosztem i blokadami dostawy. Nie wymaga masowego pobierania.
+
+#### 15F.6 - Kontrolowana ponowna ocena zapisanych ofert
+
+Projekt na podstawie audytu 15D/15E wersji 1b1c1940. Nie jest
+zgodą na requeue ani uruchomienie oceny produkcyjnej.
+
+- REASSESS-01 (P0): migawka READ ONLY z aktualną rewizją oferty,
+  konfiguracji i kandydata oraz aktywacjami. Rozłączne klasy
+  NONE/CURRENT/STALE zgodnie z AssessmentHistory, osobno wersja
+  algorytmu i słownika, status lifecycle, decyzja użytkownika,
+  dostawa, źródło, kompletność i znana data publikacji. Brak
+  partii nie dowodzi braku historycznej oceny. Nie utożsamiać
+  daty importu z publikacją ani świeżości z aktywnością.
+- REASSESS-02 (P0): proponowana próbka do 20 unikalnych aktualnych
+  rewizji, do 10 MAIN i 10 pozostałych zainteresowań, z kontrolą
+  przypadków NONE/STALE, wcześniejszych wykluczeń, braków danych
+  i poprawnych ocen. Zachować powód selekcji i niezależną etykietę
+  oczekiwanego wyniku; nie wybierać wyłącznie łatwych pozytywów.
+  Nie wymuszać kwot przy braku odpowiednich ofert. Próbka celowa
+  nie jest reprezentatywną miarą trafności całej bazy.
+- REASSESS-03 (P0, 10B.R): najpierw offline na utrwalonych
+  zanonimizowanych fixture, następnie po zgodzie preview z
+  semantic=false, bez evaluate/requeue. Przypiąć wersje danych,
+  czas odniesienia, algorytm, słownik i warunki kursowe; preview
+  wdrożonej wersji korzysta z clock.instant i kontekstu bez
+  aktywacji/kursów, więc nie jest identyczne z automatycznym
+  przebiegiem. Porównanie przed/po na tych samych wejściach,
+  osobno wpływ konfiguracji i zmian ekstrakcji. Nie zapisywać
+  ocen ani uruchamiać AI w pilotażu preview. Zmiana rewizji
+  podczas próby wymaga ponownego podglądu, nie zapisu starej.
+- REASSESS-04 (P0): evaluate zapisuje manualną historię, nie
+  zastępuje wskaźnika aktualnej automatycznej partii. Requeue
+  resetuje stan i próby, blokuje notifications_allowed, ale
+  nie usuwa decyzji ani automatycznie nie czyści wszystkich
+  wskaźników. Nie używać go jako mechanizmu ponownej wysyłki.
+  Po odbiorze offline i preview osobna zgoda na małą partię
+  requeue, proponowane maks. 5 ofert, bez zwiększania claimPending
+  (32), bez dodatkowego harmonogramu. Zwykły pipeline może
+  uruchomić semantykę; zerowy koszt AI dla preview nie gwarantuje
+  zerowego kosztu requeue. Przed próbą potwierdzić budżet AI,
+  brak zaległości i stan zasobów. Bez zgody pozostać przy preview.
+- REASSESS-05 (P0): zachować historię, decyzje, blokady dostawy
+  i identyfikatory. Oddzielny przyszły kontrakt odzyskanej
+  rekomendacji, dopiero po uzgodnieniu polityki powiadomień.
+  Nie odblokowywać notifications_allowed, nie resetować SENT,
+  nie usuwać outbox i nie wysyłać ręcznie z pominięciem routingu.
+  Ponowna ocena nie dowodzi aktualności ogłoszenia.
+- REASSESS-06 (P0): testy izolowane PG17: NONE/STALE/CURRENT,
+  zmiana aktywacji w trakcie, nowa rewizja, konflikt requeue,
+  zachowanie decyzji i historii, równoległy claim, restart,
+  brak drugiej dostawy, brak zapisu preview. Porównać liczbę
+  ocen, wyników, wykluczeń i przyczyn review, band, pokrycie
+  dowodów, AI requests/cache, czas, CPU/RAM i backlog.
+  Raportować różnicę między odzyskaną rekomendacją a faktyczną
+  dostawą; nie uznawać wzrostu liczby rekomendacji za poprawę
+  trafności bez niezależnej oceny.
+
+Bramki: naprawy 10B.R i testy regresji -> porównanie offline ->
+zatwierdzony preview -> osobno zatwierdzona ograniczona ponowna
+ocena -> odbiór jakości 10A/C -> decyzja o dostawie odzyskanych
+ofert. 09B uzupełnia brakujące opisy niezależnie; nie wymagać
+ponownego pobrania kompletnej rewizji. Nie planować masowego
+requeue 1631 ofert z historycznej migawki. Limity prób i polityka
+dostawy są propozycjami, nie ustawieniami produkcji.
+
+#### 15F.7 - Scoring, ranking i odbiór jakości 10A/C
+
+Analiza statyczna AssessmentEngine, AssessmentBatch i Qualification
+w 1b1c1940 (structured-v8). Zachować deterministyczny silnik.
+Matching: skills 35%, experience 25%, role 20%, seniority 10%,
+transferable 10%. Języki i stopnie w komponencie skills. Wymagania
+obowiązkowe mają wagę 2, preferowane 1; redundantna alternatywa
+może mieć wagę 0, ale zachowuje finding i ograniczenia.
+Priority: matching 50%, location 20%, salary 15%, profile 10%,
+freshness 5%. MAIN=100, HIGH=85, MEDIUM=65, LOW=40.
+INSTANT: priority>=85, matching>=75, coverage>=70, eligibility
+i route/source pozwalają, brak mandatoryUncertainty. DIGEST
+priority>=65, TRACKING>=45, inaczej ARCHIVED. Band nie gwarantuje
+dostawy. RECOMMENDATION obejmuje także ARCHIVED i review.
+Semantyka enrich dopisuje diagnostykę, nie zmienia tych ocen.
+
+- SCORE-01 (P0, 10B.R): oddzielić pokrycie rozpoznanych wymagań
+  od kompletności ekstrakcji. Pusty komponent ma score=50,
+  applicable=false, coverage=0; całkowite coverage dzieli przez
+  sumę wag komponentów applicable. Jedyna rozpoznana rola z
+  dowodem może dać coverage=100 przy braku skills/experience.
+  Przykład syntetyczny: role=100, pozostałe=50 daje matching=60,
+  przy remote=100, salary=50, MAIN=100, freshness=100 priority=72.5
+  i DIGEST, jeśli brak innych ograniczeń. Nie interpretować 100
+  coverage jako kompletności opisu. Wprowadzić jawne wskaźniki
+  braków/limitów ekstrakcji i testy opisów częściowych; nie
+  zwiększać score przez pominięcie trudnego wymagania.
+- SCORE-02 (P0): zachować rozróżnienie UNKNOWN i CONTRADICTED.
+  Brak dowodu nie jest brakiem umiejętności. Tylko potwierdzona
+  sprzeczność obowiązkowej umiejętności/języka jest hard exclusion
+  w Qualification; doświadczenie/stopień pozostają review.
+  Nie usuwać mandatoryUncertainty ani nie traktować częściowego
+  doświadczenia jako spełnienia. Sprawdzić nieznane wynagrodzenie
+  i seniority zgodnie z polityką v4; nie zmieniać jej bez zgody.
+- SCORE-03 (P1): rozdzielić atrakcyjność od priorytetu profilu.
+  Przy identycznych pozostałych danych MAIN ma +3.5 pkt priority
+  względem MEDIUM. Przykład matching=90, remote=100, salary=75,
+  freshness=100: MAIN=91.25, MEDIUM=87.75; oba mogą być INSTANT
+  tylko po spełnieniu bramek. Nie wymuszać 50/50 w scoringu;
+  dotychczas zatwierdzono proporcję zapytań, nie wyników.
+  Primary comparator: non-excluded, permitted band, priority,
+  matching, coverage, profile priority, key. REVIEW_REQUIRED
+  nie ma osobnego pierwszeństwa względem ELIGIBLE poza bandem.
+  Zweryfikować przypadek review DIGEST vs eligible DIGEST oraz
+  DIGEST z wyłączoną trasą vs TRACKING. Nie zmieniać kolejności
+  przed porównaniem na etykietach.
+- SCORE-04 (P1): wynagrodzenie: 100 tylko porównywalny zakres
+  z targetMet, 75 zakres z appliedMinimum, 50 brak/niepełne,
+  0 poniżej minimum; max po porównaniach. Sprawdzić wielokontraktowe
+  oferty, zgodność kontraktu z eligibility i brak targetu v4.
+  Location 100 potwierdzony remote, 85 dozwolony hybrid, 70
+  pozostałe potwierdzone, 50 brak/review, 25 emergency.
+  Freshness 100 do 24h, 85 do 3d, 60 do 7d, 30 do 14d, 10
+  starsze, 50 brak/przyszłość. Nie nadawać daty importu jako
+  publikacji. Nie zmieniać wag przed naprawą źródeł i pomiarem.
+- SCORE-05 (P0): raport osobno applicability, eligibility,
+  qualification, band, dozwolone trasy, primary i rzeczywista
+  dostawa. Nie liczyć RECOMMENDATION jako trafnego polecenia.
+  Niezależne etykiety pełnych opisów, stała konfiguracja,
+  kandydat, czas i kursy; porównanie na identycznych wejściach.
+  Precision@k, recall@k w oznaczonej kohorcie, błędne wykluczenia,
+  nieuzasadnione INSTANT, udział review/unknown, pokrycie MAIN
+  i pozostałych, wyniki per źródło; nie liczyć nieoznaczonych
+  jako negatywnych. Baseline syntetyczny 15F.0 nie jest pomiarem
+  produkcji. Oddzielić straty retrieval od scoring/routing.
+- SCORE-06 (P1): porównać obecny ranking z wariantem prezentacji
+  kategorii (MAIN, pozostałe zatrudnienie, projekty) bez zmiany
+  kwalifikacji i bez duplikatów ofert. Eksperyment syntetyczny
+  opportunity-coverage-v1 top5 4->5 trafnych nie jest dowodem
+  skuteczności produkcyjnej. Nie promować review do INSTANT
+  ani wymuszać minimalnej liczby rekomendacji. Wagi/progi,
+  kolejność primary i ewentualne limity prezentacji zatwierdzić
+  osobno po pomiarze. Testy granic 45/65/85, 75/70, remisy,
+  wyłączone trasy, manual, brak danych, wieloprofilowość,
+  seniority conflict i obowiązkowe wymagania; zachować wersję
+  algorytmu i historię po zmianie.
+
+Kolejność: 10B.R i naprawy danych -> baseline z niezależnymi
+etykietami -> REASSESS preview -> porównanie wariantów ->
+zatwierdzenie ewentualnych zmian -> odbiór 10A/C -> 11C.2.
+Nie zmieniono wag, progów, kodu ani produkcji. Przykłady liczbowe
+są obliczeniami z kodu, nie wynikami rzeczywistych ofert.
+
+#### 15F.8 - Discord i rekomendacja CV (11C.2)
+
+Audyt OfferContentBuilder, CvRecommendation, AssessmentController
+i NotificationDispatcher w 1b1c1940. Istniejący GET
+/api/admin/assessments/{offerId}/revisions/{offerRevision}/cv-recommendation
+wymaga assessmentId i statusu RECOMMENDATION (nie gwarantuje band
+INSTANT ani aktualności). Używa wersji kandydata z oceny, aktualnej
+listy applicationDocuments, daty oceny i bieżącej ekstrakcji.
+Nie jest odtworzeniem historycznego wyboru CV. Dispatcher co 5 s
+claim/begin/send/settle, bez transakcji obejmującej HTTP.
+
+- CV-01 (P0): wykorzystać CvRecommendation jako lokalny mechanizm,
+  bez nowego AI, kontenera i wewnętrznego HTTP do admin API.
+  Ranking: zgodność języka, liczba spełnionych REQUIRED, focus,
+  doświadczenie, dowody praktyczne, PREFERRED, UNSPECIFIED,
+  stabilny relativeRef i revisionId. RECOMMENDED nie oznacza
+  spełnienia wszystkich wymagań: suitable dopuszcza co najmniej
+  jeden dopasowany obowiązkowy warunek techniczny i pozostałe
+  luki. Pokazywać luki, UPDATE_CV i classificationReview,
+  nie generować fikcyjnych kwalifikacji. Dowody CV pochodzą z
+  proposals konkretnego dokumentu, nie z sumy profilu kandydata.
+  Zweryfikować klasyfikację dokumentów, w tym DevOps, bez
+  automatycznego zmieniania ich treści.
+- CV-02 (P0): przypiąć ofertę, assessmentId, wersję kandydata,
+  rewizję dokumentu, wersję ekstrakcji i moment wyboru.
+  Ustalić kontrakt snapshotu przed utworzeniem outbox; zmiana
+  dokumentów po zapisie nie może zmieniać payload retry.
+  Historyczny endpoint nie jest dowodem historycznej rekomendacji.
+  Brak CV lub błąd rekomendacji nie powinien blokować poprawnej
+  oferty; jawny status niedostępności, bez zgadywania. Nie
+  wysyłać plików CV ani certyfikatów automatycznie.
+- DIS-01 (P0): krótka wiadomość po polsku: tytuł, firma, profil,
+  matching/priority jako punkty, wynagrodzenie z walutą, okresem,
+  podstawą i kontraktem tylko gdy potwierdzone, tryb i geografia,
+  2-3 dowody dopasowania, najważniejsze luki, rekomendowane CV
+  lub UPDATE_CV, źródło i data publikacji lub brak danych, link.
+  Nie używać ocena lokalna (tokeny) dla STRUCTURED_V1.
+  Rozróżnić review i potwierdzone dane, nie prezentować
+  coverage jako kompletności opisu. Bez pełnego opisu i danych
+  osobowych. Proponowana makieta nie zatwierdza nowych akcji.
+- DIS-02 (P0): limit MESSAGE_LIMIT=2000; obecny instant builder
+  dopisuje URL bez rezerwacji miejsca, digestLine może usunąć
+  za długi link. Sprawdzić końcowy payload i zachować pełny
+  zweryfikowany URL; skracać najpierw treść opcjonalną, bez
+  przecięcia surrogate pair, markdown i linku. Jeżeli nie da
+  się zmieścić bezpiecznego linku, jawny błąd/stan do odbioru,
+  nie fałszywy link. Zachować allowed_mentions i walidację URL.
+  Nazwa CV wyłącznie bezpieczna etykieta, nie ścieżka relativeRef,
+  bez UUID, tokenów, pełnych faktów i danych kontaktowych.
+- DIS-03 (P0): nie omijać outbox, lease, canSend, aktywacji,
+  decyzji użytkownika, nonce i fingerprint. Retry tego samego
+  zdarzenia zachowuje payload; 429 respektuje Retry-After,
+  niepewna dostawa pozostaje UNKNOWN. Nie resetować SENT ani
+  wznawiać historycznych ofert bez osobnej polityki REASSESS.
+  Zmiana szablonu nie jest powodem ponownej wysyłki.
+- DIS-04 (P1): zachować istniejące akcje decyzji i autoryzację;
+  ewentualne szczegóły tylko dla uprawnionego użytkownika,
+  powiązane z wiadomością i rewizją. Nie dodawać automatycznej
+  aplikacji, cover letter ani nowego digestu bez zgody.
+  Dodatkowe dokumenty (maks. 3 w obecnym API) tylko jako
+  opcjonalna informacja w szczegółach, nie automatyczne pliki.
+- DIS-05 (P0): testy offline CvRecommendation i formatowania:
+  język PL/EN/UNKNOWN, brak CV, niepełna ekstrakcja, brak
+  wymaganego stacku, luki mimo RECOMMENDED, dokument zmieniony
+  po ocenie, classificationReview, brak salary/date, długi URL,
+  emoji/Unicode, markdown/mentions, limit 2000, brak wycieku.
+  Testy PG17 outbox: retry identycznego payload, zmiana aktywacji,
+  decyzja przed wysyłką, UNKNOWN/429, restart, brak duplikatu.
+  Odbiór najpierw lokalny payload bez HTTP, potem osobno
+  zatwierdzona pojedyncza wiadomość testowa i kontrola dostawy.
+  Nie włączać digestu ani wysyłać testu na produkcję w analizie.
+
+Zależności: 10B.R, 10A/C, aktualna klasyfikacja CV i odbiór
+routingu. Format, zakres szczegółów i polityka snapshotu są
+propozycjami do zatwierdzenia. Bez zmian kodu, produkcji,
+dokumentów CV i bez wysyłki Discord w 15F.8.
+
+#### 15F.9 - Wydajność QNAP i odbiór zasobów
+
+Audyt 1b1c1940: infra/docker-compose.yml, nakładki gmail i semantic,
+backend/Dockerfile, application-production.yaml i application.yaml.
+Backend 1 CPU/640 MiB, JVM Xms64m/Xmx320m/ActiveProcessorCount=1,
+ExitOnOutOfMemoryError, tmpfs 64 MiB. Hikari max4/min1/timeout5s,
+Tomcat max24/min2. PG 0.75 CPU/384 MiB, max_connections20,
+shared_buffers64MB, work_mem4MB, maintenance_work_mem32MB.
+Logi 5m x3 na kontener. Limity nie są pomiarem zużycia.
+Migawka 19.12 po cyklu v4: backend 401/640 MiB, PG 114.6/384 MiB,
+łącznie 515.6 MiB, CPU 0.08% i 0.37%. Brak pomiaru szczytu,
+całego hosta i równoczesnej pracy innych aplikacji.
+
+- PERF-01 (P0): przed wdrożeniem pakietów zebrać baseline hosta
+  i kontenerów w spoczynku oraz przez pełne naturalne cykle
+  ingestion/Gmail. Odczyty co 10-15 s w ograniczonym oknie,
+  bez nowych agentów i bez wymuszania ingestion. CPU, RAM,
+  MemAvailable, swap in/out (nie tylko zajętość), I/O, load,
+  restarty/OOM, health, czasy etapów, liczba ofert i backlog.
+  Zweryfikować faktyczne limity cgroup, nie zakładać zgodności
+  wszystkich ustawień repo z runtime. Nie eksportować env.
+- PERF-02 (P0): 08A.R1 bez zwiększania limitów HTTP; 10B.R
+  zachować ograniczenia tekstu i deterministyczne przetwarzanie;
+  09B jeden worker i małe partie, bez trzymania transakcji
+  podczas HTTP. REASSESS preview do 20, requeue do 5 wyłącznie
+  po zgodzie. CV/Discord bez dodatkowego LLM. Nie zwiększać
+  claimPending32, puli Hikari, liczby wątków ani częstotliwości
+  harmonogramów bez pomiaru. Sprawdzić nakładanie ingestion
+  o pełnej godzinie i Gmail 15 min później, manualnych akcji,
+  importu dokumentów i dispatchera; przesunięcie cron nie
+  gwarantuje braku nakładania. Zachować blokady i lease.
+- PERF-03 (P0): testy offline na PC/CI, PG17 izolowany.
+  Pomiar przed/po na identycznych fixture i liczbie ofert,
+  osobno parsowanie, SQL, ocena, CV, formatowanie, HTTP.
+  Raportować medianę/p95/max przy podanej liczbie prób,
+  przepustowość, szczyt pamięci, błędy i przyrost backlogu.
+  Analiza planów SQL na izolowanej bazie; nie uruchamiać
+  EXPLAIN ANALYZE ciężkich zapytań ani masowych operacji
+  na produkcji bez zgody. Indeksy dopiero po dowodzie.
+- PERF-04 (P0): proponowane progi ostrzegawcze 80% limitu
+  pamięci (backend512 MiB, PG307.2 MiB), wstrzymanie pilotażu
+  przy utrzymującym się >=90% (576/345.6 MiB), OOM, restarcie,
+  utracie health, timeoutach puli lub narastającym backlogu.
+  To bramki operacyjne do zatwierdzenia, nie nowe limity ani
+  automatyka. Krótki skok CPU sam nie jest awarią. Sprawdzić
+  presję CPU i I/O hosta oraz wpływ na inne usługi. Przy
+  problemie przerwać dodatkową pracę, zachować dane, diagnoza
+  i rollback zgodnie z DEPLOYMENT po osobnej zgodzie.
+- PERF-05 (P1): semantic overlay jest opcjonalny, domyślnie
+  disabled, worker 0.75 CPU/512 MiB, memswap512 MiB, pids32,
+  max8 inferencji/run i 90s. Z workerem suma limitów WorkDone
+  2.5 CPU i 1536 MiB vs 1.75 CPU i 1024 MiB bez niego.
+  Na dwurdzeniowym J1800 oznacza możliwość konkurencji o CPU,
+  nie gwarantowane zużycie. Nie włączać przed pomiarem jakości
+  15F.11, zgodności modelu i zasobów. Bez Kafka/RabbitMQ,
+  dodatkowej bazy, Prometheus/Grafana i nowych kontenerów
+  dla obecnego zakresu.
+- PERF-06 (P1): obserwować rozmiary tabel/rewizji, indeksów,
+  WAL, backupów i wolne miejsce, bez usuwania historii.
+  work_mem jest per operacja, Xmx nie obejmuje całego RSS.
+  Nie zmieniać autovacuum, retencji, swap ani parametrów
+  JVM/PG bez diagnozy. Odbiór po każdym pakiecie: zdrowie,
+  brak regresji dostawy, stabilny backlog, brak OOM i
+  porównanie zasobów z baseline; nie deklarować pojemności
+  na podstawie pojedynczej migawki.
+
+Nie wykonano nowych pomiarów QNAP, testów obciążeniowych ani
+zmian produkcji. Progi i okno próbkowania wymagają zatwierdzenia.
+
+#### 15F.10 - Bezpieczeństwo i prywatność
+
+Audyt statyczny 1b1c1940: SecurityConfiguration, proxy overlay,
+RestClientConfig, EmployerBoardClient/Registry, DiscordInteractionController
+i GmailReadOnlyClient; uzupełnienie 15F.2. Nie jest audytem
+penetracyjnym ani potwierdzeniem konfiguracji sieci produkcyjnej.
+
+- SEC-01 (P0): zachować deny-by-default, stateless OWNER,
+  publiczny GET/HEAD health bez szczegółów i podpisany POST
+  Discord. Token 32-128 znaków, porównanie MessageDigest.isEqual;
+  format nie gwarantuje entropii. Zweryfikować losowość i procedurę
+  rotacji bez ujawniania wartości. Obecny jawny no-store w filtrze
+  dotyczy /api/admin/ai/; sprawdzić efektywne nagłówki Spring
+  Security i proxy dla wszystkich prywatnych odpowiedzi.
+  Testy bez tokenu, błędny token, poprawny token, metody,
+  nieznana ścieżka, brak cache prywatnych danych.
+- SEC-02 (P0): Compose nie publikuje portów backendu ani PG,
+  database jest internal, proxy overlay dołącza backend do
+  zewnętrznej sieci reverse-proxy. Zweryfikować faktyczne
+  porty, sieci, reguły nginx/Cloudflare, TLS, cache i dostęp
+  z LAN oraz Internetu osobno po zgodzie. Publiczny callback
+  nie może wymagać interaktywnego logowania Cloudflare Access.
+  Nie udostępniać admin/profile przez publiczny proxy, jeśli
+  nie jest to potrzebne; health i callback według kontraktu.
+  Bez zmian tunelu, firewall i DNS podczas analizy.
+- SEC-03 (P0, 09B): EmployerBoardClient buduje URI z czterech
+  stałych HTTPS originów, slug ograniczony regex, testOrigin
+  tylko loopback HTTP; registry max24, jawne accessConfirmed,
+  odrzuca duplikaty, nieznane pola i niepoprawne wartości.
+  Provider HTTP: brak redirect/retry/cookies, pula4/2,
+  connect5s/socket10s/response10s, body ATS max4MiB.
+  Zachować ten wzorzec, nie pobierać dowolnego URL z maila,
+  opisu, przekierowania ani odpowiedzi AI. Dla przyszłego
+  adaptera sprawdzić origin, port, userinfo, ścieżkę, DNS/IP,
+  adresy prywatne/link-local/loopback/metadata, DNS rebinding,
+  limit dekompresji, czas i rozmiar. Testy izolowane, bez
+  prób dostępu do realnych usług wewnętrznych. URL do
+  wyświetlenia nie jest automatycznie URL do pobrania.
+- SEC-04 (P0): GmailReadOnlyClient wymaga deklaracji jednego
+  scope gmail.readonly, stały token endpoint i Gmail API,
+  sprawdza typ/scope odpowiedzi refresh (scope jeśli obecny),
+  label WorkDone/Oferty i sender, ogranicza token file16KiB,
+  message response4MiB i HTML256Ki znaków. Label/sender
+  ograniczają aplikację, nie zakres uprawnień OAuth ani
+  nie dowodzą autentyczności nadawcy. Nie rozszerzać scope,
+  nie pobierać załączników ani obrazów z maili. Zweryfikować
+  uprawnienia pliku tokenu i cursor, faktyczny grant OAuth,
+  brak tokenów/treści maili w logach, backupach i fixture.
+- SEC-05 (P0): Discord Ed25519 przed JSON, limit64KiB,
+  wiek5min/future30s, owner/guild/channel, dedup i powiązanie
+  decyzji z wiadomością poza kanałem kontrolnym. Zachować
+  limity background1/deferred4, ephemeral i allowed_mentions.
+  Testy podpisu, replay, obcy użytkownik/kanał, zmieniona
+  rewizja, za duży payload, brak wycieku tokenu i CV.
+  Zweryfikować limity wejścia proxy i odporność na wolne
+  żądania; nie wykonywać testów zalewowych na produkcji.
+- SEC-06 (P0): profil i token Gmail montowane read-only,
+  backend non-root UID10001, read-only rootfs, cap_drop ALL,
+  no-new-privileges. Zweryfikować faktyczne ACL hosta,
+  ścieżki/symlinki dokumentów, izolację plików i backupów,
+  dostęp do Docker socket, repo i logów. Nie kopiować CV,
+  tokenów, env, pełnych maili ani prywatnych danych do PR.
+  Fixture syntetyczne lub zanonimizowane. Sprawdzić
+  skan zależności/obrazów w CI przed zmianą wersji.
+- SEC-07 (P0, 10B.R/15F.11): opis oferty, HTML, mail i wynik
+  modelu to niezaufane dane. Zachować limity i usuwanie
+  aktywnej treści OfferText; wykrywanie footerAgentInstruction
+  nie jest pełną ochroną prompt injection. Model nie może
+  zmieniać konfiguracji, uruchamiać narzędzi, wysyłać CV,
+  wybierać URL do pobrania ani omijać eligibility/outbox.
+  Walidacja struktury odpowiedzi, minimalizacja danych,
+  brak sekretów i pełnych CV w promptach. Testy instrukcji
+  w opisie, fałszywych wymagań, HTML i markdown, nadmiarowych
+  pól, błędnego JSON; fail closed dla akcji, nie automatyczne
+  wykluczenie oferty tylko za podejrzany tekst.
+- SEC-08 (P1): procedura incydentu i odbioru: zatrzymanie
+  dodatkowej pracy, zachowanie historii, ograniczenie
+  dostępu, rotacja/revocation po zgodzie, weryfikacja
+  backup/restore i logów bez sekretów. Odbiór izolowany
+  OwnerAccessTest, ManualOfferControllerTest, testy
+  Discord/Gmail/ATS i nowe regresje 09B/11C.2.
+  Nie deklarować braku podatności na podstawie statycznego
+  przeglądu. Aktualne ACL, Cloudflare, granty i zależności
+  pozostają do weryfikacji.
+
+Bez zmian aplikacji, produkcji, tokenów i uprawnień; bez
+nowych żądań do dostawców i bez testów penetracyjnych.
+
+#### 15F.11 - AI, modele i koszty
+
+Audyt statyczny 1b1c1940: OfferAiProperties, Access, Budget,
+Capabilities, Contract, Client, Input, Release, AdminController
+i SemanticService. Nie potwierdzono aktualnych taryf ani grantów
+kont dostawców. Nie wykonano żądań AI.
+
+- AI-01 (P0): rozdzielić trzy ścieżki: structured-v8 (Java,
+  kwalifikacja i routing), listing-clarity (zewnętrzny LLM
+  ocenia jasność i techniczną szczegółowość publicznej oferty,
+  nie dopasowanie kandydata) oraz lokalna diagnostyka semantyczna.
+  Nie używać clarity jako matching ani automatycznie podnosić
+  band na podstawie cosine. CV, rotacja, dedup i formatowanie
+  pozostają deterministyczne. Najpierw 10B.R i 10A/C.
+- AI-02 (P0): domyślna kolejność groq/gemini/openrouter/openai,
+  maxAttempts=0. Capabilities opt-in dla groq openai/gpt-oss-20b
+  (low, JSON schema), gemini-2.5-flash (thinkingBudget=0,
+  schema), OpenRouter free-only (konkretny executor, brak
+  fallback, max_price=0, bez web/tools). Nie jest to lista
+  aktywnych modeli ani potwierdzenie dostępności. Wymagać
+  potwierdzenia konta/modelu/origin/routing, blokady overages
+  i ważności maks.30 dni. Flaga operatora nie dowodzi taryfy.
+  Nie aktywować płatnego fallback ani zmieniać modelu bez zgody.
+- AI-03 (P0): trwały ledger PostgreSQL z blokadą account,
+  pooling MODEL/ACCOUNT (OpenRouter ACCOUNT), RPM/RPD,
+  automatic/manual daily, TPM/TPD, limit prób per run.
+  Okna kroczące 60s/24h, nie reset kalendarzowy dostawcy.
+  Rezerwacja tokenów = bajty UTF8 body +128+256, nie
+  tokenizer; rozliczenie actual_tokens gdy dostępne,
+  inaczej rezerwacja. Timeout 6s, recovery 30s, odpowiedź
+  max64KiB, żądany limit output 256 tokenów (nie pomiar zużycia). Zachować UNKNOWN i cooldown,
+  blokady billing/auth/quota/model, brak HTTP w transakcji.
+  Nie zerować ledger ani obchodzić limitów zmianą modelu.
+  Release tylko jawna decyzja po weryfikacji konkretnej
+  wygasłej blokady, nie zwrot zużytego budżetu.
+- AI-04 (P0): cache klucz obejmuje provider/account/model,
+  endpoint, task/prompt/normalization/schema/transport,
+  routing i hash rzeczywistego body. Pending dispatch
+  sprawdzany między dostawcami; brak powtórnego POST przy
+  niepewnej dostawie. Cache hit również wymaga ważnej
+  autoryzacji i włączonego run. Testy restart, concurrency,
+  timeout/late response, 429, expiry, cache failure,
+  zmiana kontraktu, brak płatnego fallback.
+- AI-05 (P0): OfferAiInput tylko title/rawDescription,
+  limit wejścia100000 znaków, po czyszczeniu title256/
+  description4000, NFKC, usuwanie aktywnej/ukrytej treści,
+  maskowanie URL/email/telefon/sekret przed skróceniem.
+  Redakcja heurystyczna, nie anonimizacja. Brak CV/profilu
+  w promptach clarity. JSON score/explanation, niezaufany
+  tekst, bez wykonywania instrukcji. Sprawdzić politykę
+  danych dostawcy przed zgodą; testy SEC-07.
+- AI-06 (P1): SemanticService domyślnie disabled,
+  kompatybilność modelu i representation, jeden slot,
+  max8 inferencji/run i90s, deadline20s/inference,
+  cooldown5min, cache wg identity/hash/purpose.
+  Preview readOnly nie zapisuje cache, ale może wykonać
+  inferencję przy semantic=true; nie mylić z semantic=false.
+  Wynik max cosine względem reprezentacji kandydata,
+  nie prawdopodobieństwo trafności. Wykluczone i brak
+  profilu pomijane, ARCHIVED pomijane w auto poza review.
+  Benchmark hash 15F.0 bez etykiet nie dowodzi jakości.
+  Najpierw niezależny korpus i porównanie Java vs Java+
+  diagnostyka semantyczna, pomiar PERF-05, bez aktywacji
+  workera na QNAP przed zgodą. Nie mieszać legacy Cohere/
+  hash embedding z lokalnym kontraktem structured.
+- AI-07 (P0): przed decyzją odczyt OWNER GET /api/admin/ai/
+  status, budgets, cache, attempts, unresolved (bez POST
+  release). Raport tylko zredagowane agregaty: stan,
+  model, ważność potwierdzenia, wykorzystanie, cache hit,
+  UNKNOWN, powody skip, koszt z panelu dostawcy.
+  Odczyt nie oznacza potwierdzenia rzeczywistego billing.
+  Proponowany budżet dodatkowy dla bieżących napraw:
+  0 zewnętrznych wywołań. Ewentualny późniejszy pilotaż
+  clarity tylko po zgodzie, do 5 prób łącznie, z osobnym
+  limitem tokenów i potwierdzonym zerowym kosztem.
+  Nie ustalać nowych cen ani limitów kont z pamięci.
+  Testy aiBudgetPostgresTest i regresje offline; odbiór
+  jakości, kosztów i prywatności osobno.
+
+Bez zmian konfiguracji, dostawców, modeli, budżetów, kodu
+i produkcji. Nie uruchomiono testów ani nowych inferencji.
+
+#### 15F.12 - Spójność dokumentacji i granice odbioru
+
+Przegląd ReadME, DEPLOYMENT i ROADMAP na PR #89. Stan odniesienia:
+19.12.2026, obraz 1b1c1940, PostgreSQL 17.10, Flyway V28,
+STRUCTURED_V1, konfiguracja v4/aktywacja 5 i kandydat v2/aktywacja 2.
+Osiem aktywnych profili (2 MAIN, 6 MEDIUM), Other Income wyłączony,
+DevOps / Cloud w planie. Nie jest to nowy odczyt produkcji.
+
+| Obszar | Potwierdzono | Nadal otwarte |
+|---|---|---|
+| Konfiguracja | Odbiór techniczny v4, automatyczne próby Jooble i 17 ocen Jobicy | Pokrycie, jakość, cały harmonogram i dostawa Discord |
+| Jooble | 6/6 kontrolowanych HTTP 200; produkcyjne zerowe wyniki w badanym oknie | Regionalność klucza, kontrakt fraz, rotacja 08A.R1 |
+| Remotive / Jobicy | Udane odpowiedzi w badanych cyklach | Daty i kategorie Remotive, selekcja Jobicy i trafność |
+| RSS / Freelancehunt | WWR ma głównie historyczne wyniki; RemoteOK i Freelancehunt wyłączone w badanym stanie | Kompletność i aktualność WWR, odbiór pozostałych tylko po decyzji |
+| Gmail | Import czterech źródeł, migawki 740 i 763 leadów, osobny późniejszy odczyt LinkedIn 339, jeden receipt NFJ | Pełna treść, dostęp, kolejka, scoring i dostawa; nie sumować migawek |
+| Testy | Baseline offline 15F.0 na main a64b240: 7/7 zadań Gradle, 26 s, 22 syntetyczne przypadki; inwentaryzacja 136 metod w 8 klasach | Realna próba v4, etykiety, regresja po implementacji; inwentaryzacja nie jest testem |
+| Zasoby / AI | Migawka RAM po cyklu i statyczny audyt limitów | Szczytowe obciążenie, aktualny stan kont i taryf; brak nowych inferencji |
+
+Nie utożsamiać receipt, RECOMMENDATION i dostawy. Rozdzielać daty
+publikacji, aktualizacji i obserwacji. Priorytety P0/P1 wewnątrz pakietów
+nie zmieniają kolejności etapów 08-11. Pozostawić aktywne ustawienia,
+progi i dostawców bez zmian; projekty 15F.3-15F.11 nie są implementacją.
+Odbiór jakości wg 10A/10C, niezależnie od technicznego PASS.
+
+Kontrola dokumentacji: porównanie PR z main a64b240 wykazało wyłącznie
+trzy pliki dokumentacji; stan ROADMAP przed 15F.6 zachowany w całości
+przed korektami 15F.12 (porównanie z 89c070d). Korekty dotyczą statusów,
+chronologii, zakresu pilotażu i rozróżnienia dowodu od propozycji.
+Bez nowych testów aplikacji, żądań dostawców, zmian kodu i produkcji.
+Kolejny krok: 15F.13, uporządkowanie osobnych pakietów dla Codex.
+
+#### 15F.13 - Kolejka implementacji i organizacja Codex
+
+Jeden pakiet = nowy czat Codex, osobna gałąź od aktualnego main
+i jeden PR. Poprawki po review w tym samym czacie Codex i PR.
+Niezależne review w osobnym czacie ChatGPT w projekcie WorkDone;
+czat koordynacyjny zachowuje kolejność i decyzje. Nie rozpoczynać
+pakietu zależnego przed odbiorem i merge poprzednika. Wdrożenie
+osobno po zgodzie. Najpierw odbiór i merge dokumentacyjnego PR #89.
+
+Każdy prompt zawiera identyfikator pakietu, sekcje ROADMAP, cel,
+zakres, zakazy, testy i kryteria odbioru. Codex czyta AGENTS.md
+i tylko właściwe fragmenty dokumentacji oraz powiązany kod.
+Nie powtarza całego audytu. Jeśli dowody nie odpowiadają aktualnemu
+kodowi lub decyzja jest otwarta, raportuje blocker zamiast zgadywać.
+Domyślnie bez nowych zależności, refaktoryzacji poza zakresem,
+zmian produkcji, płatnych API i automatycznego merge.
+Testy ukierunkowane lokalnie, pełne wymagane bramki CI przed merge.
+Nie odpytywać CI w pętli. Raport: zakres, pliki, testy i ich wynik,
+ograniczenia, link PR, commit SHA, instrukcja odbioru/rollback.
+
+Proponowana kolejka (każdy wiersz osobny prompt; decyzje i próby
+zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
+
+| Pakiet | Zakres i sekcja odniesienia | Zależność / odbiór | Wysiłek startowy |
+|---|---|---|---|
+| C01 | JJ01 diagnoza parsera i Gmail full, 15F.3A | Odtworzenie na zanonimizowanym fixture; bez zgadywania kodowania | Średni |
+| C02 | JJ02/JJ03 naprawa potwierdzonej przyczyny | C01; regresja, bez utraty historii i kursora | Średni |
+| C03 | REM01 data publikacji i kontrakt źródła | Potwierdzony format/strefa; fixture poprawne i błędne | Średni |
+| C04 | 08A.R1 planowanie 50/50 i cap64 | Testy wielocyklowe, restart, nieparzyste limity, dedup | Wysoki |
+| C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
+| C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Regresje TXT/VOC/REQ, niezależne fakty zachowane | Wysoki |
+| C07 | 10B.R-B doświadczenie, język, edukacja | C06; zakres i jednostki, brak fałszywych wykluczeń | Średni |
+| C08 | 10B.R-C seniority, role i applicability | C06-C07; konflikty i kontrolne role spoza profilu | Wysoki |
+| C09 | 10B.R-D geografia | C06; scope, hybryda, UNKNOWN, HQ nie jest eligibility | Średni |
+| C10 | 10B.R-E wynagrodzenie | C06; waluta, okres, podstawa, kontrakt, brak danych | Wysoki |
+| C11 | GM01-GM05 jakość leadów i obserwowalność Gmail | PG17; monotoniczne uzupełnianie, dedup, historia | Wysoki |
+| C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
+| C13 | 09B pilotaż NFJ | C12; istniejący handoff, idempotencja, bez automatycznej wysyłki | Średni |
+| C14 | 09B LinkedIn | C12-C13; tylko potwierdzona ścieżka dostępu | Średni |
+| C15 | 09B JustJoinIT | C02,C12-C13; potwierdzony dostęp | Średni |
+| C16 | 09B Indeed | C12-C13; potwierdzony dostęp, pochodzenie salary | Średni |
+| C17 | JOB-A selekcja Jobicy | Kontrakt API potwierdzony; bez zwiększenia budżetu | Średni |
+| C18 | RSS01-RSS08 normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
+| C19 | REM02-REM08 obserwowalność i selekcja Remotive | C03; odróżnienie planowego skip i 429 | Średni |
+| C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
+| C21 | 10A/C jakość i ranking | C04-C20 w zakresie zatwierdzonym; niezależne etykiety, porównanie baseline | Wysoki |
+| C22 | 11C.2 CV i snapshot rekomendacji | C21; dowody konkretnego CV, luki, brak fikcyjnych faktów | Wysoki |
+| C23 | 11C.2 format Discord i odbiór outbox | C22; limit 2000, URL, retry, prywatność, PG17 | Średni |
+
+Bramki przekrojowe PERF/SEC/AI z 15F.9-11 obowiązują każdy
+pakiet, nie oznaczają nowych usług. Baseline zasobów przed
+pilotażem; regionalność Jooble i dostęp źródeł wyjaśnić osobno.
+JOB-B, RemoteOK, Freelancehunt, DevOps/Cloud i dalsze funkcje
+pozostają warunkowe, poza powyższą kolejką. C01 może zakończyć
+się samą dokumentacją; C02 tylko gdy przyczyna potwierdzona.
+Kolejka jest propozycją organizacyjną, nie zatwierdzeniem
+wszystkich zmian ani sztywnym zakazem podziału zbyt dużego PR.
+
+Model: domyślnie GPT-6.2 Sol (jeżeli dostępny w Codex), średni
+wysiłek; lekki dla małych, jednoznacznych poprawek i dokumentacji,
+wysoki dla współbieżności, migracji, bezpieczeństwa, scoringu
+i wieloznacznej ekstrakcji. Ultra tylko po wykazaniu potrzeby.
+Nazwy i dostępność modeli zależą od aktualnego menu; brak
+potwierdzonego przelicznika tokenów między modelami. Oszczędzać
+kontekst przez małe zadania, konkretne testy, brak powtórnego
+audytu i poprawki w oryginalnym czacie. Review niezależne,
+nie powtarzać całego review po małej poprawce: sprawdzić nowy
+diff, wpływ na wcześniejsze ustalenia i aktualne CI.
+
+15F.13 kończy planowanie, nie odbiór funkcjonalny v4.
+Bez zmian aplikacji, testów i produkcji w tym etapie.
+
+### 15G - Uzupełniająca diagnostyka przed implementacją
+
+Przed C01-C23 zakończyć możliwą diagnostykę bez Codex.
+SQL READ ONLY, bez zmian aplikacji, restartów i konfiguracji.
+Dodatkowe płatne żądania, ponowne przetwarzanie i testowe
+powiadomienia wymagają osobnej zgody.
+
+- [x] 15G.1 stan produkcji v4, źródła, oceny i Discord (DEPLOYMENT).
+- [ ] 15G.2 Jooble: regionalność, limit i jakość wyników.
+- [ ] 15G.3 JustJoinIT: przyczyna NO_LEADS.
+- [ ] 15G.4 Remotive: format dat i strefa.
+- [ ] 15G.5 Gmail: potwierdzenie ścieżek pełnych opisów.
+- [ ] 15G.6 kontrolowana ocena rzeczywistych ofert.
+- [ ] 15G.7 trafność doboru CV.
+- [ ] 15G.8 AI, budżety i modele.
+- [ ] 15G.9 pomiar QNAP podczas naturalnych cykli.
+- [ ] 15G.10 bezpieczeństwo produkcji i Cloudflare.
+- [ ] 15G.11 kompletność testów offline.
+- [ ] 15G.12 aktualizacja dokumentacji i kolejki Codex.
+
+15G.1 potwierdza 24/24 HTTP Jooble bez ofert, 17 nowych Jobicy,
+0 rekomendacji. C04/C05, C12-C16 i C17 mają wysokie znaczenie;
+kolejność pakietów pozostaje bez zmian do 15G.12.
+C08: regresja Databento 1997 (Senior z metadanych, L1 i minimum
+2 lata w opisie, nie dowód Mid), kontrola Newsweek 1992
+(frontend nie jest Full Stack). C21: bez zmiany progów na podstawie
+tej próbki. C23: transport nadal nieodebrany, brak tras v4.
+
+#### 15G - Organizacja pozostałych odczytów
+
+A (15G.1) zakończony. B (15G.2-5) zakończony w zakresie
+odczytów produkcyjnych; otwarte warunki: odpowiedź Jooble,
+strefa Remotive, izolowany test JJIT C01, dostęp i kontrakty
+pełnych opisów C12-C16. Nie powtarzać odczytów bez nowej przesłanki.
+C grupuje 15G.6-8 oraz weryfikację rekomendacji i CV.
+D grupuje 15G.9-12. Zmiana organizacji, nie zniesienie kryteriów
+odbioru ani zatwierdzenie implementacji. Szczegóły w DEPLOYMENT.
+
+#### 15G - Wynik i propozycja krótszej kolejki
+
+Odczyty A-D zakończone. Nie oznacza to pełnego odbioru 15G.6-11:
+rzeczywiste etykiety i preview, CV, budżety AI, pomiar szczytowy,
+Cloudflare/ACL oraz niezależne testy pozostają otwarte. Włączyć
+je jako bramki odpowiednich pakietów, nie powtarzać audytu statycznego.
+Bez zmiany progów, masowego requeue, aktywacji AI i nowych usług.
+
+Propozycja grupowania C01-C23 (do akceptacji, osobny PR na
+spójny zakres, rozdzielić jeśli diff lub ryzyko nadmierne):
+
+1. C01-C02: JJIT diagnoza i warunkowa naprawa; najpierw reprodukcja.
+2. C03/C19: Remotive daty, skip/429 i selekcja; strefa potwierdzona.
+3. C04-C05: planowanie 50/50 i Jooble; kontrakt dostawcy przed pilotem.
+4. C06-C07: normalizacja, wymagania, doświadczenie, języki, edukacja.
+5. C08-C10: role, seniority, geografia, wynagrodzenie; rozdzielić
+   niezależne zmiany jeśli potrzebne.
+6. C11-C12: jakość leadów i wspólny kontrakt pełnego opisu.
+7. C13-C16: adaptery pełnych opisów kolejno NFJ, LinkedIn, JJIT,
+   Indeed; osobne odbiory dostępu i regresji, nie jeden duży PR.
+8. C17-C18: Jobicy i RSS; niezależne testy dostawców.
+9. C20-C21: kontrolowana ponowna ocena i jakość rankingu;
+   najpierw niezależne etykiety i preview, bez masowego requeue.
+10. C22-C23: CV i Discord; snapshot, prywatność, PG17 i odbiór dostawy.
+
+To 10 bloków organizacyjnych, nie obietnica 10 PR ani zgoda na
+pominięcie kryteriów C01-C23. Każdy zachowuje wcześniejsze
+zależności i bramki PERF/SEC/AI. Jooble i Remotive mają otwarte
+warunki zewnętrzne; nie blokować niezależnych prac.
