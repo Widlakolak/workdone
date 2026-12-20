@@ -1381,3 +1381,50 @@ zachowują dotychczasowe limity.
 Do czasu odbioru sprzętowego `WORKDONE_SEMANTIC_ENABLED` ma wartość `false`.
 Procedura dokumentuje uruchomienie na środowisku testowym oraz kryteria
 aktywacji przez właściciela. [Przygotowanie i odbiór](EMBEDDINGS.md)
+
+## 15G.1 - Diagnostyka produkcji 20 grudnia 2026
+
+Odczyt SSH/SQL READ ONLY i status admin, bez nowych żądań dostawców.
+Okno od 19.12 14:00 UTC (15:00 CET), po aktywacji v4, do odczytów
+20.12 około 01:34 CET i kolejnych kroków. Nie jest to pomiar długoterminowy.
+
+- Health UP, backend healthy 27 h, PostgreSQL healthy 2 dni.
+  RAM 404,9/640 MiB i 109,9/384 MiB, CPU 0,17% i 0,01%.
+  Migawka spoczynkowa, nie pomiar szczytu.
+- Aktywacja 5, konfiguracja 4, STRUCTURED_V1, przypisane rewizje
+  bez zmian; ostatni cykl raportuje osiem aktywnych profili i kandydata v2.
+- Sześć zakończonych cykli. 36/36 HTTP udanych, 527 wystąpień,
+  515 zwróconych, 498 duplikatów, 17 nowych, 0 zmian.
+  WWR: 6 HTTP, 264/252, 252 duplikaty, 12 pominiętych.
+  Jobicy: 5 HTTP, 250/250, 233 duplikaty, 17 nowych, 1 cooldown.
+  Remotive: 1 HTTP, 13 duplikatów, 5 cooldownów.
+  Jooble: 24 HTTP, 0 ofert. Dwa ostatnie cykle po 4 zapytania,
+  1 MAIN i 3 dodatkowe w każdym, wszystkie osiem profili łącznie.
+- SQL: 17 nowych ofert i 17 rewizji Jobicy w oknie.
+  17 automatycznych batchy v4: 16 NO_APPLICABLE_PROFILE, 1 EXCLUDED.
+  Jedna ocena profilowa, bez matching/priority score. Brak tras
+  instant/pending/digest. Nie ma podstaw do zmiany progów scoringu.
+- Rewizja 1997 Databento: TECHNICAL_SUPPORT, MODE_ALLOWED,
+  SCOPE_ALLOWED, SENIORITY_EXCLUDED CONFIRMED, SALARY_INCOMPARABLE.
+  Metadane Senior, REMOTE, EMEA, Full-Time; opis L1, eskalacja do
+  senior support/engineering, minimum 2 lata support/QA/engineering.
+  Potencjalnie nadmierne wykluczenie, nie dowód poziomu Junior/Mid.
+  C08: przypadek regresyjny, rozważyć REVIEW_REQUIRED przy
+  niejednoznaczności źródeł, bez automatycznego obniżania seniority.
+- Rewizja 1992 Newsweek: React/Next.js/TypeScript, frontend,
+  integracja REST/GraphQL i współpraca z backendem; kontrola
+  negatywna dla Full Stack. Pozostałe tytuły i wybrane słowa
+  sugerują uzasadnione pominięcia, nie niezależne etykiety pełnych opisów.
+  Rewizje 1989 i 2000: Senior w tytule, Director w metadanych.
+- Ostatni cykl: AI wyłączone, 0 prób, budżetów i cache; OpenRouter
+  INVALID_ROUTING/FREE_ROUTING_UNVERIFIED do 15G.8. Nie ustalono
+  historycznego kosztu. Outbox pusty.
+- SQL lifecycle: 1385 NOT_SENT, 166 UNKNOWN, 97 LEGACY_SENT,
+  razem 1648, wszystkie delivered_at NULL. Brak dostawy w oknie.
+  LEGACY_SENT nie jest dowodem potwierdzonej dostawy nowym mechanizmem.
+  Brak tras v4 wyjaśnia brak nowych powiadomień, nie potwierdza
+  sprawności transportu Discord.
+
+Wniosek: priorytet skuteczności źródeł i pełnych opisów, następnie
+rozpoznawania wymagań i ról. Leady Gmail poza tym pomiarem.
+Bez zmiany kodu, konfiguracji, limitów, testów aplikacji i produkcji.
