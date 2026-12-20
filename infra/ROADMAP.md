@@ -2306,3 +2306,85 @@ penetracyjnym ani potwierdzeniem konfiguracji sieci produkcyjnej.
 
 Bez zmian aplikacji, produkcji, tokenów i uprawnień; bez
 nowych żądań do dostawców i bez testów penetracyjnych.
+
+#### 15F.11 - AI, modele i koszty
+
+Audyt statyczny 1b1c1940: OfferAiProperties, Access, Budget,
+Capabilities, Contract, Client, Input, Release, AdminController
+i SemanticService. Nie potwierdzono aktualnych taryf ani grantów
+kont dostawców. Nie wykonano żądań AI.
+
+- AI-01 (P0): rozdzielić trzy ścieżki: structured-v8 (Java,
+  kwalifikacja i routing), listing-clarity (zewnętrzny LLM
+  ocenia jasność i techniczną szczegółowość publicznej oferty,
+  nie dopasowanie kandydata) oraz lokalna diagnostyka semantyczna.
+  Nie używać clarity jako matching ani automatycznie podnosić
+  band na podstawie cosine. CV, rotacja, dedup i formatowanie
+  pozostają deterministyczne. Najpierw 10B.R i 10A/C.
+- AI-02 (P0): domyślna kolejność groq/gemini/openrouter/openai,
+  maxAttempts=0. Capabilities opt-in dla groq openai/gpt-oss-20b
+  (low, JSON schema), gemini-2.5-flash (thinkingBudget=0,
+  schema), OpenRouter free-only (konkretny executor, brak
+  fallback, max_price=0, bez web/tools). Nie jest to lista
+  aktywnych modeli ani potwierdzenie dostępności. Wymagać
+  potwierdzenia konta/modelu/origin/routing, blokady overages
+  i ważności maks.30 dni. Flaga operatora nie dowodzi taryfy.
+  Nie aktywować płatnego fallback ani zmieniać modelu bez zgody.
+- AI-03 (P0): trwały ledger PostgreSQL z blokadą account,
+  pooling MODEL/ACCOUNT (OpenRouter ACCOUNT), RPM/RPD,
+  automatic/manual daily, TPM/TPD, limit prób per run.
+  Okna kroczące 60s/24h, nie reset kalendarzowy dostawcy.
+  Rezerwacja tokenów = bajty UTF8 body +128+256, nie
+  tokenizer; rozliczenie actual_tokens gdy dostępne,
+  inaczej rezerwacja. Timeout 6s, recovery 30s, odpowiedź
+  max64KiB, output256. Zachować UNKNOWN i cooldown,
+  blokady billing/auth/quota/model, brak HTTP w transakcji.
+  Nie zerować ledger ani obchodzić limitów zmianą modelu.
+  Release tylko jawna decyzja po weryfikacji konkretnej
+  wygasłej blokady, nie zwrot zużytego budżetu.
+- AI-04 (P0): cache klucz obejmuje provider/account/model,
+  endpoint, task/prompt/normalization/schema/transport,
+  routing i hash rzeczywistego body. Pending dispatch
+  sprawdzany między dostawcami; brak powtórnego POST przy
+  niepewnej dostawie. Cache hit również wymaga ważnej
+  autoryzacji i włączonego run. Testy restart, concurrency,
+  timeout/late response, 429, expiry, cache failure,
+  zmiana kontraktu, brak płatnego fallback.
+- AI-05 (P0): OfferAiInput tylko title/rawDescription,
+  limit wejścia100000 znaków, po czyszczeniu title256/
+  description4000, NFKC, usuwanie aktywnej/ukrytej treści,
+  maskowanie URL/email/telefon/sekret przed skróceniem.
+  Redakcja heurystyczna, nie anonimizacja. Brak CV/profilu
+  w promptach clarity. JSON score/explanation, niezaufany
+  tekst, bez wykonywania instrukcji. Sprawdzić politykę
+  danych dostawcy przed zgodą; testy SEC-07.
+- AI-06 (P1): SemanticService domyślnie disabled,
+  kompatybilność modelu i representation, jeden slot,
+  max8 inferencji/run i90s, deadline20s/inference,
+  cooldown5min, cache wg identity/hash/purpose.
+  Preview readOnly nie zapisuje cache, ale może wykonać
+  inferencję przy semantic=true; nie mylić z semantic=false.
+  Wynik max cosine względem reprezentacji kandydata,
+  nie prawdopodobieństwo trafności. Wykluczone i brak
+  profilu pomijane, ARCHIVED pomijane w auto poza review.
+  Benchmark hash 15F.0 bez etykiet nie dowodzi jakości.
+  Najpierw niezależny korpus i porównanie Java vs Java+
+  diagnostyka semantyczna, pomiar PERF-05, bez aktywacji
+  workera na QNAP przed zgodą. Nie mieszać legacy Cohere/
+  hash embedding z lokalnym kontraktem structured.
+- AI-07 (P0): przed decyzją odczyt OWNER GET /api/admin/ai/
+  status, budgets, cache, attempts, unresolved (bez POST
+  release). Raport tylko zredagowane agregaty: stan,
+  model, ważność potwierdzenia, wykorzystanie, cache hit,
+  UNKNOWN, powody skip, koszt z panelu dostawcy.
+  Odczyt nie oznacza potwierdzenia rzeczywistego billing.
+  Proponowany budżet dodatkowy dla bieżących napraw:
+  0 zewnętrznych wywołań. Ewentualny późniejszy pilotaż
+  clarity tylko po zgodzie, do 5 prób łącznie, z osobnym
+  limitem tokenów i potwierdzonym zerowym kosztem.
+  Nie ustalać nowych cen ani limitów kont z pamięci.
+  Testy aiBudgetPostgresTest i regresje offline; odbiór
+  jakości, kosztów i prywatności osobno.
+
+Bez zmian konfiguracji, dostawców, modeli, budżetów, kodu
+i produkcji. Nie uruchomiono testów ani nowych inferencji.
