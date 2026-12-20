@@ -2218,3 +2218,91 @@ całego hosta i równoczesnej pracy innych aplikacji.
 
 Nie wykonano nowych pomiarów QNAP, testów obciążeniowych ani
 zmian produkcji. Progi i okno próbkowania wymagają zatwierdzenia.
+
+#### 15F.10 - Bezpieczeństwo i prywatność
+
+Audyt statyczny 1b1c1940: SecurityConfiguration, proxy overlay,
+RestClientConfig, EmployerBoardClient/Registry, DiscordInteractionController
+i GmailReadOnlyClient; uzupełnienie 15F.2. Nie jest audytem
+penetracyjnym ani potwierdzeniem konfiguracji sieci produkcyjnej.
+
+- SEC-01 (P0): zachować deny-by-default, stateless OWNER,
+  publiczny GET/HEAD health bez szczegółów i podpisany POST
+  Discord. Token 32-128 znaków, porównanie MessageDigest.isEqual;
+  format nie gwarantuje entropii. Zweryfikować losowość i procedurę
+  rotacji bez ujawniania wartości. Obecny jawny no-store w filtrze
+  dotyczy /api/admin/ai/; sprawdzić efektywne nagłówki Spring
+  Security i proxy dla wszystkich prywatnych odpowiedzi.
+  Testy bez tokenu, błędny token, poprawny token, metody,
+  nieznana ścieżka, brak cache prywatnych danych.
+- SEC-02 (P0): Compose nie publikuje portów backendu ani PG,
+  database jest internal, proxy overlay dołącza backend do
+  zewnętrznej sieci reverse-proxy. Zweryfikować faktyczne
+  porty, sieci, reguły nginx/Cloudflare, TLS, cache i dostęp
+  z LAN oraz Internetu osobno po zgodzie. Publiczny callback
+  nie może wymagać interaktywnego logowania Cloudflare Access.
+  Nie udostępniać admin/profile przez publiczny proxy, jeśli
+  nie jest to potrzebne; health i callback według kontraktu.
+  Bez zmian tunelu, firewall i DNS podczas analizy.
+- SEC-03 (P0, 09B): EmployerBoardClient buduje URI z czterech
+  stałych HTTPS originów, slug ograniczony regex, testOrigin
+  tylko loopback HTTP; registry max24, jawne accessConfirmed,
+  odrzuca duplikaty, nieznane pola i niepoprawne wartości.
+  Provider HTTP: brak redirect/retry/cookies, pula4/2,
+  connect5s/socket10s/response10s, body ATS max4MiB.
+  Zachować ten wzorzec, nie pobierać dowolnego URL z maila,
+  opisu, przekierowania ani odpowiedzi AI. Dla przyszłego
+  adaptera sprawdzić origin, port, userinfo, ścieżkę, DNS/IP,
+  adresy prywatne/link-local/loopback/metadata, DNS rebinding,
+  limit dekompresji, czas i rozmiar. Testy izolowane, bez
+  prób dostępu do realnych usług wewnętrznych. URL do
+  wyświetlenia nie jest automatycznie URL do pobrania.
+- SEC-04 (P0): GmailReadOnlyClient wymaga deklaracji jednego
+  scope gmail.readonly, stały token endpoint i Gmail API,
+  sprawdza typ/scope odpowiedzi refresh (scope jeśli obecny),
+  label WorkDone/Oferty i sender, ogranicza token file16KiB,
+  message response4MiB i HTML256Ki znaków. Label/sender
+  ograniczają aplikację, nie zakres uprawnień OAuth ani
+  nie dowodzą autentyczności nadawcy. Nie rozszerzać scope,
+  nie pobierać załączników ani obrazów z maili. Zweryfikować
+  uprawnienia pliku tokenu i cursor, faktyczny grant OAuth,
+  brak tokenów/treści maili w logach, backupach i fixture.
+- SEC-05 (P0): Discord Ed25519 przed JSON, limit64KiB,
+  wiek5min/future30s, owner/guild/channel, dedup i powiązanie
+  decyzji z wiadomością poza kanałem kontrolnym. Zachować
+  limity background1/deferred4, ephemeral i allowed_mentions.
+  Testy podpisu, replay, obcy użytkownik/kanał, zmieniona
+  rewizja, za duży payload, brak wycieku tokenu i CV.
+  Zweryfikować limity wejścia proxy i odporność na wolne
+  żądania; nie wykonywać testów zalewowych na produkcji.
+- SEC-06 (P0): profil i token Gmail montowane read-only,
+  backend non-root UID10001, read-only rootfs, cap_drop ALL,
+  no-new-privileges. Zweryfikować faktyczne ACL hosta,
+  ścieżki/symlinki dokumentów, izolację plików i backupów,
+  dostęp do Docker socket, repo i logów. Nie kopiować CV,
+  tokenów, env, pełnych maili ani prywatnych danych do PR.
+  Fixture syntetyczne lub zanonimizowane. Sprawdzić
+  skan zależności/obrazów w CI przed zmianą wersji.
+- SEC-07 (P0, 10B.R/15F.11): opis oferty, HTML, mail i wynik
+  modelu to niezaufane dane. Zachować limity i usuwanie
+  aktywnej treści OfferText; wykrywanie footerAgentInstruction
+  nie jest pełną ochroną prompt injection. Model nie może
+  zmieniać konfiguracji, uruchamiać narzędzi, wysyłać CV,
+  wybierać URL do pobrania ani omijać eligibility/outbox.
+  Walidacja struktury odpowiedzi, minimalizacja danych,
+  brak sekretów i pełnych CV w promptach. Testy instrukcji
+  w opisie, fałszywych wymagań, HTML i markdown, nadmiarowych
+  pól, błędnego JSON; fail closed dla akcji, nie automatyczne
+  wykluczenie oferty tylko za podejrzany tekst.
+- SEC-08 (P1): procedura incydentu i odbioru: zatrzymanie
+  dodatkowej pracy, zachowanie historii, ograniczenie
+  dostępu, rotacja/revocation po zgodzie, weryfikacja
+  backup/restore i logów bez sekretów. Odbiór izolowany
+  OwnerAccessTest, ManualOfferControllerTest, testy
+  Discord/Gmail/ATS i nowe regresje 09B/11C.2.
+  Nie deklarować braku podatności na podstawie statycznego
+  przeglądu. Aktualne ACL, Cloudflare, granty i zależności
+  pozostają do weryfikacji.
+
+Bez zmian aplikacji, produkcji, tokenów i uprawnień; bez
+nowych żądań do dostawców i bez testów penetracyjnych.
