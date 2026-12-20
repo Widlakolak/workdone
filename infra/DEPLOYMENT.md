@@ -1287,23 +1287,40 @@ Bez ponownego audytu produkcji.
   potwierdzonym NO_LEADS. Sam nagłówek EML nie uzasadnia dodatkowego
   dekodowania quoted-printable. Nie zmieniono parsera ani MIME.
 
-Diagnoza otwarta. Kolejny krok: zanonimizowana odpowiedź format=full
-jednej wiadomości JJIT potwierdzonej jako NO_LEADS w istniejącym zapisie
-(alias, lokalnie obliczony hash ID, wersja 1, outcome). Hash i ID nie
-opuszczają środowiska. Zachować strukturę MIME, Content-Type,
-Content-Transfer-Encoding i postać bajtów po base64url, w tym składnię
-kart i URL; usunąć prywatne identyfikatory, tracking i dane osobowe bez
-naprawiania formatu. Nie zapisywać surowego EML ani odpowiedzi API w repo
-lub logach. Jeśli ID nieznane: ograniczona próba read-only po osobnej
-zgodzie (jedna lista etykiet, jedna strona do 25 ID z filtrem JJIT,
-lokalne sprawdzenie hashy i maks. jedno pobranie full potwierdzonego
-NO_LEADS; bez załączników, zapisu w bazie, zmian kursora i AI).
+##### Zakończenie C01 na podstawie diagnostyki produkcyjnej
 
-C02/JJ-02/JJ-03 wstrzymane. Parser v1, historia, klucze deduplikacji,
-kursory, limity i pozostałe źródła bez zmian. Brak wdrożenia i rollbacku
-aplikacji: PR obejmuje tylko test i dokumentację. Po potwierdzeniu
-przyczyny wymagany osobny test regresyjny przed zmianą i odbiór zgodny
-z 15F.9-11, w razie zmiany zapisu lub kursora także izolowany PG17.
+Ustalenia z 20.12.2026 dotyczą backendu `1b1c1940`. Analizę wykonano
+na podstawie wyników diagnostyki produkcyjnej dostarczonych przez użytkownika.
+
+- W analizowanym oknie było 12 automatycznych cykli Gmail JustJoinIT.
+  Pobrano 21 wiadomości (11 PARSED, 10 NO_LEADS). Odnotowano 39 wystąpień
+  ofert, 27 nowych leadów i 12 duplikatów. Liczniki `fetchErrors`,
+  `unsupportedMime`, `rejected` i `conflicts` wyniosły po 0.
+- Po zakończeniu skanu o 01:15 UTC wszystkie 11 później pobranych
+  wiadomości miało wynik PARSED. Potwierdzono dojście do końca skanu
+  i usunięcie kursora zgodnie z implementacją. Brak oznak zapętlenia
+  w analizowanym oknie.
+- Aktualny szablon EML z 19.12.2026 zawiera `p.offer-title` i bezpośrednie
+  adresy HTTPS ze ścieżką `/job-offer/`. Historyczny EML z 07.10.2024
+  zawiera `div.title` i linki Mandrill z lokalnie dekodowalnym adresem
+  ze ścieżką `/offers/`.
+- Dwie produkcyjne próbki NO_LEADS zawierały po 10 elementów
+  `div.offer-title` i po 16 linków sklasyfikowanych jako `NON_HTTPS`.
+  Wiek tych próbek i dokładny format URL pozostają nieustalone.
+  Inna próbka nie zawierała rozpoznawalnych kart ofert.
+- Próbki nie pozwalają przypisać jednej przyczyny wszystkim historycznym
+  wynikom NO_LEADS. Brak podstaw do dodatkowego dekodowania quoted-printable.
+
+C01 zakończone z udokumentowanymi ograniczeniami. C02 (JJ-02/JJ-03)
+pozostaje warunkowe i może wrócić po potwierdzeniu problemu w aktualnych
+alertach ofertowych. Priorytetem są oferty pracy, na które kandydat może
+jeszcze aplikować. Obsługa historycznych szablonów wyłącznie w celu
+odzyskania starych ogłoszeń jest poza bieżącym zakresem. C15 ma własne
+warunki dostępu i zależności C12-C13 opisane w [ROADMAP.md](ROADMAP.md).
+
+Po potwierdzeniu problemu w aktualnych alertach wymagany jest osobny
+test regresyjny przed zmianą i odbiór zgodny z 15F.9-11. Zmiana zapisu
+lub kursora wymaga także izolowanego testu PG17.
 C01 nie wymaga wdrożenia. Po ewentualnej naprawie C02 i osobnej zgodzie
 na wdrożenie sprawdzić naturalny cykl Gmail: wynik dla reprodukcji,
 PARSED/NO_LEADS, wpisy/duplikaty/konflikty, błędy i postęp kursora JJIT,
@@ -1342,7 +1359,8 @@ Audyt podstawowy wszystkich dziewięciu grup źródeł zakończony
 (w tym WWR i RemoteOK osobno); porównanie oparte na wcześniejszych
 odczytach, nie na jednym zsynchronizowanym pomiarze.
 
-- JustJoinIT: 75 NO_LEADS/75 pobrań, przyczyna otwarta; P0 diagnostyki.
+- JustJoinIT: wcześniejsze okno z 75 NO_LEADS na 75 pobrań. Wynik
+  późniejszej diagnostyki i jej ograniczenia opisano w [C01](#c01---diagnostyka-justjoinit).
 - Jooble: kontrolowana próba 12 wyników dla jednej frazy i 4 dla
   wielofrazowej, brak dowodu konkretnej semantyki Boolean; P0 zapytań.
 - NFJ: 207 leadów, 24 Java, jeden handoff; punkt startowy 09B.
@@ -1524,7 +1542,8 @@ Cztery cykle 19.12 17:15-23:15 UTC: LinkedIn 12 pobrań,
 2 konflikty; JustJoinIT 20/20 NO_LEADS; NFJ 0 pobrań, wszystkie
 sprawdzone ID już przetworzone. Brak fetchErrors i unsupportedMime.
 Okno zawiera się w poprzednim pomiarze, nie sumować ponownie.
-Przyczyna JJIT nadal wymaga izolowanego testu rzeczywistej wiadomości.
+Późniejszy wynik diagnostyki JustJoinIT i jej ograniczenia opisano
+w [C01](#c01---diagnostyka-justjoinit).
 
 Remotive: osiem aktualnych rewizji ma source_date bez offsetu
 (np. 2026-12-17T08:53:56) i published_at NULL. Potwierdza
