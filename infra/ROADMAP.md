@@ -1925,3 +1925,67 @@ testów, HTTP, migracji, requeue ani zmian produkcji.
 Kolejny etap 15F.6 - projekt kontrolowanej ponownej oceny
 aktualnych zapisanych ofert z istniejącymi rewizjami, preview,
 kosztem i blokadami dostawy. Nie wymaga masowego pobierania.
+
+#### 15F.6 - Kontrolowana ponowna ocena zapisanych ofert
+
+Projekt na podstawie audytu 15D/15E wersji 1b1c1940. Nie jest
+zgodą na requeue ani uruchomienie oceny produkcyjnej.
+
+- REASSESS-01 (P0): migawka READ ONLY z aktualną rewizją oferty,
+  konfiguracji i kandydata oraz aktywacjami. Rozłączne klasy
+  NONE/CURRENT/STALE zgodnie z AssessmentHistory, osobno wersja
+  algorytmu i słownika, status lifecycle, decyzja użytkownika,
+  dostawa, źródło, kompletność i znana data publikacji. Brak
+  partii nie dowodzi braku historycznej oceny. Nie utożsamiać
+  daty importu z publikacją ani świeżości z aktywnością.
+- REASSESS-02 (P0): proponowana próbka do 20 unikalnych aktualnych
+  rewizji, do 10 MAIN i 10 pozostałych zainteresowań, z kontrolą
+  przypadków NONE/STALE, wcześniejszych wykluczeń, braków danych
+  i poprawnych ocen. Zachować powód selekcji i niezależną etykietę
+  oczekiwanego wyniku; nie wybierać wyłącznie łatwych pozytywów.
+  Nie wymuszać kwot przy braku odpowiednich ofert. Próbka celowa
+  nie jest reprezentatywną miarą trafności całej bazy.
+- REASSESS-03 (P0, 10B.R): najpierw offline na utrwalonych
+  zanonimizowanych fixture, następnie po zgodzie preview z
+  semantic=false, bez evaluate/requeue. Przypiąć wersje danych,
+  czas odniesienia, algorytm, słownik i warunki kursowe; preview
+  wdrożonej wersji korzysta z clock.instant i kontekstu bez
+  aktywacji/kursów, więc nie jest identyczne z automatycznym
+  przebiegiem. Porównanie przed/po na tych samych wejściach,
+  osobno wpływ konfiguracji i zmian ekstrakcji. Nie zapisywać
+  ocen ani uruchamiać AI w pilotażu preview. Zmiana rewizji
+  podczas próby wymaga ponownego podglądu, nie zapisu starej.
+- REASSESS-04 (P0): evaluate zapisuje manualną historię, nie
+  zastępuje wskaźnika aktualnej automatycznej partii. Requeue
+  resetuje stan i próby, blokuje notifications_allowed, ale
+  nie usuwa decyzji ani automatycznie nie czyści wszystkich
+  wskaźników. Nie używać go jako mechanizmu ponownej wysyłki.
+  Po odbiorze offline i preview osobna zgoda na małą partię
+  requeue, proponowane maks. 5 ofert, bez zwiększania claimPending
+  (32), bez dodatkowego harmonogramu. Zwykły pipeline może
+  uruchomić semantykę; zerowy koszt AI dla preview nie gwarantuje
+  zerowego kosztu requeue. Przed próbą potwierdzić budżet AI,
+  brak zaległości i stan zasobów. Bez zgody pozostać przy preview.
+- REASSESS-05 (P0): zachować historię, decyzje, blokady dostawy
+  i identyfikatory. Oddzielny przyszły kontrakt odzyskanej
+  rekomendacji, dopiero po uzgodnieniu polityki powiadomień.
+  Nie odblokowywać notifications_allowed, nie resetować SENT,
+  nie usuwać outbox i nie wysyłać ręcznie z pominięciem routingu.
+  Ponowna ocena nie dowodzi aktualności ogłoszenia.
+- REASSESS-06 (P0): testy izolowane PG17: NONE/STALE/CURRENT,
+  zmiana aktywacji w trakcie, nowa rewizja, konflikt requeue,
+  zachowanie decyzji i historii, równoległy claim, restart,
+  brak drugiej dostawy, brak zapisu preview. Porównać liczbę
+  ocen, wyników, wykluczeń i przyczyn review, band, pokrycie
+  dowodów, AI requests/cache, czas, CPU/RAM i backlog.
+  Raportować różnicę między odzyskaną rekomendacją a faktyczną
+  dostawą; nie uznawać wzrostu liczby rekomendacji za poprawę
+  trafności bez niezależnej oceny.
+
+Bramki: naprawy 10B.R i testy regresji -> porównanie offline ->
+zatwierdzony preview -> osobno zatwierdzona ograniczona ponowna
+ocena -> odbiór jakości 10A/C -> decyzja o dostawie odzyskanych
+ofert. 09B uzupełnia brakujące opisy niezależnie; nie wymagać
+ponownego pobrania kompletnej rewizji. Nie planować masowego
+requeue 1631 ofert z historycznej migawki. Limity prób i polityka
+dostawy są propozycjami, nie ustawieniami produkcji.
