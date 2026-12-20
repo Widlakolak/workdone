@@ -1989,3 +1989,86 @@ ofert. 09B uzupełnia brakujące opisy niezależnie; nie wymagać
 ponownego pobrania kompletnej rewizji. Nie planować masowego
 requeue 1631 ofert z historycznej migawki. Limity prób i polityka
 dostawy są propozycjami, nie ustawieniami produkcji.
+
+#### 15F.7 - Scoring, ranking i odbiór jakości 10A/C
+
+Analiza statyczna AssessmentEngine, AssessmentBatch i Qualification
+w 1b1c1940 (structured-v8). Zachować deterministyczny silnik.
+Matching: skills 35%, experience 25%, role 20%, seniority 10%,
+transferable 10%. Języki i stopnie w komponencie skills. Wymagania
+obowiązkowe mają wagę 2, preferowane 1; redundantna alternatywa
+może mieć wagę 0, ale zachowuje finding i ograniczenia.
+Priority: matching 50%, location 20%, salary 15%, profile 10%,
+freshness 5%. MAIN=100, HIGH=85, MEDIUM=65, LOW=40.
+INSTANT: priority>=85, matching>=75, coverage>=70, eligibility
+i route/source pozwalają, brak mandatoryUncertainty. DIGEST
+priority>=65, TRACKING>=45, inaczej ARCHIVED. Band nie gwarantuje
+dostawy. RECOMMENDATION obejmuje także ARCHIVED i review.
+Semantyka enrich dopisuje diagnostykę, nie zmienia tych ocen.
+
+- SCORE-01 (P0, 10B.R): oddzielić pokrycie rozpoznanych wymagań
+  od kompletności ekstrakcji. Pusty komponent ma score=50,
+  applicable=false, coverage=0; całkowite coverage dzieli przez
+  sumę wag komponentów applicable. Jedyna rozpoznana rola z
+  dowodem może dać coverage=100 przy braku skills/experience.
+  Przykład syntetyczny: role=100, pozostałe=50 daje matching=60,
+  przy remote=100, salary=50, MAIN=100, freshness=100 priority=72.5
+  i DIGEST, jeśli brak innych ograniczeń. Nie interpretować 100
+  coverage jako kompletności opisu. Wprowadzić jawne wskaźniki
+  braków/limitów ekstrakcji i testy opisów częściowych; nie
+  zwiększać score przez pominięcie trudnego wymagania.
+- SCORE-02 (P0): zachować rozróżnienie UNKNOWN i CONTRADICTED.
+  Brak dowodu nie jest brakiem umiejętności. Tylko potwierdzona
+  sprzeczność obowiązkowej umiejętności/języka jest hard exclusion
+  w Qualification; doświadczenie/stopień pozostają review.
+  Nie usuwać mandatoryUncertainty ani nie traktować częściowego
+  doświadczenia jako spełnienia. Sprawdzić nieznane wynagrodzenie
+  i seniority zgodnie z polityką v4; nie zmieniać jej bez zgody.
+- SCORE-03 (P1): rozdzielić atrakcyjność od priorytetu profilu.
+  Przy identycznych pozostałych danych MAIN ma +3.5 pkt priority
+  względem MEDIUM. Przykład matching=90, remote=100, salary=75,
+  freshness=100: MAIN=91.25, MEDIUM=87.75; oba mogą być INSTANT
+  tylko po spełnieniu bramek. Nie wymuszać 50/50 w scoringu;
+  dotychczas zatwierdzono proporcję zapytań, nie wyników.
+  Primary comparator: non-excluded, permitted band, priority,
+  matching, coverage, profile priority, key. REVIEW_REQUIRED
+  nie ma osobnego pierwszeństwa względem ELIGIBLE poza bandem.
+  Zweryfikować przypadek review DIGEST vs eligible DIGEST oraz
+  DIGEST z wyłączoną trasą vs TRACKING. Nie zmieniać kolejności
+  przed porównaniem na etykietach.
+- SCORE-04 (P1): wynagrodzenie: 100 tylko porównywalny zakres
+  z targetMet, 75 zakres z appliedMinimum, 50 brak/niepełne,
+  0 poniżej minimum; max po porównaniach. Sprawdzić wielokontraktowe
+  oferty, zgodność kontraktu z eligibility i brak targetu v4.
+  Location 100 potwierdzony remote, 85 dozwolony hybrid, 70
+  pozostałe potwierdzone, 50 brak/review, 25 emergency.
+  Freshness 100 do 24h, 85 do 3d, 60 do 7d, 30 do 14d, 10
+  starsze, 50 brak/przyszłość. Nie nadawać daty importu jako
+  publikacji. Nie zmieniać wag przed naprawą źródeł i pomiarem.
+- SCORE-05 (P0): raport osobno applicability, eligibility,
+  qualification, band, dozwolone trasy, primary i rzeczywista
+  dostawa. Nie liczyć RECOMMENDATION jako trafnego polecenia.
+  Niezależne etykiety pełnych opisów, stała konfiguracja,
+  kandydat, czas i kursy; porównanie na identycznych wejściach.
+  Precision@k, recall@k w oznaczonej kohorcie, błędne wykluczenia,
+  nieuzasadnione INSTANT, udział review/unknown, pokrycie MAIN
+  i pozostałych, wyniki per źródło; nie liczyć nieoznaczonych
+  jako negatywnych. Baseline syntetyczny 15F.0 nie jest pomiarem
+  produkcji. Oddzielić straty retrieval od scoring/routing.
+- SCORE-06 (P1): porównać obecny ranking z wariantem prezentacji
+  kategorii (MAIN, pozostałe zatrudnienie, projekty) bez zmiany
+  kwalifikacji i bez duplikatów ofert. Eksperyment syntetyczny
+  opportunity-coverage-v1 top5 4->5 trafnych nie jest dowodem
+  skuteczności produkcyjnej. Nie promować review do INSTANT
+  ani wymuszać minimalnej liczby rekomendacji. Wagi/progi,
+  kolejność primary i ewentualne limity prezentacji zatwierdzić
+  osobno po pomiarze. Testy granic 45/65/85, 75/70, remisy,
+  wyłączone trasy, manual, brak danych, wieloprofilowość,
+  seniority conflict i obowiązkowe wymagania; zachować wersję
+  algorytmu i historię po zmianie.
+
+Kolejność: 10B.R i naprawy danych -> baseline z niezależnymi
+etykietami -> REASSESS preview -> porównanie wariantów ->
+zatwierdzenie ewentualnych zmian -> odbiór 10A/C -> 11C.2.
+Nie zmieniono wag, progów, kodu ani produkcji. Przykłady liczbowe
+są obliczeniami z kodu, nie wynikami rzeczywistych ofert.
