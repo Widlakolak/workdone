@@ -1711,3 +1711,217 @@ Kolejny etap 15F.5.3 - projekt kolejki pozyskania i pilotażu.
 Ustalić liczebność po deduplikacji, świeżość lub jej brak,
 priorytet aktywnych profili, budżety, wznawianie, obserwowalność
 i warunki odbioru bez zmian produkcyjnych.
+
+#### 15F.5.3 - Kolejka pozyskania, budżety i pilotaż 09B
+
+Analiza statyczna wersji 1b1c1940. Nie wykonano nowych pomiarów QNAP.
+Dotyczy pracy nad leadami, nie harmonogramu pobierania Gmail ani
+kolejki oceny ofert. Nie wprowadzać brokera, osobnego procesu ani
+nowego silnika scoringu w tym zakresie.
+
+Rozdzielenie pracy na trzy etapy:
+
+1. Podgląd odczytowy i selekcja (HAND-01). Dla ustalonej migawki
+   policzyć unikalne leady po kluczu namespace/ID, rozłączne klasy
+   tożsamości, dostęp i podstawę priorytetu. Nie pobierać opisów,
+   nie wywoływać scoringu ani aktualizować stanu w podglądzie.
+2. Pozyskanie tylko z zatwierdzonego źródła oraz potwierdzenie
+   treści, aktualności i powiązania (ACCESS-01-04, HAND-03).
+   Na początku ręcznie; automatyczna kolejka dopiero po pilotażu
+   i uzgodnieniu kontraktu. Nie przetwarzać całej bazy historycznej.
+3. Handoff pod istniejącą blokadą tożsamości (HAND-02/04/05).
+   Do istniejącego pipeline trafia dopiero zweryfikowany opis.
+   Ocena i dostawa są niezależnymi etapami z własnymi limitami.
+
+- QUE-01 (P0): read-only raport rozłącznych klas:
+  RECEIPT_PRESENT, IDENTITY_CONFLICT, EXISTING_WITHOUT_RECEIPT,
+  NO_KNOWN_OFFER. Przy receipt osobno sygnalizować konflikt
+  aktualnego właściciela, rewizję historyczną i brak aktualnej oceny;
+  nie zliczać ponownie tego samego leada w klasach głównych.
+  Sprawdzać zarówno offer_provider_identity (namespace/ID), jak
+  i wszystkie offer_url_alias z canonical_url, także starsze aliasy.
+  JdbcOfferStore.inspectIdentity woła current z FOR UPDATE;
+  nie używać tej metody w transakcji READ ONLY ani nie brać blokady
+  zapisu w raporcie. Współdzielić reguły rozstrzygania tożsamości
+  (w tym provenance MANUAL i namespace pracodawcy), ale oddzielić
+  odczyt migawki od weryfikacji pod blokadą przed handoff.
+  Samo złączenie na URL nie wystarcza do ustalenia zgodności.
+  Użyć REPEATABLE READ READ ONLY jak GmailLeadPreview, paginacji
+  z deterministycznym kluczem, agregatów bez opisów. Podsumowanie
+  musi się sumować do liczby leadów w tej samej migawce. Nie
+  zakładać aktualności wyniku przy kolejnym zapisie.
+- QUE-02 (P0, GM-03): przechowywać osobno datę pierwszej/ostatniej
+  obserwacji leada i datę publikacji tylko gdy znana, pochodzenie
+  oraz precyzję. Wymaga projektu rozszerzenia persystencji importu.
+  Nie nadawać historycznym wierszom daty migracji, processed_at
+  wiadomości ani nowego czasu jako daty publikacji. Duplikat
+  potwierdza obserwację, nie zmianę opisu; nie zmieniać historii V25.
+  Jawne braki i daty względne (IND-02) pozostają niepewne. Dopóki
+  nie ma pomiaru dat, nie nazywać rankingu kolejką najświeższych.
+- QUE-03 (P0): priorytet zainteresowania bez scoringu na leadzie.
+  Reuse LeadProfilePreview (TITLE_SIGNAL, NO_ENABLED_PROFILE,
+  TITLE_EXCLUDED, DIFFERENT_ROLE, INSUFFICIENT_TITLE_EVIDENCE)
+  i effective settings aktywnych profili. Uwzględnić wszystkie
+  wyniki roli, nie tylko dopasowanie Java. PRELIMINARY_INTEREST
+  nie oznacza eligibility ani rekomendacji. Jeśli lead ma sygnał
+  dla MAIN i dodatkowego profilu, jest jedną pozycją; przypisać
+  do MAIN na potrzeby planu i zachować oba profile w podglądzie.
+  Proponowany podział miejsc 50/50 między MAIN i pozostałe
+  zainteresowania inspirowany 08A.R1, nie jest dotychczasową
+  decyzją dla 09B. Wewnątrz puli rotacja profili i dostawców,
+  jawna świeżość przed nieznaną tylko przy porównywalnym dowodzie,
+  najstarsza gotowa próba i stabilny klucz. Wolne miejsca mogą
+  przejść do drugiej puli; przy nieparzystym budżecie wyrównywać
+  udział kolejnych przebiegów. Dodatkowo mała osobna kontrola
+  NEEDS_INFORMATION/OTHER, by ocenić utracone szanse, nie usuwać
+  tych leadów na podstawie tytułu. Przeplanować niepodjęte pozycje
+  po zmianie aktywacji konfiguracji; nie liczyć ponownie
+  zakończonych receipt i nie zmieniać oceny z historii.
+- QUE-04 (P0): dostęp, tożsamość i gotowość są osobnymi wymiarami
+  od priorytetu. Do próby automatycznej tylko po potwierdzonym
+  dostępie i powiązaniu, bez aktywnego cooldown i bez konfliktu.
+  Brak dostępu/powiązania lub aktualności kieruje do ręcznej
+  weryfikacji, nie retry HTTP. Potwierdzone zamknięcie wyłącza
+  z bieżącej pracy, ale nie usuwa leada ani historii. Przejściowy
+  błąd zapisuje reason i następne dopuszczalne okno. Nie zamieniać
+  braku z niepełnej listy w potwierdzone zamknięcie. Nowa
+  obserwacja nie odblokowuje automatycznie konfliktu, zakazu
+  dostępu ani wcześniejszych decyzji użytkownika.
+- QUE-05 (P1, dopiero automatyzacja): minimalna trwała ewidencja
+  pracy per lead (klucz, status próby, reason, attempts, next_at,
+  reservation token/expiry, wersja planu i odniesienie do dowodu)
+  po osobnym uzgodnieniu schematu. Nie przebudowywać stałego stanu
+  V25 i nie powielać receipt V28 ani tabel kolejki ofert.
+  Atomowa rezerwacja, krótka transakcja, HTTP poza transakcją,
+  zakończenie tylko dla aktualnego tokena i ponowna walidacja
+  dostępu/tożsamości. Wznowienie po awarii bez podwójnego zapisu;
+  po wygaśnięciu lease sprawdzić receipt przed ponowieniem.
+  Nie obiecywać exactly-once HTTP przy awarii i nie liczyć
+  ponownych prób jako nowych leadów. Reuse wzorca claimPending
+  i trwałego poll window, nie wywoływać claimPending dla leadów.
+  Nie trzymać nieograniczonej kolejki w pamięci ani zwiększać
+  liczby workerów na QNAP bez pomiarów.
+
+Budżety i odpowiedzialność:
+
+- GmailAlertImporter: 25 ID na stronę, do 2 stron i 5 prób FULL
+  na źródło/przebieg. GmailImportScheduler ma jeden worker,
+  chroni równoległe tick/manual i obsługuje Retry-After (retryAt
+  w pamięci). To limity odczytu wiadomości, nie opisów ofert.
+  Nie zwiększać ich w ramach 09B. Nie przenosić cooldown wyłącznie
+  w pamięci do nowej trwałej kolejki.
+- EmployerBoardPollStore już rezerwuje okna tablic, zapisuje
+  rotation_offset, respektuje blokadę origin i trwałe Retry-After.
+  EmployerCareersProvider: do 6 tablic, 12 żądań, 150 wyników
+  na przebieg. Wspólna rezerwacja i licznik HTTP dla normalnego
+  odkrywania i wzbogacania. Jedno pobranie tablicy może obsłużyć
+  wiele potwierdzonych relacji; nie odpytywać jej per lead.
+  Nie rozliczać jednego HTTP jako wielu żądań ani nie uważać
+  jednego zapytania z wieloma leadami za wiele rezerwacji.
+  Nie dokładać 12 żądań z kolejki do 12 żądań dostawcy.
+- Pierwsza próba automatyczna, wyłącznie po osobnej zgodzie:
+  proponowany limit do 2 zatwierdzonych tablic i 2 rzeczywistych
+  żądań HTTP łącznie, jeden wykonawca, bez dodatkowego retry
+  w tym przebiegu, nie więcej niż 5 leadów do weryfikacji treści.
+  To limity pilotażu, nie zmiana konfiguracji ani gwarancja liczby
+  wyników. Rezerwacje wspólne z providerem; przy braku
+  potwierdzonych relacji lub prawa dostępu limit rzeczywisty 0.
+  Priorytet respektowania Retry-After nad lokalnym harmonogramem.
+  Przy 401/403 wstrzymać źródło do wyjaśnienia, przy 429 odroczyć
+  origin; obsługa transport/5xx z ograniczoną liczbą prób
+  (propozycja maks. 3 łącznie, warunki do zatwierdzenia), bez
+  permanentnych błędów w pętli. Nie używać ogólnego 15-minutowego
+  cap circuit breaker do skrócenia jawnego Retry-After.
+- Ocena: istniejący claimPending ma partię 32, do 3 prób i
+  10-minutową rezerwację w 1b1c1940, własne ograniczenia dostawy.
+  Nie zwiększać partii, nie omijać limitów AI, nie uruchamiać
+  osobnego scoringu podczas pozyskania ani blokować istniejącej
+  kolejki oczekujących pełnych ofert. Gdy rośnie zaległość ocen
+  lub stan zasobów nie jest bezpieczny, odroczyć nowe handoff.
+  Konkretne progi zaległości i zużycia zasobów dopiero z pomiaru.
+- Nie włączać kolejnego harmonogramu produkcyjnego na tym etapie.
+  Najpierw ręczny kontrolowany przebieg, istniejące statusy,
+  pomiar czasu i zasobów. Praca nie może blokować wspólnego
+  schedulera ani trzymać połączenia do bazy podczas HTTP.
+
+- QUE-06 (P0): mierzyć oddzielnie stan kolejki i lejek dla
+  określonej kohorty unikalnych leadów (snapshot/asOf, źródło,
+  aktywacja konfiguracji). Liczba receipt, odpowiadające aktualne
+  rewizje, konflikty, brak odpowiednika; brak dostępu, ręczna
+  weryfikacja, znana/nieznana świeżość. Dalej: zaplanowane,
+  podjęte unikalne leady, próby HTTP, błędy/kody/cooldown,
+  zweryfikowane aktualne pełne opisy, CREATED/EXISTING/replay,
+  unikalne rewizje, CURRENT/STALE/NONE ocen, wynik i faktyczne
+  dostawy. Rozdzielić lead, lead-próbę, żądanie, ofertę, rewizję
+  i wiadomość; receipt EXISTING/replay nie jest nową ofertą.
+  Przy mierzeniu trafności denominator to niezależnie ocenione
+  pełne opisy, nie wszystkie tytuły. Raportować MAIN i pozostałe,
+  udział leadów bez danych i bez dostępu, nie liczyć ich jako
+  błędów scoringu. Bez treści, prywatnych URL, tokenów i danych
+  aplikacyjnych w logach. Zmierzyć AI requests/cache, czas, CPU,
+  RAM i zaległość ocen przed, podczas i po próbie; nie przedstawiać
+  pomiaru punktowego jako maksimum.
+
+#### 15F.5.4 - Kolejność odbioru 09B i bramki
+
+Projekt do uzgodnienia, żadnego zapisu produkcyjnego w 15F.5.
+
+1. Odczytowa inwentaryzacja aktualnej bazy i migawki v4 (QUE-01),
+   bez HTTP i zmian. Sprawdzić również receipt historyczne,
+   brak opisu w istniejących ofertach i aktualność partii ocen.
+   Dopiero wtedy podać liczbę pozycji oczekujących na wzbogacenie.
+2. Proponowana próbka do 10 leadów: do 5 MAIN i do 5 pozostałych
+   zainteresowań, z aktywnych profili i bez potwierdzonej kompletnej
+   rewizji, plus osobna kontrola do 2 tytułów niejednoznacznych.
+   Najpierw sam podgląd; zapisać powód wyboru, nie wykonywać
+   HTTP automatycznie. NFJ technicznie pierwszy ze względu na
+   istniejący endpoint; trafność na podstawie pełnej treści.
+   Bez wymuszania równych pul, jeżeli brak kandydatów.
+3. Offline: odtworzyć pełny opis NFJ na zanonimizowanej fixture,
+   walidacja, CREATED, replay po restarcie i EXISTING, konflikt,
+   rollback, brak powtórnej oceny/dostawy. Nie duplikować testów
+   NfjLeadHandoffPostgresTest. Rozszerzyć GmailLeadPreviewTest,
+   GmailLeadPreviewPostgresTest o klasy tożsamości bez zapisu,
+   aktualną konfigurację, daty i priorytety; dla automatyzacji
+   wykorzystać GmailImportSchedulerTest jako wzorzec równoległych
+   wywołań i EmployerCareersProviderTest dla limitów, rotacji,
+   częściowych odpowiedzi i dostępu. Testy lease, restartu,
+   współbieżności, replay, konfliktów i wspólnego poll/HTTP
+   dopiero jeśli powstaje trwała kolejka. REG-07 i izolowana PG17.
+4. Po zgodzie: jedna rzeczywista, dostępna publikacja NFJ bez
+   receipt i zgodnej pełnej oferty, z ręcznie potwierdzonym opisem.
+   Najpierw preview bez zapisu, ocenić kompletność i wersję
+   konfiguracji; scoring odbierać po 10B.R. Przed POST wyjaśnić,
+   że CREATED może uruchomić zwykłą dostawę Discord; jeśli nie
+   ma zgody na taką dostawę, pozostać przy offline/preview.
+   Po zapisie sprawdzić rewizję, status oceny i replay. Oczekiwane
+   201 CREATED i 200 replay z tymi samymi identyfikatorami, bez
+   dodatkowej rewizji. Jeśli 200 EXISTING nie liczyć nowej oferty.
+   Nie wymuszać INSTANT, nie zmieniać progów.
+5. Odbiór dostawy tylko gdy ocena kwalifikuje się do zwykłej trasy:
+   właściwe powiązanie outbox/item, SENT i wiadomość Discord.
+   Przy braku kwalifikacji zapisać powód; odbiór dostawy otwarty.
+   Nie wznawiać historycznych ocen, nie odblokowywać powiadomień.
+6. Pozostałe źródła i automatyzacja po ACCESS-01/02 oraz dowodzie
+   skuteczności i bezpiecznego budżetu; brak potwierdzonego dostępu
+   lub jednoznacznego powiązania zatrzymuje automatyzację danego
+   źródła. Nie blokuje ręcznego odbioru innych dozwolonych źródeł.
+   Nie wdrażać nowych usług ani limitów na podstawie samej liczby
+   leadów. Po próbie porównać rzeczywistą nową użyteczną treść
+   i zmierzone koszty, zdecydować osobno o dalszym zakresie.
+
+Warunek odbioru technicznego: rozliczalna kohorta, brak konfliktów
+scalonych automatycznie, niezmieniona historia Gmail, brak drugiej
+rewizji/oceny/dostawy po replay, brak dodatkowego HTTP poza
+dozwolonym budżetem i brak niezamierzonych powiadomień. Odbiór
+biznesowy: aktualne pełne opisy, ocena w kontekście aktywnych
+profili, niezależna weryfikacja trafności i dostawy; bez
+minimalnej gwarantowanej liczby ofert.
+
+15F.5 zakończony jako projekt; QUE/HAND/ACCESS pozostają do
+implementacji i odbioru 09B, zakres trwałej persystencji, proporcje
+kolejki i limity pilotażu wymagają zatwierdzenia. Nie wykonano
+testów, HTTP, migracji, requeue ani zmian produkcji.
+Kolejny etap 15F.6 - projekt kontrolowanej ponownej oceny
+aktualnych zapisanych ofert z istniejącymi rewizjami, preview,
+kosztem i blokadami dostawy. Nie wymaga masowego pobierania.
