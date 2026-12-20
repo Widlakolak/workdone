@@ -3,6 +3,7 @@ package com.workdone.backend.joboffer.ingestion;
 import com.workdone.backend.common.util.ProviderErrorType;
 import com.workdone.backend.common.util.ProviderPollStore;
 import com.workdone.backend.common.util.ProviderRunMetrics;
+import com.workdone.backend.configuration.Preferences.Priority;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.configuration.SearchProfile.Key;
 import com.workdone.backend.configuration.SettingsSnapshot;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
@@ -35,14 +37,26 @@ public final class SearchPlanner {
             return rotation != null;
         }
 
+        public <T, K> List<T> orderQueries(List<List<T>> groups, Function<T, SearchContext> context,
+                                           Function<T, K> key, int budget) {
+            if (!rotates()) return groups.stream().flatMap(List::stream).toList();
+            return rotation.balance(interleave(groups), context, key, budget);
+        }
+
         public List<String> orderVariants(SearchContext context, List<String> variants) {
             if (!rotates()) return variants;
             return variants.stream().sorted(Comparator.comparing(variant -> rotation.lastAttempt(context, variant),
                     Rotation.OLDEST_FIRST)).toList();
         }
 
+        public void planned(List<SearchContext> covered, ProviderRunMetrics.Row row) {
+            row.increment(PLANNED_REQUESTS);
+            if (rotates()) row.increment(Rotation.main(covered.getFirst()) ? PLANNED_SEARCHES_MAIN : PLANNED_SEARCHES_OTHER);
+        }
+
         public void attempted(List<SearchContext> covered, String variant, ProviderRunMetrics.Row row) {
             if (!rotates()) return;
+            row.increment(Rotation.main(covered.getFirst()) ? ATTEMPTED_SEARCHES_MAIN : ATTEMPTED_SEARCHES_OTHER);
             row.searchAttempted(covered.stream().map(SearchContext::profile).distinct().toList());
             try {
                 rotation.record(covered, variant);
@@ -74,7 +88,7 @@ public final class SearchPlanner {
                         return new SearchContext(effective.criteria().keywords(), market.location(), market.remoteOnly(),
                                 100, null, target, profile.key(), effective.priority(), index);
                     });
-                }).distinct().limit(MAX_CRITERIA).toList();
+                }).distinct().toList();
     }
 
     public static SearchContext.Target target(SearchProfile.Key key, SearchProfile.Settings profile) {
@@ -102,18 +116,22 @@ public final class SearchPlanner {
             boolean ownQueries = provider.plansOwnQueries();
             boolean rotates = structured && (ownQueries || provider.scope() == JobProvider.Scope.CONTEXTUAL);
             var rotation = rotates ? rotation(provider.sourceName(), pollStore, metrics) : null;
-            List<SearchContext> ordered = rotation == null ? criteria : rotation.order(criteria);
-            int supported = 0;
-            for (SearchContext context : structured ? ordered : ordered.stream().limit(MAX_CRITERIA).toList()) {
-                String key;
-                try {
-                    if (!provider.supports(context)) continue;
-                    if (++supported > MAX_CRITERIA) break;
-                    key = ownQueries ? provider.sourceName() : provider.requestKey(context);
-                } catch (IllegalArgumentException e) {
-                    metrics.row(provider.sourceName(), null).error(ProviderErrorType.INVALID_CONFIGURATION);
-                    break;
-                }
+            record Candidate(SearchContext context, String key) {}
+            var candidates = new ArrayList<Candidate>();
+            try {
+                var input = structured ? criteria : criteria.stream().limit(MAX_CRITERIA).toList();
+                var supported = input.stream().filter(provider::supports);
+                var ordered = rotation == null ? supported : rotation.order(supported.toList()).stream();
+                ordered.limit(MAX_CRITERIA).forEach(context -> candidates.add(new Candidate(context,
+                        ownQueries ? provider.sourceName() : provider.requestKey(context))));
+            } catch (IllegalArgumentException e) {
+                metrics.row(provider.sourceName(), null).error(ProviderErrorType.INVALID_CONFIGURATION);
+            }
+            var queries = rotation == null || ownQueries ? candidates
+                    : rotation.balance(candidates, Candidate::context, Candidate::key, MAX_REQUESTS_PER_PROVIDER);
+            for (var candidate : queries) {
+                var context = candidate.context();
+                var key = candidate.key();
                 var row = metrics.row(provider.sourceName(), null);
                 var existing = grouped.get(key);
                 if (existing != null) {
@@ -123,10 +141,13 @@ public final class SearchPlanner {
                     row.increment(REQUESTS_OMITTED);
                 } else {
                     grouped.put(key, new ArrayList<>(List.of(context)));
-                    if (!ownQueries) row.increment(PLANNED_REQUESTS);
                 }
             }
-            grouped.values().forEach(group -> requests.add(new Request(provider, List.copyOf(group), rotation)));
+            for (var group : grouped.values()) {
+                var request = new Request(provider, List.copyOf(group), rotation);
+                if (!ownQueries) request.planned(group, metrics.row(provider.sourceName(), null));
+                requests.add(request);
+            }
         }
         return List.copyOf(requests);
     }
@@ -143,6 +164,7 @@ public final class SearchPlanner {
     /** Least recently attempted profile first, then priority, with one context per profile in each pass. */
     static final class Rotation {
         private static final Comparator<Instant> OLDEST_FIRST = Comparator.nullsFirst(Comparator.naturalOrder());
+        private static final String LAST_POOL = "@lastPool";
         private final String provider;
         private final ProviderPollStore store;
         private final Map<String, ProviderPollStore.SearchAttempt> history;
@@ -164,7 +186,49 @@ public final class SearchPlanner {
                     .thenComparing(contexts -> contexts.getFirst().profile()))
                     .map(contexts -> contexts.stream().sorted(Comparator.comparing(this::lastContextAttempt, OLDEST_FIRST)).toList())
                     .toList();
-            return interleave(ordered);
+            var contexts = interleave(ordered);
+            var main = contexts.stream().filter(Rotation::main).toList();
+            var others = contexts.stream().filter(context -> !main(context)).toList();
+            return interleave(mainFirst() ? List.of(main, others) : List.of(others, main));
+        }
+
+        private static boolean main(SearchContext context) {
+            return context.priority() == Priority.MAIN;
+        }
+
+        private boolean mainFirst() {
+            var last = history.get(LAST_POOL);
+            return last == null || !"MAIN".equals(last.signature());
+        }
+
+        // The first context for a key owns the attempt. All aliases still receive coverage.
+        private <T, K> List<T> balance(List<T> ordered, Function<T, SearchContext> context,
+                                       Function<T, K> key, int budget) {
+            var main = new LinkedHashMap<K, List<T>>();
+            var others = new LinkedHashMap<K, List<T>>();
+            for (var item : ordered) {
+                var pool = main(context.apply(item)) ? main : others;
+                pool.computeIfAbsent(key.apply(item), ignored -> new ArrayList<>()).add(item);
+            }
+            var result = new ArrayList<T>(ordered.size());
+            boolean nextMain = mainFirst();
+            int remaining = budget;
+            while (!main.isEmpty() || !others.isEmpty()) {
+                boolean takeMain = others.isEmpty() || nextMain && !main.isEmpty();
+                var pool = takeMain ? main : others;
+                var other = takeMain ? others : main;
+                var selected = pool.firstEntry().getKey();
+                // Reserve shared keys if the other pool needs all of them for its share.
+                if (other.containsKey(selected) && other.size() <= remaining / 2) {
+                    selected = pool.keySet().stream().filter(k -> !other.containsKey(k)).findFirst().orElse(selected);
+                }
+                result.addAll(pool.remove(selected));
+                var aliases = other.remove(selected);
+                if (aliases != null) result.addAll(aliases);
+                nextMain = !takeMain;
+                remaining--;
+            }
+            return result;
         }
 
         private Instant lastProfileAttempt(Key profile) {
@@ -190,6 +254,7 @@ public final class SearchPlanner {
             if (store == null) return;
             var attempted = new LinkedHashMap<String, String>();
             for (var context : covered) attempted.put(slot(context) + variant, signature(context));
+            attempted.put(LAST_POOL, main(covered.getFirst()) ? "MAIN" : "OTHER");
             store.recordSearchAttempts(provider, attempted);
         }
 

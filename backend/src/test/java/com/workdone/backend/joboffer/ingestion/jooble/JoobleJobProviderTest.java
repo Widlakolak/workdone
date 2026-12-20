@@ -79,18 +79,19 @@ class JoobleJobProviderTest {
             var time = java.time.Instant.EPOCH.plusSeconds(tick.incrementAndGet());
             attempts.forEach((slot, signature) -> {
                 history.put(slot, new ProviderPollStore.SearchAttempt(signature, time));
-                attempted.add(slot);
+                if (slot.contains("/")) attempted.add(slot);
             });
             return null;
         }).when(store).recordSearchAttempts(org.mockito.ArgumentMatchers.eq("JOOBLE"), org.mockito.ArgumentMatchers.anyMap());
 
-        for (int cycle = 0; cycle < 9; cycle++) {
+        for (int cycle = 0; cycle < 2 * (Key.values().length - 1); cycle++) {
             mockServer.reset();
             var metrics = new ProviderRunMetrics();
             var plan = SearchPlanner.plan(List.of(joobleProvider), order, metrics, store);
             assertThat(plan).hasSize(4);
             if (cycle == 0) assertThat(plan.getFirst().query().profile()).isEqualTo(Key.QA_TESTING);
-            if (cycle == 1) assertThat(plan.getFirst().query().profile()).isEqualTo(Key.FULL_STACK);
+            assertThat(plan).extracting(request -> request.criteria().getFirst().priority())
+                    .containsExactly(Priority.MAIN, Priority.LOW, Priority.MAIN, Priority.LOW);
             for (var request : plan.subList(0, 2)) {
                 var query = request.query();
                 for (int page = 1; page <= 3; page++) {
@@ -108,7 +109,7 @@ class JoobleJobProviderTest {
             assertThat(metrics.snapshot().get("JOOBLE").total().counts()).containsEntry(REQUESTS, 6L)
                     .containsEntry(ATTEMPTED_SEARCHES, 2L);
         }
-        assertThat(attempted).hasSize(18);
+        assertThat(attempted).hasSize(Key.values().length * 2);
         var changed = new SearchContext(List.of("new QA criteria"), "New market", false, 100, null,
                 SearchContext.Target.EMPLOYMENT, Key.QA_TESTING, Priority.MAIN, 1);
         var changedCriteria = List.of(order.get(Key.QA_TESTING.ordinal() * 2), changed);
