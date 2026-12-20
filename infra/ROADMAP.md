@@ -2496,3 +2496,31 @@ diff, wpływ na wcześniejsze ustalenia i aktualne CI.
 
 15F.13 kończy planowanie, nie odbiór funkcjonalny v4.
 Bez zmian aplikacji, testów i produkcji w tym etapie.
+
+### 15G - Uzupełniająca diagnostyka przed implementacją
+
+Przed C01-C23 zakończyć możliwą diagnostykę bez Codex.
+SQL READ ONLY, bez zmian aplikacji, restartów i konfiguracji.
+Dodatkowe płatne żądania, ponowne przetwarzanie i testowe
+powiadomienia wymagają osobnej zgody.
+
+- [x] 15G.1 stan produkcji v4, źródła, oceny i Discord (DEPLOYMENT).
+- [ ] 15G.2 Jooble: regionalność, limit i jakość wyników.
+- [ ] 15G.3 JustJoinIT: przyczyna NO_LEADS.
+- [ ] 15G.4 Remotive: format dat i strefa.
+- [ ] 15G.5 Gmail: potwierdzenie ścieżek pełnych opisów.
+- [ ] 15G.6 kontrolowana ocena rzeczywistych ofert.
+- [ ] 15G.7 trafność doboru CV.
+- [ ] 15G.8 AI, budżety i modele.
+- [ ] 15G.9 pomiar QNAP podczas naturalnych cykli.
+- [ ] 15G.10 bezpieczeństwo produkcji i Cloudflare.
+- [ ] 15G.11 kompletność testów offline.
+- [ ] 15G.12 aktualizacja dokumentacji i kolejki Codex.
+
+15G.1 potwierdza 24/24 HTTP Jooble bez ofert, 17 nowych Jobicy,
+0 rekomendacji. C04/C05, C12-C16 i C17 mają wysokie znaczenie;
+kolejność pakietów pozostaje bez zmian do 15G.12.
+C08: regresja Databento 1997 (Senior z metadanych, L1 i minimum
+2 lata w opisie, nie dowód Mid), kontrola Newsweek 1992
+(frontend nie jest Full Stack). C21: bez zmiany progów na podstawie
+tej próbki. C23: transport nadal nieodebrany, brak tras v4.
