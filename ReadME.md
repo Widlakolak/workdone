@@ -12,8 +12,9 @@ version 2 / activation 2. Wcześniejszy odbiór z 18.12.2026 potwierdził automa
 zapis ocen, odzyskanie 25 ofert Jobicy i działanie doboru CV z etapu 11C.1.
 [Odbiór produkcyjny PR #73](infra/DEPLOYMENT.md#odbiór-produkcyjny-pr-73).
 19.12.2026 aktywowano osiem profili bez restartu. Ręczny cykl i import
-Gmail zakończyły się poprawnie; odbiór nowych ocen i automatycznego cyklu
-pozostaje otwarty. [Odbiór konfiguracji v4](infra/DEPLOYMENT.md#odbiór-konfiguracji-v4-19-grudnia-2026).
+Gmail zakończyły się poprawnie. Późniejsze odczyty potwierdziły 17 ocen Jobicy
+w v4 i automatyczne próby Jooble. Odbiór jakości, całego harmonogramu
+oraz dostawy Discord pozostaje otwarty. [Odbiór konfiguracji v4](infra/DEPLOYMENT.md#odbiór-konfiguracji-v4-19-grudnia-2026).
 
 [Raport przełączenia 07C.2 z 15.12.2026](infra/pg17/07C2-results.md)
 dokumentuje start na Flyway V24 w trybie LEGACY, integralność danych,
@@ -517,14 +518,17 @@ status planowanych albo zablokowanych, jeśli brakuje warunku wstępnego.
 
 [Pełny plan, kolejność i kryteria odbioru](infra/ROADMAP.md).
 Priorytetem są aktualne oferty warte aplikacji, nie liczba pobrań ani modeli AI.
+[Przygotowanie implementacji 15F](infra/ROADMAP.md#15f---przygotowanie-implementacji-analiza-bez-zmian-kodu)
+oddziela wyniki audytu od projektów napraw i otwartych decyzji.
 
 - [ ] **08 - Zasięg i stan bazowy.** 08A: konfiguracja v4 aktywna, odbiór techniczny zaliczony;
   odbiór funkcjonalny otwarty. 08A.R1: rotacja zapytań 50/50. 08B: raporty rzeczywistych skanów,
   pominiętych ofert i przyczyn odrzucenia; tygodniowy pomiar użyteczności.
 - [ ] **09 - Źródła ofert.** 09A: odbiór istniejących integracji, w tym
-  SOLID.Jobs i wybranych tablic pracodawców. 09B: natywne alerty e-mail
-  z polskich portali i serwisów freelance (Useme, PeoplePerHour), po sprawdzeniu
-  dostępności. n8n opcjonalnie jako adapter. 09C: kolejne źródła według luk.
+  SOLID.Jobs i wybranych tablic pracodawców. 09B: import alertów Indeed, LinkedIn,
+  No Fluff Jobs i Just Join IT odebrany; do wykonania uzupełnianie pełnych opisów
+  i przepływ do rekomendacji. Dalsze alerty i n8n tylko w razie potrzeby.
+  09C: kolejne źródła według luk.
 - [ ] **10 - Trafność.** 10A: LEGACY vs STRUCTURED_V1 na niezależnej próbie
   rzeczywistych ofert. 10B: korekta konkretnych błędów kwalifikacji, scoringu
   i rankingu. 10C: odbiór jakości aktywnego STRUCTURED_V1.
