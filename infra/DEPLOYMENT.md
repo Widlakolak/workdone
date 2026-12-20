@@ -1456,3 +1456,30 @@ Remotive: osiem aktualnych rewizji ma source_date bez offsetu
 niezgodność z OffsetDateTime.parse; strefa źródła niepotwierdzona.
 Nie dopisywać Z bez kontraktu. Pełne opisy Gmail nadal wymagają
 wdrożenia i weryfikacji dostępu do poszczególnych źródeł.
+
+### 15G.6-12 - Zamknięcie odczytów C/D (20.12.2026)
+
+SQL READ ONLY: 1648 lifecycle, 1447 bez wskaźnika batch,
+184 z config3/candidate1, 17 z config4/candidate2. Sama zgodność
+wersji nie dowodzi zgodności wszystkich rewizji i aktywacji.
+Historyczne oceny profilowe: v3 AUTOMATED DIGEST 1 (67,5/76,3),
+UNKNOWN 7 bez punktacji; MANUAL TRACKING 2 (średnio 50/55);
+v4 AUTOMATED UNKNOWN 1 bez punktacji. Tylko 3 oceny punktowane.
+FILTERED 957, PROCESSED 526, UNKNOWN 165, brak PENDING/FAILED.
+Nie kalibrować progów ani masowo ponawiać ocen. Niezależne etykiety,
+kontrolowane preview, CV i dostawa pozostają warunkami odbioru.
+
+QNAP: MemTotal 8035448 KiB, MemAvailable 4511636 KiB,
+SwapTotal 24009972 KiB, SwapFree 24006356 KiB,
+loadavg 1,14/1,56/1,63. Backend 405/640 MiB, CPU 0,09%,
+1 CPU limit, UID 10001:10001; PG 109,6/384 MiB, CPU 8,29%,
+0,75 CPU limit, Config.User pusty (nie dowodzi UID procesu).
+Oba RestartCount=0, OOMKilled=false. Docker ps: backend 8080/tcp
+bez host mapping, PG bez publikacji. Nie jest to audyt sieci.
+Baza 76 MB; vector_store 41 MB, embedding_cache 13 MB,
+offer_content_revision 8176 kB, job_offers 2184 kB.
+Bez potrzeby usuwania danych lub zwiększania limitów na podstawie
+migawki. Pomiar szczytu podczas naturalnego cyklu, Cloudflare,
+ACL/sekrety i pełne testy bezpieczeństwa pozostają otwarte.
+Nie uruchomiono nowych testów aplikacji ani AI, nie zmieniono
+produkcji. Wcześniejszy baseline offline pozostaje syntetyczny.
