@@ -477,8 +477,10 @@ Harmonogram produkcyjny: ingestion co 2 h, Gmail co 2 h z przesunięciem
 15 minut, digest wyłączony, Freelancehunt interwał 120 minut.
 Ostatni automatyczny cykl przed aktywacją zakończył się o 13:00 UTC.
 
-Odbiór techniczny konfiguracji zaliczony. Automatyczny cykl po aktywacji,
-jakość nowych ocen i dostawa rekomendacji Discord pozostają do sprawdzenia.
+Odbiór techniczny konfiguracji zaliczony. W chwili tego pomiaru automatyczny
+cykl po aktywacji nie był jeszcze zweryfikowany. Późniejsze odczyty Jooble
+oraz Jobicy potwierdziły automatyczne próby i 17 ocen w v4. Odbiór całego
+harmonogramu, jakości i dostawy rekomendacji Discord pozostaje otwarty.
 Nie ma podstaw do rollbacku na podstawie tych pomiarów. Rewizja v3
 pozostaje dostępna do ponownej aktywacji w razie potrzeby.
 
@@ -1279,6 +1281,11 @@ odczytach, nie na jednym zsynchronizowanym pomiarze.
 - WWR: 16/16 HTTP, 685 zwróconych duplikatów; 52 aktualne rewizje
   PROVIDER bez firmy i lokalizacji. RemoteOK wyłączony.
 - Freelancehunt: wyłączony, brak historii projektów.
+
+Migawki 740 i 763 leadów oraz późniejszy odczyt 339 leadów LinkedIn
+pochodzą z różnych momentów. Nie sumować ich jako jednego aktualnego
+stanu ani utożsamiać stanu UNVERIFIED_INCOMPLETE z liczbą zadań do wykonania.
+Jeden handoff NFJ nie potwierdza dostawy Discord.
 
 Nie porównywać leadów z pełnymi ofertami, wzmianek w opisach
 z tytułami ani liczby HTTP z liczbą unikalnych ofert. Brak wspólnej
