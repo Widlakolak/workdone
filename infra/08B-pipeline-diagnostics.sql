@@ -175,6 +175,7 @@ SELECT provider,
        max((slot.value->>'attemptedAt')::timestamptz) AS latest_attempt
 FROM public.provider_poll_window p
 CROSS JOIN LATERAL jsonb_each(p.search_attempts) slot
+WHERE slot.key <> '@lastPool'
 GROUP BY provider
 ORDER BY provider;
 
@@ -183,6 +184,7 @@ SELECT provider,
        (slot.value->>'attemptedAt')::timestamptz AS attempted_at
 FROM public.provider_poll_window p
 CROSS JOIN LATERAL jsonb_each(p.search_attempts) slot
+WHERE slot.key <> '@lastPool'
 ORDER BY attempted_at DESC NULLS LAST, provider, profile_or_market_slot
 LIMIT 100;
 \endif

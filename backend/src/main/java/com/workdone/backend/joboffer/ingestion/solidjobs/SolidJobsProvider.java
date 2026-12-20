@@ -137,7 +137,7 @@ public class SolidJobsProvider implements JobProvider {
                             city, context.remoteOnly(), context.resultLimit(50, 50), List.of(context)))
                     .toList());
         }
-        var queries = request.rotates() ? SearchPlanner.interleave(groups) : groups.stream().flatMap(List::stream).toList();
+        var queries = request.orderQueries(groups, query -> query.criteria().getFirst(), Query::key, MAX_QUERIES);
         var selected = new LinkedHashMap<QueryKey, Query>();
         for (var query : queries) {
             var existing = selected.get(query.key());

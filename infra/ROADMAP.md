@@ -85,7 +85,15 @@ Osobno sprawdzić routing ofert bez wynagrodzenia: obecny filtr może zwrócić
 `ELIGIBLE` przy braku kwoty. Zachować dopuszczalność ofert, a ewentualne
 oznaczenie do weryfikacji uzgodnić i przetestować w 10B.
 
-#### 08A.R1 - naprawa rotacji i budżetu zapytań (do wykonania)
+#### 08A.R1 - naprawa rotacji i budżetu zapytań
+
+C04: SearchPlanner rozdziela konteksty obsługiwane przez providera
+przed limitem 64, a następnie przeplata unikalne zapytania obu pul.
+Pierwszy kontekst wspólnego klucza wskazuje pulę rozliczaną za próbę.
+Wpis `@lastPool` w `provider_poll_window.search_attempts` zapisuje ją
+razem z pokrytymi kontekstami. Kolejny cykl zaczyna druga pula.
+Bez historii pierwszy jest MAIN i nie ma gwarancji wyrównania między
+cyklami. Kolejność stron i frazy Jooble pozostają w C05.
 
 Dodatkowy test po 15E.3: limit 64 kontekstów przed rotacją nie może
 wycinać całych profili według klucza. Zachować reprezentację obu grup
