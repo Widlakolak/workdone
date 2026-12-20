@@ -85,11 +85,37 @@ class SolidJobsProviderTest {
         assertThat(blocked.counts()).containsEntry(REQUESTS, 0L).containsEntry(ATTEMPTED_SEARCHES, 0L)
                 .containsEntry(COOLDOWN_SKIPS, 1L);
         assertThat(blocked.attemptedProfiles()).isEmpty();
+        assertThat(blocked.counts()).containsEntry(PLANNED_SEARCHES_MAIN, 4L)
+                .containsEntry(ATTEMPTED_SEARCHES_MAIN, 0L).containsEntry(ATTEMPTED_SEARCHES_OTHER, 0L);
+    }
+
+    @Test
+    void splitsLogicalSearchesEvenlyAfterExpandingDivisions() {
+        var provider = provider(List.of("IT", "Engineering"), List.of("qa"), List.of());
+        var criteria = List.of(
+                structured(SearchProfile.Key.JAVA_BACKEND, "Lodz"),
+                structured(SearchProfile.Key.QA_TESTING, "Warsaw", Preferences.Priority.MEDIUM),
+                structured(SearchProfile.Key.DATA_ANALYST, "Krakow", Preferences.Priority.MEDIUM),
+                structured(SearchProfile.Key.TECHNICAL_SUPPORT, "Gdansk", Preferences.Priority.LOW));
+        expect("IT", 0, page(0, 0, ""), "search.cities=Lodz");
+        expect("IT", 0, page(0, 0, ""), "search.cities=Warsaw");
+        expect("Engineering", 0, page(0, 0, ""), "search.cities=Lodz");
+        expect("IT", 0, page(0, 0, ""), "search.cities=Krakow");
+
+        provider.fetchPlanned(SearchPlanner.plan(List.of(provider), criteria, metrics).getFirst(), metrics);
+        http.verify();
+        assertThat(row().counts()).containsEntry(PLANNED_REQUESTS, 4L).containsEntry(ATTEMPTED_SEARCHES, 4L)
+                .containsEntry(PLANNED_SEARCHES_MAIN, 2L).containsEntry(PLANNED_SEARCHES_OTHER, 2L)
+                .containsEntry(ATTEMPTED_SEARCHES_MAIN, 2L).containsEntry(ATTEMPTED_SEARCHES_OTHER, 2L);
     }
 
     private static SearchContext structured(SearchProfile.Key profile, String market) {
+        return structured(profile, market, Preferences.Priority.MAIN);
+    }
+
+    private static SearchContext structured(SearchProfile.Key profile, String market, Preferences.Priority priority) {
         return new SearchContext(List.of("qa"), market, false, 25, null, SearchContext.Target.EMPLOYMENT,
-                profile, Preferences.Priority.MAIN, 0);
+                profile, priority, 0);
     }
 
     @Test

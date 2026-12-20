@@ -153,7 +153,7 @@ public class SolidJobsProvider implements JobProvider {
                 metrics.increment(REQUESTS_OMITTED);
             }
         }
-        metrics.add(PLANNED_REQUESTS, selected.size());
+        selected.values().forEach(query -> request.planned(query.criteria(), metrics));
         return List.copyOf(selected.values());
     }
 

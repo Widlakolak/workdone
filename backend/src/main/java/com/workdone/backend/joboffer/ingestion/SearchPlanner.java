@@ -49,8 +49,14 @@ public final class SearchPlanner {
                     Rotation.OLDEST_FIRST)).toList();
         }
 
+        public void planned(List<SearchContext> covered, ProviderRunMetrics.Row row) {
+            row.increment(PLANNED_REQUESTS);
+            if (rotates()) row.increment(Rotation.main(covered.getFirst()) ? PLANNED_SEARCHES_MAIN : PLANNED_SEARCHES_OTHER);
+        }
+
         public void attempted(List<SearchContext> covered, String variant, ProviderRunMetrics.Row row) {
             if (!rotates()) return;
+            row.increment(Rotation.main(covered.getFirst()) ? ATTEMPTED_SEARCHES_MAIN : ATTEMPTED_SEARCHES_OTHER);
             row.searchAttempted(covered.stream().map(SearchContext::profile).distinct().toList());
             try {
                 rotation.record(covered, variant);
@@ -135,10 +141,13 @@ public final class SearchPlanner {
                     row.increment(REQUESTS_OMITTED);
                 } else {
                     grouped.put(key, new ArrayList<>(List.of(context)));
-                    if (!ownQueries) row.increment(PLANNED_REQUESTS);
                 }
             }
-            grouped.values().forEach(group -> requests.add(new Request(provider, List.copyOf(group), rotation)));
+            for (var group : grouped.values()) {
+                var request = new Request(provider, List.copyOf(group), rotation);
+                if (!ownQueries) request.planned(group, metrics.row(provider.sourceName(), null));
+                requests.add(request);
+            }
         }
         return List.copyOf(requests);
     }

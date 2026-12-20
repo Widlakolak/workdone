@@ -81,6 +81,8 @@ class SearchPlannerTest {
         shared.attempted(shared.criteria(), "", metrics.row("regional", null));
         var total = metrics.snapshot().get("regional").total();
         assertThat(total.counts()).containsEntry(ATTEMPTED_SEARCHES, 1L).containsEntry(DEDUPLICATED_REQUESTS, 1L);
+        assertThat(total.counts()).containsEntry(PLANNED_SEARCHES_MAIN, 1L).containsEntry(PLANNED_SEARCHES_OTHER, 3L)
+                .containsEntry(ATTEMPTED_SEARCHES_MAIN, 1L).containsEntry(ATTEMPTED_SEARCHES_OTHER, 0L);
         assertThat(total.attemptedProfiles()).containsOnly(Map.entry(JAVA_BACKEND, 1L), Map.entry(QA_TESTING, 1L));
         var next = SearchPlanner.plan(List.of(REGIONAL), criteria, new ProviderRunMetrics(), restarted(history));
         assertThat(next.getFirst().query().priority()).isEqualTo(Preferences.Priority.MEDIUM);
@@ -92,10 +94,15 @@ class SearchPlannerTest {
         var criteria = List.of(search(JAVA_BACKEND, true, "shared"), search(FULL_STACK, true, "web"),
                 search(INTEGRATION_AUTOMATION, true, "integration"), search(QA_TESTING, false, "shared"),
                 search(DATA_ANALYST, false, "data"));
-        var plan = SearchPlanner.plan(List.of(REGIONAL), criteria, new ProviderRunMetrics());
+        var metrics = new ProviderRunMetrics();
+        var plan = SearchPlanner.plan(List.of(REGIONAL), criteria, metrics);
         assertThat(plan).extracting(r -> r.criteria().getFirst().profile())
                 .containsExactly(FULL_STACK, QA_TESTING, INTEGRATION_AUTOMATION, DATA_ANALYST);
         assertThat(plan.get(1).criteria()).containsExactly(criteria.get(3), criteria.getFirst());
+        plan.get(1).attempted(plan.get(1).criteria(), "", metrics.row("regional", null));
+        assertThat(metrics.snapshot().get("regional").total().counts())
+                .containsEntry(PLANNED_SEARCHES_MAIN, 2L).containsEntry(PLANNED_SEARCHES_OTHER, 2L)
+                .containsEntry(ATTEMPTED_SEARCHES_MAIN, 0L).containsEntry(ATTEMPTED_SEARCHES_OTHER, 1L);
     }
 
     @Test
