@@ -1236,6 +1236,81 @@ bez zmian kodu, konfiguracji i danych; testów nie uruchamiano.
 - GmailReadOnlyClient pobiera format=full, sprawdza etykietę i nadawcę, dekoduje Base64 URL-safe i charset, wymaga pojedynczego HTML. EML ma quoted-printable; nie ustalono, czy Gmail API zwraca już zdekodowaną treść. Nie dodawać dekodowania bez dowodu. Parser v1 wymaga a[href]:has(p.offer-title), HTTPS justjoin.it/job-offer/slug, limit 100 kart i 256 Ki znaków HTML. Możliwa różnica DOM Jsoup lub innych szablonów; przyczyna otwarta.
 - Zbiorcza historia Gmail: 18.12 204 rekordy (122 PARSED, 82 NO_LEADS), 19.12 197 (107 PARSED, 90 NO_LEADS). Wersja 1 współdzielona przez dostawców, brak przypisania historycznych wyników do JustJoinIT. Nie zwiększano limitów, nie wykonywano nowych wywołań API ani zmian produkcyjnych.
 
+#### C01 - Diagnostyka JustJoinIT
+
+20.12.2026, main po PR #89 (`7fc0b103984e4bee05ef60c9c015f7aa512b5414`).
+Bez ponownego audytu produkcji.
+
+- GmailReadOnlyClient sprawdza ID, etykietę i nadawcę przed parsowaniem.
+  Wybiera pojedynczą część text/html bez załączników (max 12 poziomów
+  MIME), dekoduje base64url i charset. Brak HTML, wiele części HTML,
+  błędne dekodowanie lub przekroczenie limitu 256 Ki znaków daje
+  UNSUPPORTED_MIME. Błędy HTTP/JSON i odrzucenie wiadomości są osobnymi
+  wynikami. Limit odpowiedzi full: 4 MiB, body.data: 1 400 000 znaków.
+- NO_LEADS powstaje po zaakceptowaniu wiadomości i odkodowaniu HTML,
+  jeśli parser v1 zwróci pustą listę: brak `a[href]:has(p.offer-title)`,
+  ponad 100 kart, brak jednoznacznego poprawnego tytułu, niedozwolony URL
+  lub usunięcie wszystkich slugów przez konflikty w tej wiadomości.
+  Niepoprawna firma/lokalizacja nie eliminuje poprawnego leadu.
+  URL musi mieć HTTPS, dokładny host bez portu/userinfo, ścieżkę
+  `/job-offer/slug` i maks. 2000 bajtów; query i fragment nie wchodzą
+  do tożsamości. Identyczne karty są deduplikowane przed zapisem.
+- JdbcEmailAlertStore zapisuje wynik parsera, nawet gdy wszystkie leady
+  są już w bazie (PARSED + DUPLICATE/EXISTING_OFFER/CONFLICT, nie NO_LEADS).
+  NO_LEADS jest zakończonym wynikiem dla klucza alias/hash ID/wersja.
+  Kolejny import pomija taki klucz. Każdy namespace ma osobny kursor;
+  po 5 pobraniach importer wznawia bieżącą lub następną stronę,
+  pomijając zakończone klucze i odroczone próby na bieżącej stronie;
+  skanuje maks. 2 strony po 25 ID na przebieg.
+  Raporty nie zawierają ID; nie ustalono tożsamości 75 pobrań.
+- EML zawiera pojedynczy text/html, UTF-8, quoted-printable. Po
+  odkodowaniu MIME parser Java 21/Jsoup 1.22.1 zwraca PARSED, 4/4
+  oczekiwane slugi i kompletne podstawowe metadane. Ten sam wynik
+  na zanonimizowanej strukturze. Celowe przekazanie nieodkodowanego
+  quoted-printable z EML bezpośrednio do parsera daje NO_LEADS (0/4).
+  To kontrola hipotezy, nie dowód zachowania Gmail API.
+  Test `GmailReadOnlyClientTest` używa
+  czterech syntetycznych slugów, zachowanego układu tabel i mocka
+  format=full z już odkodowanym HTML w base64url oraz nagłówkiem
+  quoted-printable. Store jest atrapą zwracającą cztery duplikaty.
+  Wynik: PARSED, 4 wystąpienia, 4 duplikaty, 0 NO_LEADS. To kontrola
+  ścieżki importu, nie przechwycona odpowiedź Gmail.
+- Lokalne testy Java 21: kompilacja main i test PASS; 39/45 testów
+  parserów Gmail, klienta i schedulera zaliczonych za pierwszym razem.
+  6 pozostałych zatrzymał błąd self-attach Mockito/Byte Buddy; ponowienie
+  tylko tych 6 z lokalnym `-javaagent` zakończyło się PASS (6/6).
+  Łącznie 45/45, bez zmian konfiguracji projektu. Pełna regresja w CI;
+  brak zmian persystencji, więc bez lokalnych testów PG17.
+- [Gmail Format](https://developers.google.com/workspace/gmail/api/reference/rest/v1/Format)
+  rozróżnia parsed payload od raw, a [MessagePartBody](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages.attachments)
+  opisuje base64url. Nie ustalono rzeczywistych bajtów body.data w
+  potwierdzonym NO_LEADS. Sam nagłówek EML nie uzasadnia dodatkowego
+  dekodowania quoted-printable. Nie zmieniono parsera ani MIME.
+
+Diagnoza otwarta. Kolejny krok: zanonimizowana odpowiedź format=full
+jednej wiadomości JJIT potwierdzonej jako NO_LEADS w istniejącym zapisie
+(alias, lokalnie obliczony hash ID, wersja 1, outcome). Hash i ID nie
+opuszczają środowiska. Zachować strukturę MIME, Content-Type,
+Content-Transfer-Encoding i postać bajtów po base64url, w tym składnię
+kart i URL; usunąć prywatne identyfikatory, tracking i dane osobowe bez
+naprawiania formatu. Nie zapisywać surowego EML ani odpowiedzi API w repo
+lub logach. Jeśli ID nieznane: ograniczona próba read-only po osobnej
+zgodzie (jedna lista etykiet, jedna strona do 25 ID z filtrem JJIT,
+lokalne sprawdzenie hashy i maks. jedno pobranie full potwierdzonego
+NO_LEADS; bez załączników, zapisu w bazie, zmian kursora i AI).
+
+C02/JJ-02/JJ-03 wstrzymane. Parser v1, historia, klucze deduplikacji,
+kursory, limity i pozostałe źródła bez zmian. Brak wdrożenia i rollbacku
+aplikacji: PR obejmuje tylko test i dokumentację. Po potwierdzeniu
+przyczyny wymagany osobny test regresyjny przed zmianą i odbiór zgodny
+z 15F.9-11, w razie zmiany zapisu lub kursora także izolowany PG17.
+C01 nie wymaga wdrożenia. Po ewentualnej naprawie C02 i osobnej zgodzie
+na wdrożenie sprawdzić naturalny cykl Gmail: wynik dla reprodukcji,
+PARSED/NO_LEADS, wpisy/duplikaty/konflikty, błędy i postęp kursora JJIT,
+brak regresji innych źródeł oraz health i zasoby QNAP. W razie regresji
+wstrzymać dodatkową pracę, zachować historię i kursor; rollback obrazu
+wymaga sprawdzenia zgodności jego parsera z zapisanym kursorem.
+
 ### 15F.3A.8 - No Fluff Jobs (audyt 19-20 grudnia 2026)
 
 - 207 leadów UNVERIFIED_INCOMPLETE, 24 Java w tytule, 0 braków firmy i lokalizacji. 207 unikalnych ID i URL, bez parametrów i fragmentów; zgodność ścieżki z ID w 5 przykładach.

@@ -966,6 +966,10 @@ Przyczyna braku nowych leadów niepotwierdzona.
   slugi z próbki, wyjaśniona przyczyna lub jawnie otwarta diagnoza.
   Ewentualna ograniczona próba API po osobnej zgodzie, bez zapisu treści,
   tokenów i prywatnych identyfikatorów w logach lub repozytorium.
+  C01: parser v1 zwraca cztery oczekiwane slugi z odkodowanego EML
+  oraz jego zanonimizowanej struktury. Brak powiązania próbki z NO_LEADS
+  i rzeczywistej odpowiedzi Gmail format=full. Diagnoza otwarta;
+  C02/JJ-02/JJ-03 pozostają wstrzymane. [Wynik C01](DEPLOYMENT.md#c01---diagnostyka-justjoinit).
 - JJ-02 (P1, zależne od JJ-01): naprawić wyłącznie potwierdzony problem,
   zachować walidację URL, nadawcy, limity i obsługę starszych formatów.
 - JJ-03 (P1, warunkowe): po naprawie zaplanować wersjonowanie parsera,
