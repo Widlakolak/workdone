@@ -2424,3 +2424,75 @@ przed korektami 15F.12 (porównanie z 89c070d). Korekty dotyczą statusów,
 chronologii, zakresu pilotażu i rozróżnienia dowodu od propozycji.
 Bez nowych testów aplikacji, żądań dostawców, zmian kodu i produkcji.
 Kolejny krok: 15F.13, uporządkowanie osobnych pakietów dla Codex.
+
+#### 15F.13 - Kolejka implementacji i organizacja Codex
+
+Jeden pakiet = nowy czat Codex, osobna gałąź od aktualnego main
+i jeden PR. Poprawki po review w tym samym czacie Codex i PR.
+Niezależne review w osobnym czacie ChatGPT w projekcie WorkDone;
+czat koordynacyjny zachowuje kolejność i decyzje. Nie rozpoczynać
+pakietu zależnego przed odbiorem i merge poprzednika. Wdrożenie
+osobno po zgodzie. Najpierw odbiór i merge dokumentacyjnego PR #89.
+
+Każdy prompt zawiera identyfikator pakietu, sekcje ROADMAP, cel,
+zakres, zakazy, testy i kryteria odbioru. Codex czyta AGENTS.md
+i tylko właściwe fragmenty dokumentacji oraz powiązany kod.
+Nie powtarza całego audytu. Jeśli dowody nie odpowiadają aktualnemu
+kodowi lub decyzja jest otwarta, raportuje blocker zamiast zgadywać.
+Domyślnie bez nowych zależności, refaktoryzacji poza zakresem,
+zmian produkcji, płatnych API i automatycznego merge.
+Testy ukierunkowane lokalnie, pełne wymagane bramki CI przed merge.
+Nie odpytywać CI w pętli. Raport: zakres, pliki, testy i ich wynik,
+ograniczenia, link PR, commit SHA, instrukcja odbioru/rollback.
+
+Proponowana kolejka (każdy wiersz osobny prompt; decyzje i próby
+zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
+
+| Pakiet | Zakres i sekcja odniesienia | Zależność / odbiór | Wysiłek startowy |
+|---|---|---|---|
+| C01 | JJ01 diagnoza parsera i Gmail full, 15F.3A | Odtworzenie na zanonimizowanym fixture; bez zgadywania kodowania | Średni |
+| C02 | JJ02/JJ03 naprawa potwierdzonej przyczyny | C01; regresja, bez utraty historii i kursora | Średni |
+| C03 | REM01 data publikacji i kontrakt źródła | Potwierdzony format/strefa; fixture poprawne i błędne | Średni |
+| C04 | 08A.R1 planowanie 50/50 i cap64 | Testy wielocyklowe, restart, nieparzyste limity, dedup | Wysoki |
+| C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
+| C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Regresje TXT/VOC/REQ, niezależne fakty zachowane | Wysoki |
+| C07 | 10B.R-B doświadczenie, język, edukacja | C06; zakres i jednostki, brak fałszywych wykluczeń | Średni |
+| C08 | 10B.R-C seniority, role i applicability | C06-C07; konflikty i kontrolne role spoza profilu | Wysoki |
+| C09 | 10B.R-D geografia | C06; scope, hybryda, UNKNOWN, HQ nie jest eligibility | Średni |
+| C10 | 10B.R-E wynagrodzenie | C06; waluta, okres, podstawa, kontrakt, brak danych | Wysoki |
+| C11 | GM01-GM05 jakość leadów i obserwowalność Gmail | PG17; monotoniczne uzupełnianie, dedup, historia | Wysoki |
+| C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
+| C13 | 09B pilotaż NFJ | C12; istniejący handoff, idempotencja, bez automatycznej wysyłki | Średni |
+| C14 | 09B LinkedIn | C12-C13; tylko potwierdzona ścieżka dostępu | Średni |
+| C15 | 09B JustJoinIT | C02,C12-C13; potwierdzony dostęp | Średni |
+| C16 | 09B Indeed | C12-C13; potwierdzony dostęp, pochodzenie salary | Średni |
+| C17 | JOB-A selekcja Jobicy | Kontrakt API potwierdzony; bez zwiększenia budżetu | Średni |
+| C18 | RSS01-RSS08 normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
+| C19 | REM02-REM08 obserwowalność i selekcja Remotive | C03; odróżnienie planowego skip i 429 | Średni |
+| C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
+| C21 | 10A/C jakość i ranking | C04-C20 w zakresie zatwierdzonym; niezależne etykiety, porównanie baseline | Wysoki |
+| C22 | 11C.2 CV i snapshot rekomendacji | C21; dowody konkretnego CV, luki, brak fikcyjnych faktów | Wysoki |
+| C23 | 11C.2 format Discord i odbiór outbox | C22; limit 2000, URL, retry, prywatność, PG17 | Średni |
+
+Bramki przekrojowe PERF/SEC/AI z 15F.9-11 obowiązują każdy
+pakiet, nie oznaczają nowych usług. Baseline zasobów przed
+pilotażem; regionalność Jooble i dostęp źródeł wyjaśnić osobno.
+JOB-B, RemoteOK, Freelancehunt, DevOps/Cloud i dalsze funkcje
+pozostają warunkowe, poza powyższą kolejką. C01 może zakończyć
+się samą dokumentacją; C02 tylko gdy przyczyna potwierdzona.
+Kolejka jest propozycją organizacyjną, nie zatwierdzeniem
+wszystkich zmian ani sztywnym zakazem podziału zbyt dużego PR.
+
+Model: domyślnie GPT-6.2 Sol (jeżeli dostępny w Codex), średni
+wysiłek; lekki dla małych, jednoznacznych poprawek i dokumentacji,
+wysoki dla współbieżności, migracji, bezpieczeństwa, scoringu
+i wieloznacznej ekstrakcji. Ultra tylko po wykazaniu potrzeby.
+Nazwy i dostępność modeli zależą od aktualnego menu; brak
+potwierdzonego przelicznika tokenów między modelami. Oszczędzać
+kontekst przez małe zadania, konkretne testy, brak powtórnego
+audytu i poprawki w oryginalnym czacie. Review niezależne,
+nie powtarzać całego review po małej poprawce: sprawdzić nowy
+diff, wpływ na wcześniejsze ustalenia i aktualne CI.
+
+15F.13 kończy planowanie, nie odbiór funkcjonalny v4.
+Bez zmian aplikacji, testów i produkcji w tym etapie.
