@@ -1428,3 +1428,31 @@ Okno od 19.12 14:00 UTC (15:00 CET), po aktywacji v4, do odczytów
 Wniosek: priorytet skuteczności źródeł i pełnych opisów, następnie
 rozpoznawania wymagań i ról. Leady Gmail poza tym pomiarem.
 Bez zmiany kodu, konfiguracji, limitów, testów aplikacji i produkcji.
+
+### 15G.2-5 - Zbiorcza diagnostyka dostawców (20.12.2026)
+
+Jooble: dokumentacja regionalnych kluczy wskazuje osobny rynek PL.
+Użytkownik wysłał zapytanie do dostawcy 20.12 o limit, odnawianie,
+keywords, SearchMode i europejskie oferty remote. Rozbieżność
+informacji o limitach pozostaje otwarta; bez dodatkowych prób API.
+
+SQL READ ONLY: 847 leadów, 210 z Java w tytule. Indeed 235/24,
+JustJoinIT 66/25, LinkedIn 339/137, NFJ 207/24. LinkedIn ma
+122 brakujące firmy i 122 brakujące lokalizacje (nie ustalono
+sumy unikalnych rekordów z dowolnym brakiem). Handoff NFJ: 1 CREATED.
+Ostatnie 24 h: 197 rekordów wiadomości, 107 PARSED, 90 NO_LEADS,
+607 wystąpień, 275 nowych, 317 duplikatów, 15 konfliktów.
+Wersja parsera nie identyfikuje jednoznacznie źródła.
+
+Cztery cykle 19.12 17:15-23:15 UTC: LinkedIn 12 pobrań,
+9 PARSED, 3 NO_LEADS, 49 nowych; Indeed 20/20 PARSED, 16 nowych,
+2 konflikty; JustJoinIT 20/20 NO_LEADS; NFJ 0 pobrań, wszystkie
+sprawdzone ID już przetworzone. Brak fetchErrors i unsupportedMime.
+Okno zawiera się w poprzednim pomiarze, nie sumować ponownie.
+Przyczyna JJIT nadal wymaga izolowanego testu rzeczywistej wiadomości.
+
+Remotive: osiem aktualnych rewizji ma source_date bez offsetu
+(np. 2026-12-17T08:53:56) i published_at NULL. Potwierdza
+niezgodność z OffsetDateTime.parse; strefa źródła niepotwierdzona.
+Nie dopisywać Z bez kontraktu. Pełne opisy Gmail nadal wymagają
+wdrożenia i weryfikacji dostępu do poszczególnych źródeł.
