@@ -1350,3 +1350,44 @@ Zachować istniejące zabezpieczenia i testy eligibility oraz routing.
 Nie wykonano testów ani zmian aplikacji, konfiguracji i produkcji.
 Priorytety proponowane; semantyka zawężenia i proporcji do uzgodnienia.
 Następny etap 15F.4.9 - wynagrodzenie.
+
+#### 15F.4.9 - Wynagrodzenie
+
+Analiza statyczna RemunerationParser i SalaryEligibility z 1b1c1940.
+Zachować rozróżnienie contract/basis/VAT/period/currency/workload,
+alternatywy, pochodzenie kwoty, kurs i datę kursu. Brak wynagrodzenia
+pozostaje ELIGIBLE zgodnie z aktywną polityką; nie oznacza spełnienia
+minimum. Nie zmieniać progów ani preferencji.
+- SAL-01 (P0): zweryfikować pierwszeństwo źródeł. listingRemuneration
+  tworzy Range bez basis/VAT; niepuste employerPosting.compensation
+  zwraca MISSING przed analizą innych pól. Nie uzupełniać braków
+  niezgodną kwotą ani zgadywać brutto/netto. Testy 09B i mapperów.
+- SAL-02 (P0): formaty PL/EN, 10-15k (obecnie różne przyrostki
+  odrzucane), widełki, od/do, alternatywy UoP/B2B, szacunki,
+  sprzeczności i limity klauzul. Sam symbol dolara nie dowodzi USD.
+- SAL-03 (P1): zachować porównywalność okresów; annual /12,
+  hourly/daily tylko przy jawnej podstawie czasu. WEEKLY obecnie
+  nieprzeliczany na MONTHLY. Ustalić konwencję przed rozszerzeniem.
+  Nie zakładać 160 godzin ani pełnego etatu bez polityki.
+- SAL-04 (P0): regresja minimum, widełek przecinających próg,
+  nieznanych granic, braku reguły dla kontraktu i wielu alternatyw.
+  Brak reguły nie jest dowodem spełnienia minimum UoP.
+  Rozróżnić MISSING/PARTIAL/INVALID i estimated w diagnostyce.
+- SAL-05 (P1): freelance budget oddzielnie od pensji; bez
+  przeliczenia na stawkę godzinową bez potwierdzonego nakładu,
+  podstawy i waluty. Nie ustalać minimum B2B/freelance bez decyzji.
+- SAL-06 (P1): test kursów brakujących, przyszłych i przeterminowanych,
+  części etatu, VAT, alternatyw i routing INSTANT. Bez nowych usług
+  kursowych ani wywołań AI w ramach naprawy ekstrakcji.
+
+Odbiór: porównywalna kwota poniżej minimum EXCLUDED, zakres
+przecinający minimum REVIEW_REQUIRED, dolna granica spełniająca
+minimum ELIGIBLE; brak kwoty ELIGIBLE z nieznanym dowodem.
+Testy NFJ/Indeed (szacunki i brak podstawy), Jobicy, projekty
+Freelancehunt, dane strukturalne i tekst. Bez zmian produkcji.
+Testy niewykonane; priorytety i konwencje proponowane.
+Następny etap 15F.4.10 - testy regresyjne.
+
+Uzupełnienie 15F.4.8 (GEO-06): FULLY_REMOTE wykrywa konflikt
+z obowiązkowymi dniami, lecz sam nie dodaje REMOTE; test jawnej
+deklaracji fully remote w środku zdania, negacji i kontekstu.
