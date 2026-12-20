@@ -2149,3 +2149,72 @@ Zależności: 10B.R, 10A/C, aktualna klasyfikacja CV i odbiór
 routingu. Format, zakres szczegółów i polityka snapshotu są
 propozycjami do zatwierdzenia. Bez zmian kodu, produkcji,
 dokumentów CV i bez wysyłki Discord w 15F.8.
+
+#### 15F.9 - Wydajność QNAP i odbiór zasobów
+
+Audyt 1b1c1940: infra/docker-compose.yml, nakładki gmail i semantic,
+backend/Dockerfile, application-production.yaml i application.yaml.
+Backend 1 CPU/640 MiB, JVM Xms64m/Xmx320m/ActiveProcessorCount=1,
+ExitOnOutOfMemoryError, tmpfs 64 MiB. Hikari max4/min1/timeout5s,
+Tomcat max24/min2. PG 0.75 CPU/384 MiB, max_connections20,
+shared_buffers64MB, work_mem4MB, maintenance_work_mem32MB.
+Logi 5m x3 na kontener. Limity nie są pomiarem zużycia.
+Migawka 19.12 po cyklu v4: backend 401/640 MiB, PG 114.6/384 MiB,
+łącznie 515.6 MiB, CPU 0.08% i 0.37%. Brak pomiaru szczytu,
+całego hosta i równoczesnej pracy innych aplikacji.
+
+- PERF-01 (P0): przed wdrożeniem pakietów zebrać baseline hosta
+  i kontenerów w spoczynku oraz przez pełne naturalne cykle
+  ingestion/Gmail. Odczyty co 10-15 s w ograniczonym oknie,
+  bez nowych agentów i bez wymuszania ingestion. CPU, RAM,
+  MemAvailable, swap in/out (nie tylko zajętość), I/O, load,
+  restarty/OOM, health, czasy etapów, liczba ofert i backlog.
+  Zweryfikować faktyczne limity cgroup, nie zakładać zgodności
+  wszystkich ustawień repo z runtime. Nie eksportować env.
+- PERF-02 (P0): 08A.R1 bez zwiększania limitów HTTP; 10B.R
+  zachować ograniczenia tekstu i deterministyczne przetwarzanie;
+  09B jeden worker i małe partie, bez trzymania transakcji
+  podczas HTTP. REASSESS preview do 20, requeue do 5 wyłącznie
+  po zgodzie. CV/Discord bez dodatkowego LLM. Nie zwiększać
+  claimPending32, puli Hikari, liczby wątków ani częstotliwości
+  harmonogramów bez pomiaru. Sprawdzić nakładanie ingestion
+  o pełnej godzinie i Gmail 15 min później, manualnych akcji,
+  importu dokumentów i dispatchera; przesunięcie cron nie
+  gwarantuje braku nakładania. Zachować blokady i lease.
+- PERF-03 (P0): testy offline na PC/CI, PG17 izolowany.
+  Pomiar przed/po na identycznych fixture i liczbie ofert,
+  osobno parsowanie, SQL, ocena, CV, formatowanie, HTTP.
+  Raportować medianę/p95/max przy podanej liczbie prób,
+  przepustowość, szczyt pamięci, błędy i przyrost backlogu.
+  Analiza planów SQL na izolowanej bazie; nie uruchamiać
+  EXPLAIN ANALYZE ciężkich zapytań ani masowych operacji
+  na produkcji bez zgody. Indeksy dopiero po dowodzie.
+- PERF-04 (P0): proponowane progi ostrzegawcze 80% limitu
+  pamięci (backend512 MiB, PG307.2 MiB), wstrzymanie pilotażu
+  przy utrzymującym się >=90% (576/345.6 MiB), OOM, restarcie,
+  utracie health, timeoutach puli lub narastającym backlogu.
+  To bramki operacyjne do zatwierdzenia, nie nowe limity ani
+  automatyka. Krótki skok CPU sam nie jest awarią. Sprawdzić
+  presję CPU i I/O hosta oraz wpływ na inne usługi. Przy
+  problemie przerwać dodatkową pracę, zachować dane, diagnoza
+  i rollback zgodnie z DEPLOYMENT po osobnej zgodzie.
+- PERF-05 (P1): semantic overlay jest opcjonalny, domyślnie
+  disabled, worker 0.75 CPU/512 MiB, memswap512 MiB, pids32,
+  max8 inferencji/run i 90s. Z workerem suma limitów WorkDone
+  2.5 CPU i 1536 MiB vs 1.75 CPU i 1024 MiB bez niego.
+  Na dwurdzeniowym J1800 oznacza możliwość konkurencji o CPU,
+  nie gwarantowane zużycie. Nie włączać przed pomiarem jakości
+  15F.11, zgodności modelu i zasobów. Bez Kafka/RabbitMQ,
+  dodatkowej bazy, Prometheus/Grafana i nowych kontenerów
+  dla obecnego zakresu.
+- PERF-06 (P1): obserwować rozmiary tabel/revizji, indeksów,
+  WAL, backupów i wolne miejsce, bez usuwania historii.
+  work_mem jest per operacja, Xmx nie obejmuje całego RSS.
+  Nie zmieniać autovacuum, retencji, swap ani parametrów
+  JVM/PG bez diagnozy. Odbiór po każdym pakiecie: zdrowie,
+  brak regresji dostawy, stabilny backlog, brak OOM i
+  porównanie zasobów z baseline; nie deklarować pojemności
+  na podstawie pojedynczej migawki.
+
+Nie wykonano nowych pomiarów QNAP, testów obciążeniowych ani
+zmian produkcji. Progi i okno próbkowania wymagają zatwierdzenia.
