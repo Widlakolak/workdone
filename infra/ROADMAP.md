@@ -1549,3 +1549,165 @@ inwentaryzację 15F.4.10 oraz REG-07 zgodnie z AGENTS.md.
 Kolejny etap analizy 15F.5 - pozyskiwanie pełnych treści ofert
 z leadów Gmail w ramach 09B. Bez obchodzenia ograniczeń dostępu,
 bez masowego pobierania i bez zmian produkcji.
+
+#### 15F.5.1 - Istniejący handoff i stan kolejki 09B
+
+Analiza statyczna wersji 1b1c1940 oraz zapisanych wyników 19 grudnia.
+Flyway V28 potwierdzono wcześniej na QNAP. Nie wykonano teraz odczytu
+produkcji, żądań do portali ani testów aplikacji.
+
+V25: email_alert_lead ma klucz (provider_namespace, external_id),
+unikalny canonical_url, tytuł, firmę, lokalizację i stały stan
+UNVERIFIED_INCOMPLETE. Brak dat, relacji do konkretnej wiadomości,
+pełnego opisu i statusu dostępności. processed_at wiadomości nie jest
+datą publikacji ani datą obserwacji konkretnego leada. JdbcEmailAlertStore
+pod blokadą tożsamości rozpoznaje konflikt, istniejącą ofertę i duplikat;
+nie aktualizuje metadanych istniejącego leada, nie wiąże go z rewizją
+i nie potwierdza kompletności opisu. Licznik EXISTING_OFFER nie oznacza
+pełnej treści. Zachować historię V25, deduplikację i wersje parserów.
+
+V28: nfj_lead_handoff jest osobnym potwierdzeniem (namespace, ID,
+request_sha256, offer_id, offer_revision, CREATED/EXISTING, created_at).
+NFJ zachowuje stan leada nawet po handoff. GmailLeadPreview (lokalny
+entry point w test sources) grupuje tytuły przez LeadProfilePreview
+i aktywne profile albo prywatny plik. Nie uruchamia scoringu.
+Czyta wszystkie UNVERIFIED_INCOMPLETE, bez wyłączenia potwierdzeń
+handoff, nie sortuje po świeżości; ContentBlock wynika z dostawcy,
+nie z próby na ogłoszeniu. Nie traktować podglądu jako kolejki pracy.
+
+Historyczna próbka: 763 wiersze V25 (LinkedIn 280, Indeed 210,
+NFJ 207, JJIT 66), 188 z Java w tytule, 136 bez jawnego Senior+.
+Jeden zapis V28 (Mindbox, NFJ) powiązany z ocenioną rewizją; nie jest
+to miara automatycznego pokrycia. Nie zakładać, że 762 pozostałe
+wiersze nie mają odpowiednika w ofertach. Nie znamy wieku ani
+aktualności leadów i nie mamy etykiety ich trafności.
+
+Istniejąca ścieżka NFJ:
+
+1. Użytkownik potwierdza publikację i przekazuje opis do
+   POST /api/admin/offers/gmail/nofluffjobs/{externalId}/handoff.
+   Owner token, no-store, limit JSON 64 KiB; sourceUrl/sourcePlatform
+   nie mogą być nadpisane, tożsamość z V25.
+2. ManualOfferRequest normalizuje opis (limit 24000 znaków wejścia);
+   hasFullDescription wymaga 48 liter lub cyfr. To próg techniczny,
+   nie dowód pełności, aktualności ani zgodności opisu z publikacją.
+3. NfjLeadHandoff pod transakcyjną blokadą tożsamości tworzy
+   JobOfferRecord z provenance PROVIDER; korzysta z TechStackExtractor,
+   OfferEnricher i JdbcOfferStore.observeVerifiedLead. Domyślna
+   lokalizacja oferty może pochodzić z leada, ale nie jest tym samym
+   co jawne employerLocation lub candidateLocation w SourceMetadata.
+4. CREATED tworzy PENDING z możliwością zwykłego routingu. EXISTING
+   wiąże bieżącą rewizję przy tym samym opisie i zgodnej tożsamości,
+   bez zmiany jej pozostałych pól, oceny i dostawy. Inna treść,
+   również uzupełnienie pustego opisu, daje konflikt. Ten sam
+   znormalizowany request odtwarza receipt po restarcie; zmiana
+   requestu nie tworzy kolejnej rewizji.
+5. Ocena przez zwykły claimPending/STRUCTURED_V1 i istniejący outbox.
+   Handoff nie jest wywołaniem scoringu w HTTP ani gwarancją Discord.
+   Zapis nowej oferty może uruchomić normalne powiadomienia; nie
+   traktować produkcyjnego POST jako niewinnego preview.
+   Zwykły manual import ma odrębną provenance i blokadę dostawy.
+
+NfjLeadHandoffPostgresTest (tag gmail-postgres) obejmuje restart,
+współbieżność, konflikt tożsamości, zmieniony replay, rollback,
+walidację opisu i zachowanie ścieżki manual. Nie wykonano tych
+testów ponownie. Mindbox potwierdza zapis i ocenę v3, nie odbiór
+v4, dostawy ani jakości ekstrakcji (REG-05/10B.R).
+
+- HAND-01 (P0, GM-04/NFJ-01): najpierw metryka rzeczywistej kolejki
+  read-only: rozłączne klasy receipt / istniejąca zgodna tożsamość
+  bez receipt / konflikt / brak odpowiednika. W receipt rozróżnić
+  bieżącą i historyczną rewizję, status oceny i pełność niezależnie.
+  Nie zmieniać stanu V25 ani automatycznie kolejkować.
+- HAND-02 (P0, 09B): wspólny kontrakt przekazania zweryfikowanej
+  treści dla czterech źródeł, per-namespace walidacja ID/URL.
+  Zachować kompatybilny endpoint NFJ i receipt V28; ewentualna
+  migracja po projekcie, bez niszczenia historii. Nie rozszerzać
+  ogólnego regex NFJ na inne namespace.
+- HAND-03 (P0, 10B.R/GM-03): potwierdzenie pełnej, aktualnej
+  publikacji i dozwolonego pochodzenia opisu poza progiem długości.
+  Zachować brak danych, osobną geografię, daty i metadane; nie
+  uzupełniać opisem ze snippet ani generować wymagań przez AI.
+  Sprawdzić kolejność ustawienia tytułu i ekstrakcji technologii
+  (obecnie toOffer wywołane przed zastosowaniem fallbacku tytułu).
+- HAND-04 (P0): projekt jawnego przekazania poprawionego opisu
+  lub uzupełnienia istniejącej rewizji (osobny kontrakt od replay).
+  Przypięcie expectedRevision, walidacja tożsamości, nowa rewizja
+  tylko dla zmiany, zachowanie historii, decyzji i blokad. Nie
+  usuwać zabezpieczenia konfliktu z obecnego handoff.
+- HAND-05 (P0, REG-06): testy istniejącego kontraktu, nowej ścieżki,
+  prywatności, braku dodatkowej oceny przy replay i braku drugiego
+  powiadomienia, także przy historycznej lub już ocenionej rewizji.
+  Izolowana PG17, gmailIndeedPostgresTest i notificationPostgresTest
+  zgodnie z diffem. Bez wysyłki do produkcyjnego Discord.
+
+#### 15F.5.2 - Dozwolone źródło treści i tożsamość publikacji
+
+Punkt odniesienia: EMAIL-INGESTION.md 09B.23-26, wcześniejszy audyt
+źródeł 15F.3A i kod EmployerCareersProvider/EmployerBoardClient.
+Nie przeprowadzono nowej weryfikacji warunków dostępu w tym etapie.
+Zgodnie z istniejącym kontraktem GmailLeadPreview blokuje automatyczne
+pozyskiwanie dla wszystkich czterech portali; najpierw potwierdzić
+aktualne uprawnienia. Sam publiczny URL, robots.txt lub dostępność
+odpowiedzi HTTP nie ustanawiają zgody na systematyczne pobieranie.
+Nie używać sesji zalogowanej, obchodzenia CAPTCHA, proxy ani
+nieudokumentowanych endpointów do obejścia ograniczeń.
+
+Dwie ścieżki do dalszego projektu:
+
+- Ręczne sprawdzenie konkretnego leada i przekazanie dozwolonego,
+  pełnego opisu z zachowaniem tożsamości. NFJ stanowi istniejący
+  wzorzec, dostęp do pozostałych źródeł ocenić osobno. Bez ręcznego
+  kopiowania masowych zbiorów.
+- Zatwierdzona tablica karier pracodawcy (Greenhouse, Lever, Ashby)
+  lub oficjalna integracja partnerska w jej dozwolonym zakresie.
+  Reuse klienta, parserów, rejestru tablic i limitów. Automatyczna
+  korelacja dopiero po uzyskaniu jednoznacznego powiązania lead-ATS.
+
+W próbie 09B.24 dwa boardy Greenhouse zwróciły 66 publikacji, ale
+nie potwierdzono ani jednej zgodności tożsamości z 162 leadami.
+Jedna para miała zgodną firmę i tytuł (także kraj); pozostała
+niejednoznaczna. Nie rejestrować aliasu ani wstawiać opisu wyłącznie
+na podstawie podobieństwa tytułu, firmy, miasta czy embeddingu.
+Nie utożsamiać niezależnego importu ofert pracodawcy z odzyskaniem
+leadów. ID i URL ATS oraz portalu mają różne przestrzenie nazw.
+
+EmployerCareersProvider wymaga włączonego dostawcy i gotowej
+tablicy z accessConfirmed, stosuje rezerwację okna poll oraz
+istniejący budżet do 6 tablic, 12 żądań i 150 wyników na przebieg.
+EmployerBoardClient buduje URI ze stałych origin ATS, maksymalna
+odpowiedź 4 MiB. Nie przenosić hosta ani URL z Gmail do klienta.
+Wzbogacanie leadów nie powinno dublować odpytywania tablic ani
+omijać ich cooldown. Nie aktywować dostawcy ani zmieniać limitów.
+
+- ACCESS-01 (P0, 09B): dla każdego źródła i tablicy udokumentować
+  zakres dostępu, dozwolone przechowywanie, jednoznaczny ID/URL,
+  źródło zgody i sposób wycofania. Brak potwierdzenia = brak HTTP.
+  Integracje partnerskie wymagają osobnego uzgodnienia.
+- ACCESS-02 (P0): jawne powiązanie konkretnego leada z publikacją
+  ATS po dowodzie (np. potwierdzony link rekrutacyjny lub mapowanie
+  dostarczone przez pracodawcę); nie przypisywać ID ATS bez dowodu.
+  Zgodność słaba to propozycja do ręcznej weryfikacji, nie zapis.
+  Osobno zachować tożsamości źródeł i pochodzenie treści, nie
+  scalać sprzecznych właścicieli URL. Reuse OfferIdentity i
+  istniejące mechanizmy rewizji/aliasów po sprawdzeniu kontraktu.
+- ACCESS-03 (P1): rozróżnić aktywną publikację, jawnie zamkniętą,
+  niedostępną treść, brak uprawnień, przejściowy błąd i nieustaloną
+  tożsamość. Brak wyniku przy niepełnej liście lub limitach nie
+  dowodzi zamknięcia oferty. Zachować cooldown i ograniczenia
+  pobierania, bez nieskończonych retry i bez logowania opisów.
+- ACCESS-04 (P1): offline fixture dla prawidłowej pary, zbieżnych
+  tytułów, innych miast/ID, zamknięcia, niepełnej listy, niedostępu,
+  konfliktów i zmiany opisu. Bez prawdziwych tokenów i prywatnych
+  wiadomości w Git.
+
+Priorytet proponowany: NFJ jako odbiór istniejącej ścieżki,
+pozostałe portale dopiero po potwierdzonym dostępie i tożsamości.
+Nie wymuszać pełnej automatyzacji kosztem ograniczeń źródeł.
+HAND/ACCESS rozwijają GM-04, NFJ-01, IND-03 i 09B, nie zastępują
+zadań parserów i nie wymagają nowego systemu matching.
+
+Kolejny etap 15F.5.3 - projekt kolejki pozyskania i pilotażu.
+Ustalić liczebność po deduplikacji, świeżość lub jej brak,
+priorytet aktywnych profili, budżety, wznawianie, obserwowalność
+i warunki odbioru bez zmian produkcyjnych.
