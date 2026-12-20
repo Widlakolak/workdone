@@ -27,7 +27,9 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
    dokończyć odbiór automatycznego cyklu i pomiar rzeczywistych ofert.
 2. **08A.R1** - rotacja 50/50 po pomiarze Jooble z 19 grudnia.
 3. **10B.R** - naprawa ekstrakcji wymagań PL/EN.
-4. **09B** - Gmail -> uzupełnienie opisu -> scoring -> Discord.
+4. **09B** - Gmail -> uzupełnienie opisu -> scoring -> Discord. Projekt
+   i niezależne przygotowanie pozyskania treści można prowadzić równolegle;
+   odbiór scoringu wymaga 10B.R.
 5. **10A/10C** - niezależny pomiar i odbiór jakości produkcyjnej.
 6. **11C.2** - rekomendacja istniejącego CV na Discordzie.
 7. **09A/09C** - rozszerzenie źródeł po wykazaniu braków w 08B.
@@ -196,7 +198,7 @@ rozdzielać kalibrację i niezależną walidację według tożsamości oferty.
   [Zakres i kontrakt zapisu](EMAIL-INGESTION.md#trwała-deduplikacja-09b9).
   09B.21 zamknięty. Odebrano 162 leady z 61 wiadomości dla 8 profili.
   09B.22 odebrany produkcyjnie na QNAP dla Indeed, LinkedIn,
-  No Fluff Jobs i Just Join IT. Zapisano 471 leadów
+  No Fluff Jobs i Just Join IT. W historycznej migawce odbioru zapisano 471 leadów
   `UNVERIFIED_INCOMPLETE`.
   [Wyniki odbioru i ograniczenia](EMAIL-INGESTION.md#końcowy-odbiór-produkcyjny-czterech-źródeł-09b22).
   Zakres obejmuje pobranie alertów, zapis leadów i wznowienie. Automatyczne
@@ -211,7 +213,7 @@ rozdzielać kalibrację i niezależną walidację według tożsamości oferty.
 
 ### 09B - dalsze wykorzystanie zapisanych leadów
 
-Aktualizacja po kolejnym imporcie 19 grudnia: 763 niepełne leady,
+Migawka po kolejnym imporcie 19 grudnia: 763 niepełne leady,
 188 z Java w tytule, 136 z Java bez jawnego seniority senior+.
 To sygnały tytułowe, nie potwierdzone aktualne oferty. Wykorzystać
 LeadProfilePreview i NfjLeadHandoff; pozyskanie treści można projektować
@@ -222,7 +224,7 @@ zmiana treści po handoff wymaga osobnego kontraktu. Nie obchodzić
 ograniczeń dostępu do źródeł.
 
 
-Pomiar 19 grudnia: 740 leadów UNVERIFIED_INCOMPLETE (Indeed 208,
+Wcześniejszy pomiar 19 grudnia: 740 leadów UNVERIFIED_INCOMPLETE (Indeed 208,
 Just Join IT 66, LinkedIn 259, No Fluff Jobs 207). Frazy w tytułach
 wskazują 218 leadów Java/backend/full stack i 152 dla dodatkowych
 profili; grupy mogą się pokrywać, nie są to unikalne zweryfikowane oferty.
@@ -383,11 +385,14 @@ Zbadać historyczne FILTERED/NO_BATCH i UNKNOWN przed zmianą stanów.
 
 ### 10C - ograniczony odbiór STRUCTURED_V1
 
-Dopiero po zaliczeniu jakości aktywować jeden zatwierdzony profil pilotażowo,
-z prywatnym przeglądem i kontrolowanym kanałem, bez jednoczesnego
-podwajania powiadomień. Porównać rzeczywiste cykle, błędy i zasoby.
-Zachować poprzednią rewizję konfiguracji, procedurę powrotu do LEGACY
-oraz historię ocen i outbox. Kolejne profile dodawać pojedynczo.
+STRUCTURED_V1 i osiem profili v4 są już aktywne. Dopiero po zaliczeniu
+jakości przeprowadzić kontrolowany odbiór dostawy dla jednego
+zatwierdzonego profilu, z prywatnym przeglądem i kontrolowanym kanałem,
+bez podwajania powiadomień. Nie wyłączać pozostałych profili ani nie zmieniać
+aktywnej konfiguracji w ramach przygotowania tego pilotażu. Porównać
+rzeczywiste cykle, błędy i zasoby. Zachować poprzednią rewizję konfiguracji,
+procedurę powrotu do LEGACY oraz historię ocen i outbox. Rozszerzenie
+odbioru na pozostałe profile po zaliczeniu pilotażu.
 
 ## 11 - od rekomendacji do aplikacji
 
@@ -2207,7 +2212,7 @@ całego hosta i równoczesnej pracy innych aplikacji.
   15F.11, zgodności modelu i zasobów. Bez Kafka/RabbitMQ,
   dodatkowej bazy, Prometheus/Grafana i nowych kontenerów
   dla obecnego zakresu.
-- PERF-06 (P1): obserwować rozmiary tabel/revizji, indeksów,
+- PERF-06 (P1): obserwować rozmiary tabel/rewizji, indeksów,
   WAL, backupów i wolne miejsce, bez usuwania historii.
   work_mem jest per operacja, Xmx nie obejmuje całego RSS.
   Nie zmieniać autovacuum, retencji, swap ani parametrów
@@ -2337,7 +2342,7 @@ kont dostawców. Nie wykonano żądań AI.
   Rezerwacja tokenów = bajty UTF8 body +128+256, nie
   tokenizer; rozliczenie actual_tokens gdy dostępne,
   inaczej rezerwacja. Timeout 6s, recovery 30s, odpowiedź
-  max64KiB, output256. Zachować UNKNOWN i cooldown,
+  max64KiB, żądany limit output 256 tokenów (nie pomiar zużycia). Zachować UNKNOWN i cooldown,
   blokady billing/auth/quota/model, brak HTTP w transakcji.
   Nie zerować ledger ani obchodzić limitów zmianą modelu.
   Release tylko jawna decyzja po weryfikacji konkretnej
@@ -2388,3 +2393,34 @@ kont dostawców. Nie wykonano żądań AI.
 
 Bez zmian konfiguracji, dostawców, modeli, budżetów, kodu
 i produkcji. Nie uruchomiono testów ani nowych inferencji.
+
+#### 15F.12 - Spójność dokumentacji i granice odbioru
+
+Przegląd ReadME, DEPLOYMENT i ROADMAP na PR #89. Stan odniesienia:
+19.12.2026, obraz 1b1c1940, PostgreSQL 17.10, Flyway V28,
+STRUCTURED_V1, konfiguracja v4/aktywacja 5 i kandydat v2/aktywacja 2.
+Osiem aktywnych profili (2 MAIN, 6 MEDIUM), Other Income wyłączony,
+DevOps / Cloud w planie. Nie jest to nowy odczyt produkcji.
+
+| Obszar | Potwierdzono | Nadal otwarte |
+|---|---|---|
+| Konfiguracja | Odbiór techniczny v4, automatyczne próby Jooble i 17 ocen Jobicy | Pokrycie, jakość, cały harmonogram i dostawa Discord |
+| Jooble | 6/6 kontrolowanych HTTP 200; produkcyjne zerowe wyniki w badanym oknie | Regionalność klucza, kontrakt fraz, rotacja 08A.R1 |
+| Remotive / Jobicy | Udane odpowiedzi w badanych cyklach | Daty i kategorie Remotive, selekcja Jobicy i trafność |
+| RSS / Freelancehunt | WWR ma głównie historyczne wyniki; RemoteOK i Freelancehunt wyłączone w badanym stanie | Kompletność i aktualność WWR, odbiór pozostałych tylko po decyzji |
+| Gmail | Import czterech źródeł, migawki 740 i 763 leadów, osobny późniejszy odczyt LinkedIn 339, jeden receipt NFJ | Pełna treść, dostęp, kolejka, scoring i dostawa; nie sumować migawek |
+| Testy | Baseline offline 15F.0 na main a64b240: 7/7 zadań Gradle, 26 s, 22 syntetyczne przypadki; inwentaryzacja 136 metod w 8 klasach | Realna próba v4, etykiety, regresja po implementacji; inwentaryzacja nie jest testem |
+| Zasoby / AI | Migawka RAM po cyklu i statyczny audyt limitów | Szczytowe obciążenie, aktualny stan kont i taryf; brak nowych inferencji |
+
+Nie utożsamiać receipt, RECOMMENDATION i dostawy. Rozdzielać daty
+publikacji, aktualizacji i obserwacji. Priorytety P0/P1 wewnątrz pakietów
+nie zmieniają kolejności etapów 08-11. Pozostawić aktywne ustawienia,
+progi i dostawców bez zmian; projekty 15F.3-15F.11 nie są implementacją.
+Odbiór jakości wg 10A/10C, niezależnie od technicznego PASS.
+
+Kontrola dokumentacji: porównanie PR z main a64b240 wykazało wyłącznie
+trzy pliki dokumentacji; stan ROADMAP przed 15F.6 zachowany w całości
+przed korektami 15F.12 (porównanie z 89c070d). Korekty dotyczą statusów,
+chronologii, zakresu pilotażu i rozróżnienia dowodu od propozycji.
+Bez nowych testów aplikacji, żądań dostawców, zmian kodu i produkcji.
+Kolejny krok: 15F.13, uporządkowanie osobnych pakietów dla Codex.
