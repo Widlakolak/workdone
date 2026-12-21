@@ -63,11 +63,14 @@ final class ProfileApplicability {
 
     static boolean matchesCriteria(SearchProfile.Key key, SearchProfile.Settings settings, String title, List<String> skills) {
         var criteria = settings.criteria();
-        boolean constrained = matches(criteria.required(), title, skills) || matches(criteria.preferred(), title, skills);
-        return key == SearchProfile.Key.OTHER_INCOME
-                ? criteria.required() != null && !criteria.required().isEmpty()
-                    ? criteria.required().stream().allMatch(label -> matches(List.of(label), title, skills)) : constrained
-                : constrained || matches(criteria.keywords(), title, skills);
+        if (key != SearchProfile.Key.OTHER_INCOME) {
+            // Only a configured job title can substitute for an unrecognised role.
+            return criteria.keywords() != null && criteria.keywords().stream().map(MatchingVocabulary::fold)
+                    .anyMatch(label -> label.contains(" ") && label.equals(title) && skills(label).isEmpty());
+        }
+        return criteria.required() != null && !criteria.required().isEmpty()
+                ? criteria.required().stream().allMatch(label -> matches(List.of(label), title, skills))
+                : matches(criteria.preferred(), title, skills);
     }
 
     private static boolean matches(List<String> labels, String title, List<String> requirements) {

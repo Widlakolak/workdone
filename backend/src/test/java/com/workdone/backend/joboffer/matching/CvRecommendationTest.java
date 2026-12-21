@@ -96,6 +96,16 @@ class CvRecommendationTest {
     }
 
     @Test
+    void prefersFrontendCvOverRelatedFullStackExperience() {
+        var full = doc("full.pdf", DocumentType.CV, TextLanguage.EN, List.of(FULL_STACK_DEVELOPER), List.of(skill("react")));
+        var front = doc("front.pdf", DocumentType.CV, TextLanguage.EN, List.of(FRONTEND_DEVELOPER), List.of(skill("react")));
+        var offer = JobOfferRecord.builder().title("Frontend Developer")
+                .rawDescription("Requirements: React. You will work with our team.").build();
+        var result = CvRecommendation.recommend(offer, List.of(full, front), List.of(), DATE);
+        assertThat(result.cv().revisionId()).isEqualTo(front.revision().id());
+    }
+
+    @Test
     void requiresTheBackendStackNamedInTheTitleEvenWhenOtherRequirementsMatch() {
         var java = doc("java.pdf", DocumentType.CV, TextLanguage.EN, List.of(FULL_STACK_DEVELOPER),
                 List.of(skill("react"), skill("docker")));

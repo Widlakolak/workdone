@@ -307,7 +307,10 @@ class EligibilityEvaluatorTest {
 
     @ParameterizedTest
     @CsvSource({"Summer intern, INTERN", "Engineering trainee, TRAINEE", "Młodszy analityk, JUNIOR", "Regular Engineer, MID",
-            "Senior Engineer, SENIOR", "Lead Engineer, LEAD", "Staff Engineer, STAFF", "Principal Engineer, PRINCIPAL",
+            "Medior Developer, MID", "Mid-Market Account Executive, UNKNOWN", "Mid Market Account Executive, UNKNOWN",
+            "Associate Director, DIRECTOR", "Senior Clinical Research Associate, SENIOR", "Semi-Senior Developer, UNKNOWN",
+            "SSR Engineer, UNKNOWN", "Associate Engineer, UNKNOWN", "Młodszego programisty, JUNIOR",
+            "Starszej specjalistki, SENIOR", "Senior Engineer, SENIOR", "Lead Engineer, LEAD", "Staff Engineer, STAFF", "Principal Engineer, PRINCIPAL",
             "Senior Engineering Manager, MANAGER", "Head of Data, HEAD", "Director of Engineering, DIRECTOR", "Engineer, UNKNOWN"})
     void extractsSeniorityWithoutTreatingManagementAsIndividualContributor(String title, Seniority expected) {
         var actual = evaluate(remote("EU", "").withTitle(title), policy(null, null)).requirements();
@@ -343,13 +346,22 @@ class EligibilityEvaluatorTest {
     void acceptsExplicitRoleLevelsAndKeepsTechnologyLevelsSeparate() {
         var preferences = policy(null, new Experience(List.of(Seniority.JUNIOR), List.of(Seniority.MID), null,
                 List.of(Seniority.SENIOR), null, null, null, null));
+        var mid = evaluate(remote("EU", "Stanowisko: Mid"), preferences);
+        assertThat(mid.requirements().seniority()).isEqualTo(Seniority.MID);
+        assertThat(mid.outcome()).isEqualTo(ELIGIBLE);
+        var junior = evaluate(remote("EU", "").withTitle("Junior/Mid Developer"), preferences);
+        assertThat(junior.requirements().seniorityAlternatives()).containsExactly(Seniority.JUNIOR, Seniority.MID);
+        assertThat(junior.outcome()).isEqualTo(ELIGIBLE);
         var multi = evaluate(remote("EU", "Seniority:\nRegular or Senior\nTechnology stack:\nJava: Junior")
                 .withTitle("Senior Engineer"), preferences);
         assertThat(multi.requirements().seniorityAlternatives()).containsExactly(Seniority.MID, Seniority.SENIOR);
         assertThat(multi.outcome()).isEqualTo(ELIGIBLE);
         var conflict = evaluate(remote("EU", "Role level: Junior").withTitle("Senior Engineer"), preferences);
         assertThat(conflict.findings()).extracting(Eligibility.Finding::reason).contains(SENIORITY_CONFLICT);
-        var techOnly = evaluate(remote("EU", "Advanced Java.\nSenior-level knowledge of SQL."), preferences);
+        var contradictory = evaluate(remote("EU", "Stanowisko: Mid/Senior").withTitle("Mid Developer")
+                .withSourceMetadata(SourceMetadata.reported("EU", "REMOTE", null, "Senior", null)), preferences);
+        assertThat(contradictory.requirements().seniorityConflict()).isTrue();
+        var techOnly = evaluate(remote("EU", "Advanced Java.\nSenior-level knowledge of SQL.\nLevel: Medior\nSeniority: Junior proficiency in Python"), preferences);
         assertThat(techOnly.requirements().seniority()).isEqualTo(Seniority.UNKNOWN);
     }
 

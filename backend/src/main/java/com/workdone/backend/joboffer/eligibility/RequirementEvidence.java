@@ -40,9 +40,9 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     private static final Map<Seniority, Pattern> TERMS = Map.ofEntries(
             Map.entry(INTERN, term("intern(?:ship)?|staz(?:ysta|ystka)?|praktykant(?:ka)?")),
             Map.entry(TRAINEE, term("trainee|apprentice|praktyki|praktykant w szkoleniu")),
-            Map.entry(JUNIOR, term("junior|jr|mlodsz[ay]")),
-            Map.entry(MID, term("mid(?:dle|weight)?|intermediate|regular|sredniozaawansowan[ay]")),
-            Map.entry(SENIOR, term("senior|sr|starsz[ay]")),
+            Map.entry(JUNIOR, term("junior|jr|mlodsz(?:[ay]|ego|ej|emu|ym)")),
+            Map.entry(MID, term("medior|mid(?:dle|weight)?|intermediate|regular|sredniozaawansowan[ay]")),
+            Map.entry(SENIOR, term("senior|sr|starsz(?:[ay]|ego|ej|emu|ym)")),
             Map.entry(LEAD, term("(?:tech(?:nical)?|team|engineering|project|product|design) lead|lead(?: developer| engineer)?|lider(?:ka)?")),
             Map.entry(STAFF, term("staff(?: level| engineer| developer| designer| data scientist)|staff")),
             Map.entry(PRINCIPAL, term("principal|glown[ay] (?:programista|inzynier)")),
@@ -51,6 +51,8 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
             Map.entry(DIRECTOR, term("director|dyrektor(?:ka)?")));
     private static final Pattern LEVEL_LABEL = Pattern.compile("(?mU)^\\h*(?:seniority(?: level)?|job level|role level|"
             + "poziom stanowiska|poziom seniority)\\h*[:\\t]\\h*(?:\\R\\h*)?([^\\n]{1,100})$");
+    private static final Pattern POSITION_LEVEL = Pattern.compile("(?mU)^\\h*stanowisko\\h*:\\h*"
+            + "([\\p{L}/|, -]{1,80})[.]?\\h*$");
     private static final Pattern LEVEL_OPTIONS = Pattern.compile("(?mU)^\\h*(?:we (?:also )?(?:accept|consider)|we are open to)"
             + "\\h+([^\\n]{1,80})\\h+(?:candidates|applicants)[.!]?$");
     private record LevelEvidence(Set<Seniority> levels, boolean conflict) {}
@@ -234,6 +236,16 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
         return confirmed(SENIORITY, ELIGIBLE, SENIORITY_ACCEPTED, level.name());
     }
 
+    public static boolean positionLevel(String foldedLine) {
+        var field = POSITION_LEVEL.matcher(foldedLine);
+        return field.matches() && onlyLevels(field.group(1).strip());
+    }
+
+    private static boolean onlyLevels(String value) {
+        return java.util.Arrays.stream(value.split("\\s*(?:[/|,]|\\b(?:or|lub|albo)\\b)\\s*", -1))
+                .allMatch(part -> TERMS.values().stream().anyMatch(pattern -> pattern.matcher(part).matches()));
+    }
+
     private static LevelEvidence roleLevel(JobOfferRecord offer) {
         var declared = offer.sourceMetadata() == null ? null : offer.sourceMetadata().seniority();
         var sources = new ArrayList<LevelEvidence>();
@@ -244,11 +256,16 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
             pattern.matcher(description).results().limit(5)
                     .map(match -> levelEvidence(match.group(1), true)).forEach(sources::add);
         }
+        POSITION_LEVEL.matcher(description).results().limit(5).map(match -> match.group(1).strip())
+                .filter(RequirementEvidence::onlyLevels)
+                .map(value -> levelEvidence(value, true)).forEach(sources::add);
         Set<Seniority> compatible = EnumSet.noneOf(Seniority.class);
         for (var source : sources) {
             if (source.conflict) return source;
+            // A broad range cannot resolve conflicting single levels in two other sources.
+            if (sources.stream().anyMatch(other -> !source.levels.containsAll(other.levels)
+                    && !other.levels.containsAll(source.levels))) return new LevelEvidence(Set.of(), true);
             if (source.levels.containsAll(compatible)) compatible = source.levels;
-            else if (!compatible.containsAll(source.levels)) return new LevelEvidence(Set.of(), true);
         }
         return new LevelEvidence(compatible, false);
     }
@@ -266,6 +283,8 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     private static Set<Seniority> levels(String raw, boolean metadata) {
         var result = EnumSet.noneOf(Seniority.class);
         var text = OfferText.fold(OfferText.bounded(raw, 180));
+        text = text.replaceAll("\\b(?:semi[ -]+senior|mid[ -]+market)\\b", "");
+        if (metadata && text.matches(".*\\b(?:knowledge of|proficiency in|znajomosc|znajomosci)\\b.*")) return result;
         for (var entry : TERMS.entrySet()) {
             if (entry.getValue().matcher(text).find() && (metadata || entry.getKey() != STAFF || !text.matches(".*\\b(?:support|office|warehouse) staff\\b.*"))) {
                 result.add(entry.getKey());

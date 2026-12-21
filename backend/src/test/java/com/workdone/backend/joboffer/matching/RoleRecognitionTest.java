@@ -61,6 +61,23 @@ class RoleRecognitionTest {
     }
 
     @Test
+    void levelFieldDoesNotInvalidateAnExplicitRole() {
+        var offer = job("Job offer", "Stanowisko: Mid\nRole: Frontend Software Engineer\nRequirements: Java.");
+        var requirements = OfferRequirements.extract(offer);
+        assertThat(requirements.roles()).containsExactly(FRONTEND_DEVELOPER);
+        assertThat(requirements.seniority().name()).isEqualTo("MID");
+    }
+
+    @Test
+    void supportStackAndApiTestingDoNotProveDevelopment() {
+        assertThat(OfferRequirements.extract(job("Application Support & Modernisation",
+                "Requirements: Java and Spring Boot.\nResponsibilities: Test backend APIs.")).roles())
+                .containsExactly(TECHNICAL_SUPPORT);
+        assertThat(OfferRequirements.extract(job("Software Developer",
+                "Requirements: API testing with Java and Spring Boot.")).roles()).containsExactly(SOFTWARE_DEVELOPER);
+    }
+
+    @Test
     void recognizesBothSidesOnlyWhenClientWorkIsCredible() {
         assertThat(OfferRequirements.extract(job("Software Engineer Java + Angular", "")).roles())
                 .containsExactly(BACKEND_DEVELOPER, FULL_STACK_DEVELOPER);
