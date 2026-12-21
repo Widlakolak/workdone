@@ -111,6 +111,37 @@ class GmailAlertImportPostgresTest {
     }
 
     @Test
+    void fillsMissingMetadataDespiteTitleChangeAndPreservesObservationOnReplay() {
+        String identity = "https://www.linkedin.com/jobs/view/" + LINKEDIN_JOB;
+        jdbc.update("""
+                INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title)
+                VALUES ('linkedin', ?, ?, 'A')
+                """, LINKEDIN_JOB, identity);
+        var key = key(LINKEDIN, "title-change");
+        var alert = LINKEDIN.parseCompleted(LINKEDIN_SENDER,
+                LINKEDIN_HTML.replace("Java Engineer", "B").replace("Example Co", "Firma").replace("Warsaw", "Warszawa")).orElseThrow();
+
+        assertThat(alerts.complete(key, alert).newlyProcessed()).isTrue();
+        String leadQuery = "SELECT * FROM email_alert_lead";
+        String messageQuery = "SELECT * FROM email_alert_message";
+        String observationQuery = "SELECT * FROM email_alert_observation";
+        var lead = jdbc.queryForMap(leadQuery);
+        var message = jdbc.queryForMap(messageQuery);
+        var observation = jdbc.queryForMap(observationQuery);
+        assertThat(lead).containsEntry("title", "A").containsEntry("company", "Firma")
+                .containsEntry("location", "Warszawa").containsEntry("canonical_url", identity);
+        assertThat(message).containsEntry("title_change_count", 1).containsEntry("conflict_count", 1)
+                .containsEntry("identity_conflict_count", 0);
+        assertThat(observation).containsEntry("external_id", LINKEDIN_JOB)
+                .containsEntry("message_id_sha256", key.messageIdSha256());
+
+        assertThat(alerts.complete(key, alert).newlyProcessed()).isFalse();
+        assertThat(jdbc.queryForMap(leadQuery)).isEqualTo(lead);
+        assertThat(jdbc.queryForMap(messageQuery)).isEqualTo(message);
+        assertThat(jdbc.queryForMap(observationQuery)).isEqualTo(observation);
+    }
+
+    @Test
     void reportsRejectedCardsAndMetadataChangesWithoutCountingReasonsAsLeads() throws IOException {
         openMailbox();
         list(null, null, "original", "changed", "ambiguous");
