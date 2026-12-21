@@ -361,6 +361,36 @@ potwierdzonych trafnych rekomendacji.
   zmianami; nie obniżać progów. Sprawdzić stan wyłączonej semantyki,
   ale nie włączać jej bez pomiaru korzyści w 12A.
 
+#### 10B.R-A - C06, wynik testów offline
+
+Przed poprawką 8 z 79 testów OfferRequirementsTest nie przeszło.
+Zanonimizowane przykłady odtwarzają konstrukcje z opisów 15E.
+
+- TXT-01-05. Znaczniki zużywają limit 24 000 znaków przed normalizacją.
+  W teście 1850 pustych par span wystarczyło, żeby pominąć końcowy
+  element listy. Limity pozostają bez zmian. OfferText łączy fragmenty
+  w nawiasach i rozdziela wypunktowania. Pominięcia widać w limits
+  i po odwołaniach w ambiguous, bez zapisu treści w logach.
+- VOC-01-05. Słownik pl-en-v6 rozpoznaje m.in. Angular, Vaadin, Nx,
+  NgRx, PL/SQL i React Native. Java 8 lub 17 oraz Java 8/11/17 tworzą
+  płaskie grupy OR. JDK 21 wymaga dowodu wersji 21. Java 17+ i zakresy
+  wymagają weryfikacji. Model nie przechowuje operatora zakresu.
+  Nowe oceny korzystają z nowych aliasów także przy odczycie faktów
+  i CV. Bez migracji, zmian zapisanych faktów i przeliczania historii.
+- REQ-01-05. Parser rozdziela niezależne klauzule, uwzględnia lokalne
+  negacje i preferencje. Złożone OR, nasycenie limitu 96 trafień
+  w wymaganiu i pominięcie grupy po 24 trafiają do weryfikacji.
+  Regresje obejmują Qualification, blokadę INSTANT i dobór CV.
+- Mindbox - 60 miesięcy tworzenia oprogramowania, alternatywa Java,
+  Spring Boot, Angular i pozostałe technologie z przykładu. Płynny
+  angielski bez ustalonego CEFR. Logz.io - 48 miesięcy komercyjnego
+  full stack pod nagłówkiem What We Look For. Bez oceny produkcyjnej.
+
+C07 rozwija zakres stażu (w tym rok w drugim obszarze backend/frontend),
+języki i edukację. C08 obejmuje seniority, w tym Stanowisko Mid, role
+i applicability. C09 i C10 wykorzystają normalizację odpowiednio
+do geografii i wynagrodzenia. Odbiór tych pakietów pozostaje otwarty.
+
 #### 10B.R - kryteria techniczne po analizie statycznej 15E
 
 Szczegóły: [diagnostyka 15E](DEPLOYMENT.md#15e2b-15e6---dalsza-analiza-statyczna-bez-qnap).
@@ -2472,7 +2502,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C04 | 08A.R1 planowanie 50/50 i cap64 | Testy wielocyklowe, restart, nieparzyste limity, dedup | Wysoki |
 | C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
 | C05A | Jooble Gmail - opcjonalne leady z ostatnich 7 dni | Odbiór kart /away/ i przygotowanie do 09B, niezależnie od C05 | Wysoki |
-| C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Regresje TXT/VOC/REQ, niezależne fakty zachowane | Wysoki |
+| C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Wykonano offline, zakres i ograniczenia w 10B.R-A | Wysoki |
 | C07 | 10B.R-B doświadczenie, język, edukacja | C06; zakres i jednostki, brak fałszywych wykluczeń | Średni |
 | C08 | 10B.R-C seniority, role i applicability | C06-C07; konflikty i kontrolne role spoza profilu | Wysoki |
 | C09 | 10B.R-D geografia | C06; scope, hybryda, UNKNOWN, HQ nie jest eligibility | Średni |
@@ -2517,23 +2547,12 @@ Bez zmian aplikacji, testów i produkcji w tym etapie.
 
 ### 15G - Uzupełniająca diagnostyka przed implementacją
 
-Przed C01-C23 zakończyć możliwą diagnostykę bez Codex.
-SQL READ ONLY, bez zmian aplikacji, restartów i konfiguracji.
-Dodatkowe płatne żądania, ponowne przetwarzanie i testowe
-powiadomienia wymagają osobnej zgody.
+Checklista dotyczy wykonanych odczytów SQL READ ONLY.
 
-- [x] 15G.1 stan produkcji v4, źródła, oceny i Discord (DEPLOYMENT).
-- [ ] 15G.2 Jooble: regionalność, limit i jakość wyników.
-- [x] 15G.3 JustJoinIT: C01 zakończone z udokumentowanymi ograniczeniami.
-- [ ] 15G.4 Remotive: format dat i strefa.
-- [ ] 15G.5 Gmail: potwierdzenie ścieżek pełnych opisów.
-- [ ] 15G.6 kontrolowana ocena rzeczywistych ofert.
-- [ ] 15G.7 trafność doboru CV.
-- [ ] 15G.8 AI, budżety i modele.
-- [ ] 15G.9 pomiar QNAP podczas naturalnych cykli.
-- [ ] 15G.10 bezpieczeństwo produkcji i Cloudflare.
-- [ ] 15G.11 kompletność testów offline.
-- [ ] 15G.12 aktualizacja dokumentacji i kolejki Codex.
+- [x] A (15G.1) - stan produkcji v4, źródła, oceny i Discord.
+- [x] B (15G.2-5) - Jooble, JustJoinIT, Remotive i Gmail.
+- [x] C (15G.6-8) - dostępne dane o ocenach, CV i AI.
+- [x] D (15G.9-12) - QNAP, bezpieczeństwo, testy offline i kolejka Codex.
 
 15G.1 potwierdza 24/24 HTTP Jooble bez ofert, 17 nowych Jobicy,
 0 rekomendacji. C04/C05, C12-C16 i C17 mają wysokie znaczenie;
@@ -2543,15 +2562,14 @@ C08: regresja Databento 1997 (Senior z metadanych, L1 i minimum
 (frontend nie jest Full Stack). C21: bez zmiany progów na podstawie
 tej próbki. C23: transport nadal nieodebrany, brak tras v4.
 
-#### 15G - Organizacja pozostałych odczytów
+#### 15G - Warunki odbioru przeniesione do pakietów
 
-A (15G.1) zakończony. B (15G.2-5) zakończony w zakresie
-odczytów produkcyjnych; otwarte warunki: odpowiedź Jooble,
-strefa Remotive, dostęp i kontrakty
-pełnych opisów C12-C16. Nie powtarzać odczytów bez nowej przesłanki.
-C grupuje 15G.6-8 oraz weryfikację rekomendacji i CV.
-D grupuje 15G.9-12. Zmiana organizacji, nie zniesienie kryteriów
-odbioru ani zatwierdzenie implementacji. Szczegóły w DEPLOYMENT.
+Kontrakty źródeł i pełnych opisów przypisano do pakietów źródłowych
+i C12-C16. Preview i niezależne etykiety pozostają w C20-C21,
+trafność CV w C22. Pomiary QNAP, Cloudflare/ACL, budżety AI i testy
+offline obowiązują w odpowiednich pakietach zgodnie z 15F.9-13.
+Nie powtarzać odczytów bez nowej przesłanki. Dodatkowe płatne żądania,
+ponowne przetwarzanie i testowe powiadomienia wymagają osobnej zgody.
 
 #### 15G - Wynik i propozycja krótszej kolejki
 

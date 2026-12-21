@@ -144,6 +144,17 @@ class AssessmentEngineTest {
     }
 
     @Test
+    void uncertainVersionBlocksInstantEvenWithSupportedSpringBoot() {
+        var offer = job("Senior Java Backend Developer", "Requirements: Java 17+ and Spring Boot.");
+        var result = engine.evaluate(offer, context(List.of(backend(true, List.of())), withJavaDuration())).primary();
+        assertThat(result.qualification().skills().supported()).isOne();
+        assertThat(result.qualification().mandatoryUncertainty()).isTrue();
+        assertThat(result.qualification().confirmedIncompatibility()).isFalse();
+        assertThat(result.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(result.restrictions().instant()).isFalse();
+    }
+
+    @Test
     void calculatesScoresWithFixedWeightsAndMissingSalaryNeutrality() {
         var result = engine.evaluate(job("Senior Java Backend Developer", """
                 Requirements:

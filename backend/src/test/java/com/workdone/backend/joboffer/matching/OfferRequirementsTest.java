@@ -26,6 +26,162 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 class OfferRequirementsTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"Wymagania: Nie wymagamy Java, Kotlin ani SQL.",
+            "Requirements: We do not require Java, Kotlin or SQL.",
+            "Requirements: No Java, Kotlin and SQL required.",
+            "Requirements: Java, Kotlin and SQL are not required.",
+            "Wymagania: Java, Kotlin i SQL nie są wymagane."})
+    void reviewNegatedList(String text) {
+        assertThat(requirements(text).skills()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Nie wymagamy Java, Kotlin ani SQL, ale wymagamy Spring Boot.",
+            "We do not require Java, Kotlin or SQL, but Spring Boot is required.",
+            "Java, Kotlin and SQL are not required but Spring Boot is."})
+    void endsListNegationAtContrast(String text) {
+        assertThat(requirements("Requirements: " + text).skills())
+                .extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("SPRING_BOOT"), REQUIRED));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Requirements: Java, Kotlin and Python are nice to have.",
+            "Requirements: Preferably Java, Kotlin and Python.",
+            "Wymagania: Mile widziane Java, Kotlin i Python.",
+            "Wymagania: Java, Kotlin i Python są mile widziane."})
+    void reviewPreferredList(String text) {
+        var result = requirements(text);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("JAVA"), PREFERRED), tuple(List.of("KOTLIN"), PREFERRED),
+                        tuple(List.of("PYTHON"), PREFERRED));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Java 17+ and Spring Boot.", "Spring Boot oraz Java 17+."})
+    void reviewUncertainVersion(String text) {
+        var result = requirements("Requirements: " + text);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("SPRING_BOOT"), REQUIRED));
+        assertThat(result.ambiguous()).containsExactly("line-1");
+    }
+
+    @Test
+    void mindbox() {
+        var result = requirements("""
+                Wymagania: min. 5 lat doświadczenia w tworzeniu oprogramowania, Java 8 lub 17, Spring Boot, Angular 15,
+                Nx, NgRx, mikrofrontendy, Bitbucket, Jenkins, Sonar, Kubernetes, ELK, płynny angielski.
+                Minimum rok w drugim obszarze backend/frontend.
+                Mile widziane: Vaadin.
+                Obowiązki: Integracja SOAP.
+                """);
+        assertThat(result.experience()).singleElement().satisfies(item -> {
+            assertThat(item.requirement().minimumMonths()).isEqualTo(60);
+            assertThat(item.skills()).isEmpty();
+        });
+        assertThat(result.skills().stream().filter(s -> s.strength() == REQUIRED).map(s -> String.join(",", s.alternatives())))
+                .containsExactly("JAVA_17,JAVA_8", "SPRING_BOOT", "ANGULAR", "NX", "NGRX", "MICROFRONTENDS",
+                        "BITBUCKET", "JENKINS", "SONARQUBE", "KUBERNETES", "ELK");
+        assertThat(result.skills().getLast().alternatives()).containsExactly("VAADIN");
+        assertThat(result.skills().getLast().strength()).isEqualTo(PREFERRED);
+        assertThat(result.languages()).extracting(OfferRequirements.Language::minimum).containsExactly(UNKNOWN);
+        assertThat(result.ambiguous()).isNotEmpty();
+    }
+
+    @Test
+    void separatesLanguageFromExactAndUncertainVersions() {
+        var result = requirements("Requirements: 5 years of experience, Java 8 or 17, English B2. Java 17+, Spring Boot.");
+        assertThat(result.experience()).hasSize(1);
+        assertThat(result.languages()).extracting(OfferRequirements.Language::minimum).containsExactly(B2);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives)
+                .containsExactly(List.of("JAVA_17", "JAVA_8"), List.of("SPRING_BOOT"));
+        assertThat(result.ambiguous()).hasSize(1);
+    }
+
+    @Test
+    void logzio() {
+        var result = requirements("What We Look For: 4+ years of commercial full-stack development experience, Java, React.");
+        assertThat(result.experience()).singleElement().satisfies(item -> {
+            assertThat(item.requirement()).isEqualTo(new ExperienceRequirement(48, null, REQUIRED, COMMERCIAL));
+            assertThat(item.roles()).containsExactly(FULL_STACK_DEVELOPER);
+            assertThat(item.skills()).isEmpty();
+        });
+        assertThat(result.skills()).hasSize(2);
+    }
+
+    @Test
+    void retainsIndependentFactsAroundUnknownAlternative() {
+        var result = requirements("Requirements: 5 years of experience, Java or unknown, and English B2.");
+        assertThat(result.experience()).hasSize(1);
+        assertThat(result.languages()).hasSize(1);
+        assertThat(result.skills()).isEmpty();
+        assertThat(result.ambiguous()).isNotEmpty();
+    }
+
+    @Test
+    void scopesModifiersNegationAndRepeatedPreferences() {
+        var result = requirements("""
+                Requirements: Java required, Kotlin nice-to-have.
+                SQL not required but Spring Boot required.
+                Docker, Git not required.
+                Nie wymagamy Redis, ale wymagamy Angular.
+                Commercial Kafka and practical RabbitMQ.
+                Nice to have: Java.
+                """);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("JAVA"), REQUIRED), tuple(List.of("KOTLIN"), PREFERRED),
+                        tuple(List.of("SPRING_BOOT"), REQUIRED), tuple(List.of("ANGULAR"), REQUIRED),
+                        tuple(List.of("KAFKA"), REQUIRED), tuple(List.of("RABBITMQ"), REQUIRED));
+        assertThat(result.skills().get(4).commercial()).isTrue();
+        assertThat(result.skills().getLast().commercial()).isFalse();
+        assertThat(result.skills().getLast().demands()).containsExactly(OfferRequirements.Demand.PRACTICAL);
+    }
+
+    @Test
+    void checksRawHtmlBudgetAndMatchBudgetBeforeSplitting() {
+        String html = "<h2>Requirements</h2>" + "<span></span>".repeat(1850) + "<li>Java</li>";
+        assertThat(OfferText.requirements(html).limits()).containsExactly(DESCRIPTION_LENGTH);
+        assertThat(requirements(html).skills()).isEmpty();
+        assertThat(requirements(html).ambiguous()).isNotEmpty();
+        assertThat(requirements("Requirements: " + "Java ".repeat(95)).skills()).hasSize(1);
+        var saturated = requirements("Requirements: " + "Java ".repeat(96) + "or Kotlin");
+        assertThat(saturated.skills()).isEmpty();
+        assertThat(saturated.ambiguous()).isNotEmpty();
+    }
+
+    @Test
+    void keepsLongBulletParagraphAndMultilineAlternative() {
+        var result = requirements("Requirements: " + "Java • ".repeat(150) + "Spring Boot • (Kafka\nor RabbitMQ)");
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives)
+                .containsExactly(List.of("JAVA"), List.of("SPRING_BOOT"), List.of("KAFKA", "RABBITMQ"));
+    }
+
+    @Test
+    void respectsAliasBoundaries() {
+        assertThat(MatchingVocabulary.skills("PL/SQL React Native JSon my_TS NodeJS node.js model.ts"))
+                .containsExactly("PL_SQL", "REACT_NATIVE", "JSON");
+        assertThat(MatchingVocabulary.skills("JS TS JavaScript")).containsExactly("JAVASCRIPT", "TYPESCRIPT");
+        assertThat(MatchingVocabulary.skills("JDK 17+, JDK 21")).containsExactly("JAVA_21");
+        assertThat(MatchingVocabulary.exactSkill("JAVA_17", "JAVA_21")).isFalse();
+    }
+
+    @Test
+    void unresolvedBranchesCannotExcludeOrRouteInstantly() {
+        var offer = job("Backend Developer", "Requirements: (Java and Spring Boot) or (Python and Django).");
+        var assessment = new AssessmentEngine().evaluate(offer, context(List.of(backend(true, List.of())), candidate())).primary();
+        assertThat(assessment.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(assessment.restrictions().instant()).isFalse();
+    }
+
+    @Test
+    void reportsOverflow() {
+        var result = requirements("Requirements: Java Kotlin Hibernate JPA JDBC SOAP SQL MySQL H2 Redis Kafka RabbitMQ "
+                + "Maven Gradle JUnit Mockito Selenium Playwright Testcontainers Git Jenkins Docker Linux React Python");
+        assertThat(result.skills()).hasSize(24);
+        assertThat(result.ambiguous()).isNotEmpty();
+    }
+
     @Test
     void extractsEquivalentHtmlAndPlainTextWithHeadingsListsTablesAndEntities() {
         var plain = requirements("""
@@ -90,6 +246,11 @@ class OfferRequirementsTest {
             "PostgreSQL or MySQL. | MYSQL,POSTGRESQL",
             "PostgreSQL <br> or MySQL. | MYSQL,POSTGRESQL",
             "Java and Spring Boot. | JAVA;SPRING_BOOT",
+            "Java 8 or 17. | JAVA_17,JAVA_8",
+            "Java and (Kafka or RabbitMQ). | JAVA;KAFKA,RABBITMQ",
+            "Java or Kotlin, and Spring Boot. | JAVA,KOTLIN;SPRING_BOOT",
+            "Java 8/11/17. | JAVA_11,JAVA_17,JAVA_8",
+            "JDK 21. | JAVA_21",
             "Kubernetes or GitLab as nice to have. | GITLAB,KUBERNETES",
             "Python lub C#. | C_SHARP,PYTHON",
             "Java and CI/CD. | JAVA;CI_CD",
@@ -104,6 +265,8 @@ class OfferRequirementsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"React or Python and XML, with willingness to learn the other area.",
+            "(Java and Spring Boot) or (Python and Django).", "(Java + Spring Boot) or (Python + Django).", "Java 17+ and Spring Boot or Kotlin.",
+            "(Java 17+ and Spring Boot) or (Python and Django).", "Java 8-17.", "Java 17...", "Java 17+.",
             "Python lub C# oraz SQL.", "Znajomość React albo doświadczenie z Pythonem i XML.",
             "React or\nPython and XML.",
             "REST/GraphQL APIs.", "Python or an unfamiliar runtime.", "English B2 or Python.", "Python/unknown.",

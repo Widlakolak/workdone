@@ -101,6 +101,15 @@ class ApprovedEvidenceTest {
     }
 
     @Test
+    void doesNotInferAnExactReleaseFromAnAmbiguousLabel() {
+        var evidence = new ApprovedEvidence(List.of(
+                accepted(new Skill("Java 8/11/17", null, SkillCategory.LANGUAGE, Context.COMMERCIAL, 30, null), true),
+                accepted(new Skill("JDK 21+", null, SkillCategory.LANGUAGE, Context.COMMERCIAL, 12, null), true)));
+        assertThat(evidence.evidenceFor("JAVA_8")).isEmpty();
+        assertThat(evidence.evidenceFor("JAVA_21")).isEmpty();
+    }
+
+    @Test
     void usesTheWeakestRequiredTechnologyAndNeverAddsRepeatedMonths() {
         var evidence = new ApprovedEvidence(List.of(
                 accepted(new Skill("Java 17", null, SkillCategory.LANGUAGE, Context.COMMERCIAL, 30, null), true),

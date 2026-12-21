@@ -37,8 +37,6 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final String OR = "and\\s*/\\s*or|i\\s*/\\s*lub|or|lub|albo|badz";
     private static final Pattern ALTERNATIVE = pattern(OR);
     private static final Pattern CONJUNCTION = pattern("and|i|oraz");
-    private static final Pattern COORDINATED_REQUIREMENT = Pattern.compile(",\\s*(?:and|oraz)\\s+");
-    private static final Pattern PLUS = Pattern.compile("\\s*[,;]?\\s+(?:plus|do tego|dodatkowo)\\s+|\\s+\\+\\s+");
     private static final Pattern SLASH = Pattern.compile("(?<=[\\p{L}\\p{N}])\\s*/\\s*(?=[\\p{L}\\p{N}])");
     private static final Pattern TECHNOLOGY_LEVEL = Pattern.compile(
             "(?:(?:level|poziom)\\s*:?\\s*)?(?:beginner|basic|junior|regular|middle|mid|intermediate|senior|lead|"
@@ -139,7 +137,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             var line = lines.get(index);
             String ref = "line-" + (index + 1);
             if (line.omitted()) {
-                if (section == Section.REQUIRED) addBounded(ambiguous, List.of(ref));
+                addBounded(ambiguous, List.of(ref));
                 section = Section.OTHER;
                 preamble = false;
                 continue;
@@ -168,17 +166,17 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             if (part.isBlank() || technologyLevel(part)) continue;
             if (section == Section.PROJECT && freelance) recognition.duty(part);
             if (ignored(section)) continue;
-            var strength = strength(part, section);
+            var lineStrength = strength(part, section);
             if (section == Section.RESPONSIBILITIES) {
                 if (semanticPhrase != null) semanticPhrase.accept(phrase);
                 addBounded(duties, List.of(ref));
                 addBounded(duties, MatchingVocabulary.skills(part));
                 if (!negated(part)) addBounded(transfers, transferTags(part));
-                if (!negated(part) && strength != PREFERRED) recognition.duty(part);
+                if (!negated(part) && lineStrength != PREFERRED) recognition.duty(part);
                 continue;
             }
             if (section == Section.TECHNOLOGY) {
-                if (!negated(part) && strength != PREFERRED) recognition.listingTechnology(part);
+                if (!negated(part) && lineStrength != PREFERRED) recognition.listingTechnology(part);
                 continue;
             }
 
@@ -192,18 +190,28 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                     index++;
                 }
             }
-            if (negated(part)) {
-                excludedSkills.addAll(MatchingVocabulary.skills(part));
-                degreeNegated |= DEGREE.matcher(part).find();
-                if (explicitlyRequired(part) && (part.contains(" but ") || part.contains(" ale "))) addBounded(ambiguous, List.of(ref));
+            if (semanticPhrase != null && lineStrength != UNSPECIFIED && !negated(part)) semanticPhrase.accept(phrase);
+            if (lineStrength == UNSPECIFIED && section == Section.NONE && !negated(part)) recognition.duty(part);
+            var expanded = expandVersions(part);
+            if (!balanced(expanded) || skillHits(expanded).size() >= HIT_LIMIT) {
+                if (lineStrength == REQUIRED) addBounded(ambiguous, List.of(ref));
                 continue;
             }
-            if (semanticPhrase != null && strength != UNSPECIFIED) semanticPhrase.accept(phrase);
-            if (strength == UNSPECIFIED && section == Section.NONE) recognition.duty(part);
-            var clauses = requirementClauses(part);
+            var clauses = requirementClauses(expanded);
             var next = clauses.size() == 1 && index + 1 < lines.size() ? lines.get(index + 1) : null;
             for (String clause : clauses) {
+                var strength = strength(clause, section);
+                if (negated(clause)) {
+                    excludedSkills.addAll(MatchingVocabulary.skills(clause));
+                    degreeNegated |= DEGREE.matcher(clause).find();
+                    if (strength == REQUIRED && ALTERNATIVE.matcher(clause).find()) addBounded(ambiguous, List.of(ref));
+                    continue;
+                }
                 var hits = skillHits(clause);
+                if (UNCERTAIN_VERSION.matcher(clause).find() || clause.endsWith("...")) {
+                    if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
+                    continue;
+                }
                 var extracted = RequirementEvidence.statement(durationText(clause, hits), strength, next);
                 boolean alternative = ALTERNATIVE.matcher(clause).find();
                 boolean slash = !hits.isEmpty() && hasSlashOutsideAlias(clause, hits) && !alternative;
@@ -215,9 +223,10 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                         || strength != UNSPECIFIED) {
                     if (language.ambiguous() || alternative && !language.values().isEmpty()) {
                         if (strength == REQUIRED) addBounded(ambiguous, List.of(ref));
-                        continue;
+                        if (alternative) continue;
+                    } else {
+                        language.values().forEach(value -> LanguageRequirements.add(languages, value));
                     }
-                    language.values().forEach(value -> LanguageRequirements.add(languages, value));
                 }
                 if (section == Section.LANGUAGES) continue;
 
@@ -294,8 +303,8 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 }
             }
         }
-        if (section == Section.REQUIRED && (document.limits().contains(OfferText.TextLimit.LINE_COUNT)
-                || document.limits().contains(OfferText.TextLimit.DESCRIPTION_LENGTH))) {
+        if (document.limits().contains(OfferText.TextLimit.LINE_COUNT)
+                || document.limits().contains(OfferText.TextLimit.DESCRIPTION_LENGTH)) {
             addBounded(ambiguous, List.of("line-" + (lines.size() + 1)));
         }
         // Filter repeated listing rows after reading the alternatives, regardless of section order.
@@ -306,6 +315,10 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 String technology = skill.alternatives().getFirst();
                 if (alternativeSkills.stream().anyMatch(arm -> exactSkill(technology, arm))) continue;
                 recognition.requirement(mention.listingLabel(), freelance);
+            }
+            if (skills.size() >= MAX_ITEMS && !skills.containsKey(skill.alternatives())) {
+                addBounded(ambiguous, List.of(skill.id()));
+                continue;
             }
             addSkill(skills, skill);
         }
@@ -389,6 +402,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     }
 
     private static List<Role> experienceRoles(String clause) {
+        if (FULL_STACK.matcher(clause).find()) return List.of(Role.FULL_STACK_DEVELOPER);
         if (DEVELOPMENT.matcher(clause).find())
             return List.of(Role.SOFTWARE_DEVELOPER, Role.BACKEND_DEVELOPER, Role.FRONTEND_DEVELOPER, Role.FULL_STACK_DEVELOPER);
         if (SUPPORT.matcher(clause).find()) return List.of(Role.TECHNICAL_SUPPORT);
@@ -437,29 +451,95 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 .anyMatch(value -> MatchingVocabulary.skills(value).isEmpty() && MatchingVocabulary.roles(value).isEmpty());
     }
 
+    private static final Pattern CONTRAST = Pattern.compile("\\(|\\)|,? +(?:but|ale|natomiast|lecz) +");
+    private static final Pattern BOUNDARY = Pattern.compile(
+            "\\(|\\)|,? +(?:plus|do tego|dodatkowo|\\+) +|, *(?:(?:and|oraz) +)?| +(?:and|oraz|i) +");
+    private static final Pattern FULL_STACK = pattern("full ?stack(?: development| engineering)?");
+
+    // Split only at the outer level. An unmarked "A or B and C" has no safe flat interpretation.
     private static List<String> requirementClauses(String part) {
+        // A modifier after "but" cannot decide the scope of a preceding list.
         var clauses = new ArrayList<String>();
-        for (String clause : PLUS.split(part)) {
-            var conjunction = COORDINATED_REQUIREMENT.matcher(clause);
-            if (conjunction.find()) {
-                String prefix = clause.substring(0, conjunction.start()).stripTrailing();
-                String suffix = clause.substring(conjunction.end());
-                if (endsWithFlatAlternative(prefix) && !ALTERNATIVE.matcher(suffix).find()) {
-                    clauses.add(prefix);
-                    clauses.add(suffix);
-                    continue;
-                }
-            }
-            clauses.add(clause);
+        for (String segment : splitOuter(part, CONTRAST)) {
+            for (String clause : splitOuter(segment, BOUNDARY)) clauses.add(unwrap(clause));
         }
         return clauses;
     }
 
-    // Only a completed, unparenthesized alternative can precede an independent comma-and clause.
-    private static boolean endsWithFlatAlternative(String prefix) {
-        if (!ALTERNATIVE.matcher(prefix).find() || prefix.contains("(") || prefix.contains(")")) return false;
-        var hits = skillHits(prefix);
-        return !hits.isEmpty() && hits.getLast().end() == prefix.length() && flatAlternative(prefix, hits) != null;
+    private static List<String> splitOuter(String part, Pattern separators) {
+        var clauses = new ArrayList<String>();
+        int depth = 0;
+        int start = 0;
+        var boundary = separators.matcher(part);
+        while (boundary.find()) {
+            String token = boundary.group();
+            if (token.equals("(")) { depth++; continue; }
+            if (token.equals(")")) { depth--; continue; }
+            if (depth != 0) continue;
+            String left = part.substring(start, boundary.start()).strip();
+            String right = part.substring(boundary.end()).strip();
+            if (left.isEmpty() || right.isEmpty() || right.matches("^(?:or|lub|albo)\\b.*")) continue;
+            if (separators == CONTRAST || independent(left, right, token.strip())) {
+                clauses.add(left);
+                start = boundary.end();
+            }
+        }
+        clauses.add(part.substring(start).strip());
+        return clauses;
+    }
+
+    private static boolean balanced(String text) {
+        int depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '(') depth++;
+            if (text.charAt(i) == ')' && --depth < 0) return false;
+        }
+        return depth == 0;
+    }
+
+    private static boolean independent(String left, String right, String separator) {
+        boolean comma = separator.startsWith(",");
+        boolean leftOr = ALTERNATIVE.matcher(left).find();
+        boolean rightOr = ALTERNATIVE.matcher(right).find();
+        if (separator.matches(",? *(?:plus|do tego|dodatkowo|\\+)"))
+            return !rightOr && (!leftOr || comma || left.startsWith("(") && left.endsWith(")"));
+        if (comma && !leftOr && DURATION_WITH_EXPERIENCE.matcher(left).find() && skillHits(left).isEmpty())
+            return true;
+        if (leftOr || rightOr) {
+            if (!leftOr && wrapped(right) || !rightOr && wrapped(left)) return true;
+            if (leftOr && !rightOr && comma) {
+                if (separator.length() > 1) return true;
+                if (right.matches("(?:english|angielski|polski|german) [abc][12]\\b.*")) return true;
+                // Version choices end before the next technology in a comma-separated stack.
+                return left.matches(".*\\b(?:java|jdk) \\d+(?: (?:or|lub|albo) java \\d+)+")
+                        && !skillHits(right).isEmpty();
+            }
+            return false;
+        }
+        // "not required" also matches the positive keyword. Only an independent
+        // positive marker on the other side can override a list-wide modifier.
+        boolean requiredLeft = !negated(left) && explicitlyRequired(left);
+        boolean requiredRight = !negated(right) && explicitlyRequired(right);
+        if (negated(left) || negated(right)) return requiredLeft || requiredRight;
+        if (negated(left + " " + right)) return false;
+        if (strength(left, Section.NONE) == PREFERRED || strength(right, Section.NONE) == PREFERRED)
+            return requiredLeft || requiredRight || right.startsWith("optional ");
+        if (UNCERTAIN_VERSION.matcher(left).find() || UNCERTAIN_VERSION.matcher(right).find())
+            return true;
+        if (comma && (left.contains("/") && hasSlashOutsideAlias(left, skillHits(left))
+                || right.contains("/") && hasSlashOutsideAlias(right, skillHits(right)))) return true;
+        if (requiredLeft != requiredRight) return true;
+        return hasLocalModifier(right) && !skillHits(left).isEmpty();
+    }
+
+    private static boolean wrapped(String value) {
+        return value.matches("\\([^()]+\\)[.!?]?");
+    }
+
+    private static String unwrap(String value) {
+        if (wrapped(value))
+            return value.substring(1, value.lastIndexOf(')')).strip();
+        return value;
     }
 
     // The existing model can represent conjunctions of flat alternatives. A mixed or
@@ -481,7 +561,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             return group == null ? null : List.of(group);
         }
         if (slash) return null;
-        return hits.stream().map(Hit::value).distinct().limit(MAX_ITEMS).map(List::of).toList();
+        return hits.stream().map(Hit::value).distinct().map(List::of).toList();
     }
 
     private static boolean clauseStartsWithDuration(String part, int end) {

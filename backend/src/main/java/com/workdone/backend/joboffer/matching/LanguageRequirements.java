@@ -22,7 +22,7 @@ final class LanguageRequirements {
     private static final Pattern ROW = Pattern.compile("(?:jezyk )?(?:" + NAME + ")"
             + "(?:[ :(-]+(?:min(?:imum)?[.:]? |(?:level|poziom)[.:]? )?(?:" + LEVEL + ")\\)?)?[.!]?");
     private static final Pattern LANGUAGE_CONTEXT = OfferRequirements.pattern("language|fluency|fluent|knowledge|command|"
-            + "communication|communicative|znajomosc|jezyk\\p{L}*|komunikatywn\\p{L}*");
+            + "communication|communicative|plynn\\p{L}*|znajomosc|jezyk\\p{L}*|komunikatywn\\p{L}*");
 
     record Parsed(List<OfferRequirements.Language> values, boolean ambiguous) {}
 

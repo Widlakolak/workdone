@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v5";
+    public static final String VERSION = "pl-en-v6";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
@@ -36,6 +36,19 @@ public final class MatchingVocabulary {
                     + "(?:hardware|mechanical|electrical|manufacturing|vehicle|materials) (?:qa|test|quality)|"
                     + "(?:qa|test|quality) (?:engineer|analyst) (?:for |of )?(?:hardware|manufacturing)|"
                     + "testow (?:sprzetu|materialow)|kontroli jakosci produkcji)\\b");
+    static final int HIT_LIMIT = 96;
+    private static final Pattern VERSION_LIST = Pattern.compile(
+            "\\b(?:java|jdk) (?:se )?[1-9]\\d?(?:(?:\\s*/\\s*| (?:or|lub|albo) )[1-9]\\d?)+(?![\\p{L}\\p{N}_])");
+    private static final Pattern VERSION_SEPARATOR = Pattern.compile("\\s*/\\s*| (?:or|lub|albo) ");
+    static final Pattern UNCERTAIN_VERSION = Pattern.compile(
+            "\\b(?:java|jdk) (?:se )?\\d+(?:\\+|[.]\\d|\\s*(?:−|to |do |\\.\\.)\\s*\\d| +\\d|\\s*/)");
+
+    // Only offers express a choice. A candidate label must never certify every branch.
+    static String expandVersions(String clause) {
+        return VERSION_LIST.matcher(clause).replaceAll(match ->
+                VERSION_SEPARATOR.matcher(match.group()).replaceAll(" or java "));
+    }
+
     private static final Pattern JAVA_VERSION = Pattern.compile(
             "(?<![\\p{L}\\p{N}_])(?:java|jdk) (?:se )?([1-9][0-9]?)(?:\\+)?(?![\\p{L}\\p{N}_])");
 
@@ -81,13 +94,17 @@ public final class MatchingVocabulary {
     }
 
     public static List<String> skills(String text) {
-        return skillHits(fold(text)).stream().map(Hit::value).distinct().toList();
+        String normalized = fold(text);
+        // Ambiguous labels in CVs, titles and approved facts do not attest a particular release.
+        normalized = VERSION_LIST.matcher(normalized).replaceAll(" ");
+        normalized = UNCERTAIN_VERSION.matcher(normalized).replaceAll(" ");
+        return skillHits(normalized).stream().map(Hit::value).distinct().toList();
     }
 
     static List<Hit<String>> skillHits(String normalized) {
         var ranges = new ArrayList<>(hits(normalized, TECHNOLOGIES));
         var versions = JAVA_VERSION.matcher(normalized);
-        while (versions.find()) {
+        while (versions.find() && ranges.size() < HIT_LIMIT) {
             int start = versions.start();
             int end = versions.end();
             ranges.removeIf(hit -> hit.value().equals("JAVA") && hit.start() >= start && hit.end() <= end);
@@ -135,11 +152,13 @@ public final class MatchingVocabulary {
             while (matcher.find()) {
                 int start = matcher.start();
                 int end = matcher.end();
+                if ((alias.text().equals("js") || alias.text().equals("ts"))
+                        && start > 0 && normalized.charAt(start - 1) == '.') continue;
                 if (found.stream().noneMatch(prior -> start < prior.end() && end > prior.start()))
                     found.add(new Hit<>(alias.key(), start, end));
-                if (found.size() >= 96) break;
+                if (found.size() >= HIT_LIMIT) break;
             }
-            if (found.size() >= 96) break;
+            if (found.size() >= HIT_LIMIT) break;
         }
         found.sort(Comparator.comparingInt(Hit::start));
         return found;
@@ -175,6 +194,14 @@ public final class MatchingVocabulary {
                 "KAFKA", "RABBITMQ", "MAVEN", "GRADLE", "JUNIT", "MOCKITO", "SELENIUM", "PLAYWRIGHT", "TESTCONTAINERS",
                 "GIT", "JENKINS", "DOCKER", "LINUX", "REACT", "HTML", "CSS", "XML", "JSON", "PYTHON", "EXCEL", "TABLEAU",
                 "SALESFORCE", "KUBERNETES", "GRAPHQL", "GITLAB", "N8N")) groups.put(name, name);
+        for (var name : List.of("VAADIN", "NX", "NGRX", "BITBUCKET", "ELK", "LIQUIBASE", "FEIGN"))
+            groups.put(name, name);
+        groups.put("ANGULAR", "angular|angulara|angularem|angularze");
+        groups.put("MICROFRONTENDS", "microfrontend|microfrontends|micro frontends|mikrofrontendy|mikrofrontendow");
+        groups.put("SONARQUBE", "sonarqube|sonar");
+        groups.put("PL_SQL", "pl/sql");
+        groups.put("IBM_MQ", "ibm mq");
+        groups.put("REACT_NATIVE", "react native");
         groups.put("PYTHON", "python|pythona|pythonem|pythonie");
         groups.put("REACT", "react|react.js|reacta|reactem|reacie");
         groups.put("C_SHARP", "c#|c sharp|csharp");

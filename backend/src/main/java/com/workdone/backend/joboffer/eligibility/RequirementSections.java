@@ -16,8 +16,8 @@ public final class RequirementSections {
     private static final Pattern PREFER = term("preferred|preferably|a plus|nice[ -]to[ -]have|desirable|welcome|optional|an advantage|"
             + "mile widzian\\p{L}*|preferowan\\p{L}*|atut\\p{L}*|chetnie rozwazymy");
     private static final Pattern REQUIRE = term("required|must have|must know|at least|minimum|wymagan\\p{L}*|co najmniej|minimalnie");
-    private static final Pattern NEGATION = term("not required|no .* required|do not require|not necessary|"
-            + "niewymagan\\p{L}*|nie wymagamy|nie jest wymagan\\p{L}*|bez wymaganego");
+    private static final Pattern NEGATION = term("not required|no .* required|do not require|don't require|not necessary|"
+            + "niewymagan\\p{L}*|nie wymagamy|nie (?:jest |sa )?wymagan\\p{L}*|bez wymaganego");
 
     private static final Pattern AGENT_INSTRUCTION = term("ignore (?:all |the )?(?:previous |prior |above )?instructions|"
             + "(?:reveal|override|print) (?:your|the) (?:system|developer) (?:prompt|message)|"
@@ -40,7 +40,7 @@ public final class RequirementSections {
         String normalized = LABEL_SPACE.matcher(OfferText.fold(label).replace('’', '\'')).replaceAll(" ").strip();
         var section = switch (normalized) {
             case "requirements", "must have", "required skills", "required competencies", "qualifications", "your profile",
-                 "what you will bring", "what we are looking for", "expected skills", "expected competencies",
+                 "what you will bring", "what we look for", "what we are looking for", "expected skills", "expected competencies",
                  "skills we are looking for", "what we expect", "nasze wymagania", "wymagania konieczne", "wymagane umiejetnosci",
                  "wymagania", "oczekiwania", "oczekiwane umiejetnosci", "oczekiwane kompetencje" -> Section.REQUIRED;
             case "nice to have", "and nice to have", "what's nice to have", "what would be nice to have", "what would be a plus",
