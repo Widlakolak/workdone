@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v6";
+    public static final String VERSION = "pl-en-v7";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,

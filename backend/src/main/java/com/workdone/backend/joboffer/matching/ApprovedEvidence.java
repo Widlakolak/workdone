@@ -133,9 +133,17 @@ final class ApprovedEvidence {
     List<Transfer> transfers() { return transfers; }
 
     Duration duration(List<String> technologies, List<Role> requestedRoles, ExperienceKind kind, LocalDate asOf) {
+        return duration(technologies, requestedRoles, kind, asOf, !requestedRoles.isEmpty());
+    }
+
+    Duration duration(List<String> technologies, List<Role> requestedRoles, ExperienceKind kind, LocalDate asOf,
+                      boolean explicitRole) {
         if (technologies.isEmpty()) return employmentDuration(null, requestedRoles, kind, asOf);
         // A list means "each". Only an explicitly parsed alternative can choose a single branch.
-        var durations = technologies.stream().distinct().map(technology -> technologyDuration(technology, kind, asOf)).toList();
+        // A standalone skill count does not document the role in which it was used.
+        var durations = technologies.stream().distinct().map(technology -> explicitRole
+                ? employmentDuration(technology, requestedRoles, kind, asOf)
+                : technologyDuration(technology, requestedRoles, kind, asOf)).toList();
         return new Duration(shortest(durations.stream().map(Duration::minimum).toList()),
                 shortest(durations.stream().map(Duration::maximum).toList()),
                 durations.stream().flatMap(d -> d.entries().stream()).distinct().sorted().toList());
@@ -146,8 +154,8 @@ final class ApprovedEvidence {
         return months.stream().min(Integer::compareTo).orElseThrow();
     }
 
-    private Duration technologyDuration(String technology, ExperienceKind kind, LocalDate asOf) {
-        var period = employmentDuration(technology, List.of(), kind, asOf);
+    private Duration technologyDuration(String technology, List<Role> requestedRoles, ExperienceKind kind, LocalDate asOf) {
+        var period = employmentDuration(technology, requestedRoles, kind, asOf);
         var exact = evidenceFor(technology);
         if (exact.stream().anyMatch(s -> s.context() == SkillContext.NEGATIVE))
             return new Duration(null, null, exact.stream().map(Skill::entry).distinct().toList());
@@ -157,7 +165,7 @@ final class ApprovedEvidence {
                     case PROFESSIONAL -> skill.context() == SkillContext.PROFESSIONAL || skill.context() == SkillContext.COMMERCIAL;
                     case PROJECT -> skill.context() == SkillContext.PRACTICAL;
                     case EDUCATIONAL -> skill.context() == SkillContext.EDUCATIONAL || skill.context() == SkillContext.COURSE;
-                    case TRANSFERABLE, UNSPECIFIED -> skill.practice();
+                    case PRACTICAL, TRANSFERABLE, UNSPECIFIED -> skill.practice();
                 }).max(Comparator.comparingInt(Skill::months));
         if (explicit.isEmpty()) return period;
         var skill = explicit.orElseThrow();
@@ -178,9 +186,9 @@ final class ApprovedEvidence {
         for (var period : work) {
             if (kind == ExperienceKind.COMMERCIAL && !period.commercial()) continue;
             if (kind == ExperienceKind.PROFESSIONAL && !period.professional()) continue;
-            if (technology == null) {
-                if (requestedRoles.isEmpty() || period.roles().stream().noneMatch(requestedRoles::contains)) continue;
-            } else if (period.skills().stream().noneMatch(skill -> exactSkill(technology, skill))) continue;
+            if (technology == null && requestedRoles.isEmpty()) continue;
+            if (!requestedRoles.isEmpty() && period.roles().stream().noneMatch(requestedRoles::contains)) continue;
+            if (technology != null && period.skills().stream().noneMatch(skill -> exactSkill(technology, skill))) continue;
             var employed = period.value();
             var start = employed.start();
             var end = employed.end();

@@ -180,12 +180,15 @@ public final class Qualification {
     static Finding experience(OfferRequirements.Experience item, ApprovedEvidence approved,
                                       List<Role> relevantRoles, LocalDate asOf, Preferences.Experience policy) {
         var scope = item.roles().isEmpty() ? relevantRoles : item.roles();
+        if (Boolean.TRUE.equals(item.alternative()) && item.skills().isEmpty())
+            return finding(item.id(), "SECOND_AREA_UNVERIFIED", State.UNKNOWN, 50, approved.roles().stream()
+                    .filter(entry -> scope.contains(entry.role())).map(ApprovedEvidence.RoleEvidence::entry).distinct().toList());
         if (Boolean.TRUE.equals(item.alternative())) {
             return item.skills().stream().map(skill -> experience(item,
-                    approved.duration(List.of(skill), scope, item.requirement().kind(), asOf), policy))
+                    approved.duration(List.of(skill), scope, item.requirement().kind(), asOf, !item.roles().isEmpty()), policy))
                     .max(order()).orElseThrow();
         }
-        var actual = approved.duration(item.skills(), scope, item.requirement().kind(), asOf);
+        var actual = approved.duration(item.skills(), scope, item.requirement().kind(), asOf, !item.roles().isEmpty());
         if (Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted()) && actual.minimum() == null
                 && item.skills().isEmpty() && actual.entries().isEmpty()) {
             var projects = approved.roles().stream().filter(entry -> entry.source() == ApprovedEvidence.RoleSource.PROJECT
@@ -217,7 +220,20 @@ public final class Qualification {
     }
 
     static Finding language(OfferRequirements.Language item, ApprovedEvidence approved) {
+        if (item.alternatives().isEmpty()) return languageOption(item, approved);
+        var options = java.util.stream.Stream.concat(java.util.stream.Stream.of(item), item.alternatives().stream())
+                .map(option -> languageOption(option, approved)).toList();
+        var best = options.stream().max(order()).orElseThrow();
+        var refs = best.state() == State.SUPPORTED ? best.candidateEntries()
+                : options.stream().flatMap(option -> option.candidateEntries().stream()).distinct().sorted().toList();
+        return finding(item.id(), best.reason(), best.state(), best.score(), refs);
+    }
+
+    private static Finding languageOption(OfferRequirements.Language item, ApprovedEvidence approved) {
         var facts = approved.languages().stream().filter(fact -> fact.value().name().equals(item.language())).toList();
+        if (item.description() != null)
+            return finding(item.id(), "LANGUAGE_" + item.description(), State.UNKNOWN, 50,
+                    facts.stream().map(ApprovedEvidence.Fact::entry).limit(8).toList());
         if (item.minimum() == CandidateFact.Proficiency.UNKNOWN) {
             if (facts.isEmpty()) return finding(item.id(), "LANGUAGE_KNOWLEDGE_UNKNOWN", State.UNKNOWN, 50, List.of());
             return finding(item.id(), "LANGUAGE_KNOWLEDGE_CONFIRMED", State.SUPPORTED, 100, List.of(facts.getFirst().entry()));
@@ -227,6 +243,8 @@ public final class Qualification {
             return finding(item.id(), "LANGUAGE_LEVEL_UNKNOWN", State.UNKNOWN, 50,
                     facts.stream().map(ApprovedEvidence.Fact::entry).limit(8).toList());
         var first = evidence.getFirst();
+        if ((first.value().proficiency() == CandidateFact.Proficiency.NATIVE) != (item.minimum() == CandidateFact.Proficiency.NATIVE))
+            return finding(item.id(), "LANGUAGE_NATIVE_UNVERIFIED", State.UNKNOWN, 50, List.of(first.entry()));
         boolean qualifies = first.value().proficiency().compareTo(item.minimum()) >= 0;
         return finding(item.id(), qualifies ? "LANGUAGE_LEVEL_MET" : "LANGUAGE_LEVEL_INCOMPATIBLE",
                 qualifies ? State.SUPPORTED : State.CONTRADICTED, qualifies ? 100 : 0, List.of(first.entry()));
@@ -237,7 +255,12 @@ public final class Qualification {
         var facts = approved.education().stream().filter(fact -> fact.value().degree() != null
                 && fact.value().completion() == CandidateFact.Completion.COMPLETED
                 && degreeRank(fact.value().degree()) >= (item.minimumLevel() == null ? 1 : item.minimumLevel())).toList();
-        if (!facts.isEmpty()) return finding(item.id(), "DEGREE_MET", State.SUPPORTED, 100, List.of(facts.getFirst().entry()));
+        var matching = facts.stream().filter(e -> item.field() == null || !item.field().equals("related")
+                && item.field().equals(OfferRequirements.fieldKey(e.value().field())))
+                .filter(e -> !Boolean.TRUE.equals(item.engineer()) || OfferRequirements.pattern("inzynier|bachelor of engineering|beng").matcher(fold(e.value().field())).find())
+                .filter(e -> approved.education().stream().noneMatch(other -> conflictingEducation(e.value(), other.value())))
+                .findFirst();
+        if (matching.isPresent()) return finding(item.id(), "DEGREE_MET", State.SUPPORTED, 100, List.of(matching.get().entry()));
         var entries = approved.education().stream().map(ApprovedEvidence.Fact::entry).toList();
         if (Boolean.TRUE.equals(item.requirement().equivalentExperienceAccepted())) {
             if (policy != null && policy.degreeSubstitution() == Preferences.DegreeSubstitution.EXCLUDE)
@@ -251,14 +274,24 @@ public final class Qualification {
             }
             return finding(item.id(), "DEGREE_EQUIVALENCE_UNVERIFIED", State.UNKNOWN, 50, entries);
         }
+        if (!facts.isEmpty()) return finding(item.id(), "DEGREE_UNVERIFIED", State.UNKNOWN, 50, entries);
         // This describes only the documented degrees. It is not a hard exclusion of the person.
         if (!entries.isEmpty() && approved.education().stream().allMatch(e ->
                 e.value().completion() == CandidateFact.Completion.COMPLETED
                         && e.value().degree() != null && degreeRank(e.value().degree()) > 0))
             return finding(item.id(), "DEGREE_LEVEL_INSUFFICIENT", State.CONTRADICTED, 0, entries);
-        boolean incomplete = approved.education().stream().anyMatch(e -> e.value().completion() == CandidateFact.Completion.INCOMPLETE
-                || e.value().completion() == CandidateFact.Completion.ONGOING);
-        return finding(item.id(), incomplete ? "DEGREE_INCOMPLETE" : "DEGREE_UNKNOWN", State.UNKNOWN, 50, entries);
+        if (approved.education().stream().anyMatch(e -> e.value().completion() == CandidateFact.Completion.ONGOING))
+            return finding(item.id(), "DEGREE_ONGOING", State.UNKNOWN, 50, entries);
+        if (entries.isEmpty()) return finding(item.id(), "DEGREE_UNKNOWN", State.UNKNOWN, 50, entries);
+        boolean incomplete = approved.education().stream().anyMatch(e -> e.value().completion() == CandidateFact.Completion.INCOMPLETE);
+        return finding(item.id(), incomplete ? "DEGREE_INCOMPLETE" : "DEGREE_COMPLETION_UNKNOWN", State.UNKNOWN, 50, entries);
+    }
+
+    private static boolean conflictingEducation(CandidateFact.Education completed, CandidateFact.Education other) {
+        return (other.completion() == CandidateFact.Completion.INCOMPLETE || other.completion() == CandidateFact.Completion.ONGOING)
+                && completed.institution().equalsIgnoreCase(other.institution()) && completed.degree() == other.degree()
+                && OfferRequirements.fieldKey(completed.field()).equals(OfferRequirements.fieldKey(other.field()))
+                && java.util.Objects.equals(completed.start(), other.start());
     }
 
     private static int degreeRank(CandidateFact.Degree degree) {

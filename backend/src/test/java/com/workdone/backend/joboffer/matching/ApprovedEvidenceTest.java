@@ -138,4 +138,20 @@ class ApprovedEvidenceTest {
         assertThat(evidence.duration(List.of("JAVA"), List.of(), COMMERCIAL, AT))
                 .isEqualTo(new ApprovedEvidence.Duration(10, 35, List.of(1, 2, 3)));
     }
+
+    @Test
+    void restrictsTechnologyExposureToMatchingWorkAndMergesSixSharedMonths() {
+        var facts = new java.util.ArrayList<CandidateReview.Entry>();
+        for (String[] row : List.of(new String[]{"Backend Developer", "2020-01-01", "2021-06-30"},
+                new String[]{"Backend Developer", "2021-01-01", "2021-12-31"},
+                new String[]{"Data Analyst", "2022-01-01", "2022-12-31"},
+                new String[]{"Backend Developer", "2030-01-01", "2032-12-31"}))
+            facts.add(accepted(new Employment("Example", row[0], Collaboration.EMPLOYMENT,
+                    date(row[1]), date(row[2]), false, null, List.of("Java")), true));
+        var evidence = new ApprovedEvidence(facts);
+        assertThat(evidence.duration(List.of(), List.of(BACKEND_DEVELOPER), PROFESSIONAL, AT))
+                .isEqualTo(new ApprovedEvidence.Duration(24, 24, List.of(1, 2)));
+        assertThat(evidence.duration(List.of("JAVA"), List.of(BACKEND_DEVELOPER), PROFESSIONAL, AT))
+                .isEqualTo(new ApprovedEvidence.Duration(null, 24, List.of(1, 2)));
+    }
 }

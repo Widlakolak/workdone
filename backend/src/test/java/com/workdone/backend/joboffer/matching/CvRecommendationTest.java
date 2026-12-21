@@ -147,4 +147,18 @@ class CvRecommendationTest {
                 List.of(new CandidateReview.Evidence(CandidateReview.Origin.DOCUMENT, doc.revision().id())),
                 CandidateReview.Decision.ACCEPTED);
     }
+
+    @Test
+    void ranksTheRevisionWithOneConfirmedLanguageOptionAndKeepsFieldGap() {
+        var plain = doc("plain.pdf", DocumentType.CV, TextLanguage.EN, List.of(BACKEND_DEVELOPER), List.of(skill("Java")));
+        var german = doc("german.pdf", DocumentType.CV, TextLanguage.EN, List.of(BACKEND_DEVELOPER),
+                List.of(skill("Java"), new Language("German", Proficiency.B2),
+                        new Education("School", "Math", null, null, Completion.COMPLETED, Degree.MASTER)));
+        var offer = JobOfferRecord.builder().title("Backend Developer")
+                .rawDescription("Requirements: Java. English B2 or German B2. Computer Science degree.").build();
+        var result = CvRecommendation.recommend(offer, List.of(plain, german), List.of(), DATE);
+        assertThat(result.cv().revisionId()).isEqualTo(german.revision().id());
+        assertThat(result.matches()).extracting(CvRecommendation.Finding::requirement).contains("angielski B2 / niemiecki B2");
+        assertThat(result.gaps()).extracting(CvRecommendation.Finding::requirement).contains("Wykształcenie");
+    }
 }

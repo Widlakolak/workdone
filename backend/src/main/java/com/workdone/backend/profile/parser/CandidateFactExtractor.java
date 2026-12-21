@@ -46,7 +46,7 @@ final class CandidateFactExtractor {
             + "tester\\p{L}*|architekt\\p{L}*|kierownik\\p{L}*|konsultant\\p{L}*|specjalist\\p{L}*)\\b");
     private static final Pattern ROLE_AT_COMPANY = Pattern.compile("(?iu)^(.+?)\\s+(?:at|w|@|[–—-])\\s+(.+)$");
     private static final Pattern LANGUAGES = Pattern.compile("(?iuU)^(?:język\\s+)?(polski|polish|angielski|english|niemiecki|german|"
-            + "francuski|french|hiszpański|spanish|włoski|italian|ukraiński|ukrainian)(?=$|[\\s:–—(,-])(.*)$");
+            + "francuski|french|hiszpański|spanish|włoski|italian|ukraiński|ukrainian|portuguese|portugalski|dutch|niderlandzki|russian|rosyjski)(?=$|[\\s:\u2013\u2014(,-])(.*)$");
     private static final Pattern LEVEL = Pattern.compile("(?iuU)\\b(A[12]|B[12]|C[12]|native|ojczysty|ojczysta|mother tongue)\\b");
     private static final Pattern SCHOOL = Pattern.compile("(?iuU)\\b(?:uczelnia|uniwersytet\\p{L}*|politechnika\\p{L}*|"
             + "akademia\\p{L}*|szkoła|university|college|institute|school|academy)\\b");

@@ -386,8 +386,46 @@ Zanonimizowane przykłady odtwarzają konstrukcje z opisów 15E.
   angielski bez ustalonego CEFR. Logz.io - 48 miesięcy komercyjnego
   full stack pod nagłówkiem What We Look For. Bez oceny produkcyjnej.
 
-C07 rozwija zakres stażu (w tym rok w drugim obszarze backend/frontend),
-języki i edukację. C08 obejmuje seniority, w tym Stanowisko Mid, role
+#### 10B.R-B - C07, wynik testów offline
+
+Na main 2d74058 nie przeszło 11 z 12 wybranych przypadków regresyjnych.
+Nowe oceny używają structured-v9 i pl-en-v7. Bez zmiany wag, progów,
+experienceShortfallMonths i degreeSubstitution. Opcjonalne pola wymagań
+językowych i wykształcenia mają test odczytu wcześniejszego JSON.
+Bez migracji, zmian aktywnego profilu i przeliczania historii.
+
+- EXP-01-06. Parser rozpoznaje liczby słowne, ułamki, zakresy i staż
+  podany po opisie doświadczenia. Rok to 12 miesięcy. Dla niepełnego
+  miesiąca w ofercie minimum zaokrąglamy w górę, maksimum w dół.
+  Po stronie kandydata liczą się pełne miesiące po scaleniu okresów
+  do asOf. Staż technologiczny z okresu pracy ma tylko górną granicę.
+  Deklaracja miesięcy bez roli nie potwierdza stażu w konkretnej roli.
+  Projekt bez udokumentowanego czasu nie daje miesięcy.
+- Mindbox - 60 miesięcy tworzenia oprogramowania i osobno 12 miesięcy
+  w drugim obszarze backend/frontend. Bez wskazania głównego obszaru
+  drugi wymóg pozostaje UNKNOWN. Zachowana alternatywa Java 8 lub 17.
+  Logz.io - 48 miesięcy komercyjnego full stack.
+- LNG-01-03. Jawne CEFR, native, opis, zakres i brak minimum mają odrębne
+  znaczenie. Alternatywy języków oceniamy razem, także przy doborze CV.
+  Opis bez CEFR nie wystarcza do wykluczenia. Nierozstrzygnięte wymaganie
+  obowiązkowe blokuje INSTANT. Limit obejmuje osiem języków łącznie
+  z wariantami alternatyw.
+- EDU-01-03. Sprawdzamy ukończenie, poziom, wskazany kierunek i jawny
+  tytuł inżyniera. Sam BACHELOR nie potwierdza tego tytułu. Kierunek
+  pokrewny bez kryteriów i ogólna równoważność wymagają weryfikacji.
+  Konkretny zamiennik stażowy podlega dotychczasowej polityce.
+  Pominięcie obowiązkowego wymagania po czterech stopniach trafia
+  do ambiguous.
+- Lokalnie 316/316 testów oceny i ekstrakcji. W testach profilu 11/13.
+  Na Windows dwa testy skanowania dokumentów wymagają uprawnień
+  do dowiązań i dostępu do /proc/self/mountinfo. Do sprawdzenia w CI.
+  Pomiar 15F.0 na 22 przykładach syntetycznych bez zmian po zaokrągleniu.
+  TOP 5 zawiera cztery trafne oferty i jedną bez oceny. Pominięto 7/11
+  wartościowych ofert (limit 3, planowanie 2, applicability 1, routing 1).
+  Błędne twarde wykluczenia 0/15, coverage 73,2%. semanticHashBenchmark
+  dał 40 x 5 wyników w zakresie 0-0,6682. Bez odbioru produkcyjnego.
+
+C08 obejmuje seniority, w tym Stanowisko Mid, role
 i applicability. C09 i C10 wykorzystają normalizację odpowiednio
 do geografii i wynagrodzenia. Odbiór tych pakietów pozostaje otwarty.
 
@@ -1515,7 +1553,7 @@ i istniejące PR, aby nie powielać już wykonanych zmian.
 | Pakiet | Identyfikatory | Cel i zależności |
 | --- | --- | --- |
 | 10B.R-A | TXT-01-05, VOC-01-05, REQ-01-05 (R1/R4/R6) | Normalizacja, słownik i niezależność klauzul; fundament B/C. Najpierw odtworzyć Mindbox. |
-| 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Zakres stażu, jawne wymagania i dowody kandydata; po A, bez zmiany polityki kwalifikacji. |
+| 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Wykonano offline w C07. Zakres stażu, języki i wykształcenie bez zmiany polityki kwalifikacji. |
 | 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Poziom stanowiska, rozpoznanie roli i stosowalność profilu; po A, z regresją kwalifikacji z B. |
 | 10B.R-D | GEO-01-06 | Pochodzenie lokalizacji, zakres i obecność w biurze; korzysta z segmentacji A. |
 | 10B.R-E | SAL-01-06 | Pochodzenie, porównywalność i alternatywy wynagrodzenia; korzysta z segmentacji A. |
@@ -2503,7 +2541,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
 | C05A | Jooble Gmail - opcjonalne leady z ostatnich 7 dni | Odbiór kart /away/ i przygotowanie do 09B, niezależnie od C05 | Wysoki |
 | C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Wykonano offline, zakres i ograniczenia w 10B.R-A | Wysoki |
-| C07 | 10B.R-B doświadczenie, język, edukacja | C06; zakres i jednostki, brak fałszywych wykluczeń | Średni |
+| C07 | 10B.R-B doświadczenie, język, edukacja | Wykonano offline, zakres i ograniczenia w 10B.R-B | Średni |
 | C08 | 10B.R-C seniority, role i applicability | C06-C07; konflikty i kontrolne role spoza profilu | Wysoki |
 | C09 | 10B.R-D geografia | C06; scope, hybryda, UNKNOWN, HQ nie jest eligibility | Średni |
 | C10 | 10B.R-E wynagrodzenie | C06; waluta, okres, podstawa, kontrakt, brak danych | Wysoki |
