@@ -326,6 +326,16 @@ class AssessmentEngineTest {
     }
 
     @Test
+    void conflictingSeniorityBlocksInstantDespiteBroaderDescription() {
+        var offer = job("Junior/Mid Developer", "Role: Backend Developer\nSeniority: Junior/Mid/Senior")
+                .withSourceMetadata(SourceMetadata.reported("Poland", "REMOTE", List.of("B2B"), "Senior", null));
+        var batch = engine.evaluate(offer, context(List.of(backend(true, List.of())), candidate()));
+        assertThat(batch.requirements().seniorityConflict()).isTrue();
+        assertThat(batch.primary().eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(batch.primary().restrictions().instant()).isFalse();
+    }
+
+    @Test
     void isolatesProfileExclusionAndSelectsStablePrimary() {
         var integration = profile(SearchProfile.Key.INTEGRATION_AUTOMATION, true, Priority.HIGH, List.of(),
                 List.of("integration"), null);

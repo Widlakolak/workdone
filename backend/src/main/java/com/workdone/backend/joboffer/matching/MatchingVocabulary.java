@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class MatchingVocabulary {
-    public static final String VERSION = "pl-en-v7";
+    public static final String VERSION = "pl-en-v8";
 
     public enum Role {
         SOFTWARE_DEVELOPER, BACKEND_DEVELOPER, FULL_STACK_DEVELOPER, FRONTEND_DEVELOPER,
@@ -84,7 +84,7 @@ public final class MatchingVocabulary {
     }
 
     static boolean explicitRoleLabel(String title) {
-        String label = title.replaceFirst("^(?:(?:junior|mid|senior|regular|mlodszy|starszy) )", "")
+        String label = title.replaceFirst("^(?:(?:junior|mid|medior|senior|regular|mlodszy|starszy) )", "")
                 .replaceFirst("[.!]$", "");
         return !otherRole(label) && ROLES.stream().anyMatch(alias -> alias.text().equals(label));
     }
@@ -176,7 +176,7 @@ public final class MatchingVocabulary {
                 Map.entry(Role.SOFTWARE_DEVELOPER, "developer|software developer|software engineer|application developer|application engineer|programmer|programista|programistka|inżynier oprogramowania|specjalista ds. rozwoju oprogramowania"),
                 Map.entry(Role.BACKEND_DEVELOPER, "backend developer|back-end developer|backend engineer|backend programmer|programista backend|programista back-end|inżynier backend|backend software engineer"),
                 Map.entry(Role.FULL_STACK_DEVELOPER, "full stack developer|fullstack developer|full stack engineer|fullstack engineer|full stack software engineer|fullstack software engineer|full stack software developer|fullstack software developer|programista full stack"),
-                Map.entry(Role.FRONTEND_DEVELOPER, "frontend developer|front-end developer|frontend engineer|programista frontend"),
+                Map.entry(Role.FRONTEND_DEVELOPER, "frontend developer|front-end developer|frontend engineer|front-end engineer|frontend software engineer|front-end software engineer|programista frontend"),
                 Map.entry(Role.INTEGRATION_SPECIALIST, "integration specialist|integration engineer|integration developer|API integration developer|API integration engineer|AI integration engineer|integration software engineer|specjalista ds. integracji|specjalista ds. integracji systemów|specjalisty ds. integracji|specjalistę ds. integracji|programista integracji|inżynier integracji"),
                 Map.entry(Role.AUTOMATION_SPECIALIST, "automation specialist|automation engineer|AI automation engineer|AI automation specialist|workflow automation engineer|process automation developer|workflow automation specialist|specjalista ds. automatyzacji|programista automatyzacji|specjalista ds. automatyzacji procesów|specjalisty ds. automatyzacji|specjalistę ds. automatyzacji|specjalistki ds. automatyzacji|specjalistkę ds. automatyzacji|specjalista ds automatyzacji|specjalisty ds automatyzacji"),
                 Map.entry(Role.QA_TESTER, "QA tester|QA engineer|general QA engineer|manual QA engineer|quality assurance engineer|software QA engineer|QA analyst|software test engineer|software tester|quality assurance tester|manual tester|tester oprogramowania|tester manualny|tester aplikacji"),

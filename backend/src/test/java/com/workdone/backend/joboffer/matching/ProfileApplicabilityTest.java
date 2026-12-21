@@ -152,6 +152,9 @@ class ProfileApplicabilityTest {
 
     @ParameterizedTest
     @CsvSource(value = {
+            "Technical Product Manager | Requirements: Java and SQL.",
+            "Junior Java Software Engineer | About the project: Spring Boot microservices.",
+            "Senior Python Backend Engineer | Requirements: Java.",
             "Senior Graphic Designer | Requirements: Typography.~Other openings: Java and Spring Boot.",
             "AI Sales Representative | Requirements: PostgreSQL and AI.",
             "Senior Android Developer | Nice to have: Java.",
@@ -195,6 +198,65 @@ class ProfileApplicabilityTest {
                 Develop a React frontend.
                 """);
         assertThat(evaluate(offer).assessments()).extracting(AssessmentBatch.Assessment::profile).containsExactly(FULL_STACK);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SQL", "API", "CRM"})
+    void unrelatedSkillDoesNotSelectAProfile(String skill) {
+        var profile = profile(DATA_ANALYST, true, Preferences.Priority.MAIN, List.of(), List.of(skill), null);
+        var batch = engine.evaluate(job("Operations Coordinator", "Requirements: " + skill), context(List.of(profile), candidate()));
+        assertThat(batch.status()).isEqualTo(AssessmentBatch.Status.NO_APPLICABLE_PROFILE);
+        assertThat(batch.requirements().roles()).isEmpty();
+    }
+
+    @Test
+    void backendStackMustAllowJava() {
+        assertThat(evaluate(job("Backend Engineer", "Requirements: Python.")).assessments()).isEmpty();
+        assertThat(evaluate(job("Backend Engineer", "Requirements: Python or Ruby.")).assessments()).isEmpty();
+        for (String stack : List.of("Python or Java", "Python and Java", "Java lub Python")) {
+            assertThat(evaluate(job("Backend Engineer", "Requirements: " + stack)).primaryProfile()).isEqualTo(JAVA_BACKEND);
+        }
+    }
+
+    @Test
+    void keepsFrontendDistinctWithinTheConfiguredProfileAndAllowsMultipleProfiles() {
+        var newsweek = evaluate(job("Frontend Developer", "About the project: Java backend and React."));
+        assertThat(newsweek.requirements().roles()).containsExactly(MatchingVocabulary.Role.FRONTEND_DEVELOPER);
+        assertThat(newsweek.primaryProfile()).isEqualTo(FULL_STACK);
+        assertThat(evaluate(job("Implementation Specialist", "")).assessments())
+                .extracting(AssessmentBatch.Assessment::profile).containsExactlyInAnyOrder(INTEGRATION_AUTOMATION, TECHNICAL_SUPPORT);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"L1 Technical Support, Senior, EXCLUDED", "Mid Technical Support, Senior, REVIEW_REQUIRED",
+            "Mid/Senior Technical Support, Senior, ELIGIBLE", "Technical Support, , ELIGIBLE",
+            "Junior/Mid Technical Support, , ELIGIBLE", "Medior Technical Support, , ELIGIBLE"})
+    void evaluatesLevelSeparatelyFromTenure(String title, String metadata, Eligibility.Outcome expected) {
+        var base = enabled(TECHNICAL_SUPPORT, null);
+        var settings = base.settings();
+        var experience = new Preferences.Experience(List.of(Preferences.Seniority.JUNIOR, Preferences.Seniority.MID),
+                null, null, List.of(Preferences.Seniority.SENIOR), null, null, null, null);
+        var profile = new AssessmentEngine.Profile(base.revision(), new SearchProfile.Settings(1, settings.displayName(),
+                true, settings.priority(), settings.roles(), settings.criteria(),
+                new Preferences(settings.preferences().location(), null, experience, null)));
+        var offer = job(title, "L1 support. Minimum 2 years of experience.")
+                .withSourceMetadata(SourceMetadata.reported("Poland", "REMOTE", List.of("B2B"), metadata, null));
+        var support = version(List.of(accepted(new Employment("Example", "Technical Support", EMPLOYMENT,
+                date("2019-01-01"), date("2024-12-31"), false, List.of(), List.of("SQL")), true)));
+        var batch = engine.evaluate(offer, context(List.of(profile), support));
+        var assessment = batch.primary();
+        assertThat(assessment.eligibility()).as("%s", assessment.findings()).isEqualTo(expected);
+        if (expected != Eligibility.Outcome.ELIGIBLE) assertThat(assessment.restrictions().instant()).isFalse();
+        if (expected == Eligibility.Outcome.EXCLUDED) {
+            assertThat(batch.requirements().seniority()).isEqualTo(Preferences.Seniority.SENIOR);
+            assertThat(assessment.qualification()).isNull();
+        } else if (expected == Eligibility.Outcome.REVIEW_REQUIRED) {
+            assertThat(batch.requirements().seniorityConflict()).isTrue();
+        } else if (title.equals("Technical Support")) {
+            assertThat(assessment.qualification().seniority().applicable()).isFalse();
+        } else {
+            assertThat(assessment.qualification().seniority().score()).isEqualTo(80);
+        }
     }
 
     private AssessmentBatch evaluate(JobOfferRecord offer) {

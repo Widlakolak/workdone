@@ -425,9 +425,9 @@ Bez migracji, zmian aktywnego profilu i przeliczania historii.
   Błędne twarde wykluczenia 0/15, coverage 73,2%. semanticHashBenchmark
   dał 40 x 5 wyników w zakresie 0-0,6682. Bez odbioru produkcyjnego.
 
-C08 obejmuje seniority, w tym Stanowisko Mid, role
-i applicability. C09 i C10 wykorzystają normalizację odpowiednio
-do geografii i wynagrodzenia. Odbiór tych pakietów pozostaje otwarty.
+C08 - 10B.R-C wykonano offline na podstawie 15G. Nowe oceny używają
+structured-v10 i pl-en-v8. Bez przeliczania historii i zmian profilu v4.
+C09 i C10 wykorzystają normalizację do geografii i wynagrodzenia.
 
 #### 10B.R - kryteria techniczne po analizie statycznej 15E
 
@@ -1314,8 +1314,12 @@ NFJ Mid/Senior, Jobicy Databento L1 z metadanymi Senior i 2 latami
 (nie dowodzi konfliktu ani poziomu Junior), Indeed SSR.
 Odbior: testy PL/EN, negatywne konteksty, jawne alternatywy,
 sprzeczne zrodla, brak danych; zachowac historie i wersjonowanie.
-Analiza statyczna zakonczona, probka SEN-01 i testy pozostaja otwarte.
-Priorytety proponowane; bez zmian kodu, konfiguracji lub produkcji.
+C08 - SEN-01-05. Wykorzystano ustalenia 15G bez ponownego odczytu.
+Medior i Stanowisko: Mid dają MID. Mid Market, Semi-Senior, SSR
+i Associate same nie wskazują poziomu. Junior/Mid i Mid/Senior
+pozostają alternatywami. Szersza lista nie usuwa konfliktu tytułu
+z metadanymi. Testy obejmują politykę v4, Qualification i blokadę
+INSTANT przy konflikcie lub wykluczeniu.
 
 #### 15F.4.6 - Języki i wykształcenie
 
@@ -1398,7 +1402,21 @@ oraz CV; przypadki Mindbox Java Angular, GitLab Senior Python,
 Databento L1, techniczny product manager, Junior Java Software
 Engineer, Application Support & Modernisation. Oczekiwania dla
 niepełnych leadów pozostają hipotezami do weryfikacji pełnego opisu.
-Nie zmieniać wag, profili ani historii. Testy niewykonane.
+C08 - ROLE-01-06. Przy wsparciu aplikacji do rozpoznania backendu
+potrzebny jest dowód pracy nad nim. Testy API i sama znajomość Javy
+nie wystarczą. Backend wymagający wyłącznie Pythona pomija JAVA_BACKEND.
+Testy rozróżniają alternatywę i łączne wymaganie Javy i Pythona.
+
+Przy nierozpoznanej roli dodatkowy profil może dopasować pełny,
+wielowyrazowy tytuł z keywords bez rozpoznanej technologii.
+Samo SQL, API lub CRM nie wystarczy. Reguły OTHER_INCOME bez zmian.
+Newsweek 1992 zachowuje rolę FRONTEND_DEVELOPER w profilu FULL_STACK.
+Test CV sprawdza pierwszeństwo CV frontendowego przy zgodnych kompetencjach.
+
+NO_APPLICABLE_PROFILE może wynikać z braku dowodów roli, wyłączonego
+profilu, typu zlecenia, innego stacku lub braku dopasowania po tytule.
+Przypadki sprawdzono offline. Bez przypisywania przyczyn historycznym
+ocenom na podstawie samego statusu.
 Priorytety proponowane. Następny etap 15F.4.8 - geografia i tryb pracy.
 
 #### 15F.4.8 - Geografia i tryb pracy
@@ -1554,7 +1572,7 @@ i istniejące PR, aby nie powielać już wykonanych zmian.
 | --- | --- | --- |
 | 10B.R-A | TXT-01-05, VOC-01-05, REQ-01-05 (R1/R4/R6) | Normalizacja, słownik i niezależność klauzul; fundament B/C. Najpierw odtworzyć Mindbox. |
 | 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Wykonano offline w C07. Zakres stażu, języki i wykształcenie bez zmiany polityki kwalifikacji. |
-| 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Poziom stanowiska, rozpoznanie roli i stosowalność profilu; po A, z regresją kwalifikacji z B. |
+| 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Wykonano offline w C08 z regresją C06-C07. |
 | 10B.R-D | GEO-01-06 | Pochodzenie lokalizacji, zakres i obecność w biurze; korzysta z segmentacji A. |
 | 10B.R-E | SAL-01-06 | Pochodzenie, porównywalność i alternatywy wynagrodzenia; korzysta z segmentacji A. |
 
@@ -1564,8 +1582,7 @@ mniejsze PR, jeżeli zadanie łączy zmianę reprezentacji danych
 z oceną lub dotyczy kilku mapperów. Nie rozpoczynać kilku zmian
 tego samego parsera równocześnie. REG-01-08 są wspólnymi kryteriami
 każdego pakietu, a nie osobnym dużym PR z powielonymi testami.
-SEN-01 i ROLE-06 można zacząć od diagnostyki odczytowej; nie
-wymagają wcześniejszego requeue. GEO-02 i SAL-01 uzgodnić z 09B
+SEN-01 i ROLE-06 wykorzystują ustalenia 15G. GEO-02 i SAL-01 uzgodnić z 09B
 oraz mapperami dostawców, bez osobnego mechanizmu dla portali.
 GEO-06 obejmuje również przypadek FULLY_REMOTE z 15F.4.9.
 
@@ -2542,7 +2559,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C05A | Jooble Gmail - opcjonalne leady z ostatnich 7 dni | Odbiór kart /away/ i przygotowanie do 09B, niezależnie od C05 | Wysoki |
 | C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Wykonano offline, zakres i ograniczenia w 10B.R-A | Wysoki |
 | C07 | 10B.R-B doświadczenie, język, edukacja | Wykonano offline, zakres i ograniczenia w 10B.R-B | Średni |
-| C08 | 10B.R-C seniority, role i applicability | C06-C07; konflikty i kontrolne role spoza profilu | Wysoki |
+| C08 | 10B.R-C seniority, role i applicability | Wykonano offline. Regresje C06-C07, konflikty i role spoza profilu. | Wysoki |
 | C09 | 10B.R-D geografia | C06; scope, hybryda, UNKNOWN, HQ nie jest eligibility | Średni |
 | C10 | 10B.R-E wynagrodzenie | C06; waluta, okres, podstawa, kontrakt, brak danych | Wysoki |
 | C11 | GM01-GM05 jakość leadów i obserwowalność Gmail | PG17; monotoniczne uzupełnianie, dedup, historia | Wysoki |

@@ -30,6 +30,8 @@ final class RoleRecognition {
     private static final Pattern UI = phrase("front ?end|angular|react|vue(?:[.]js)?|user interface|interfejs\\p{L}* uzytkownika");
     private static final Pattern OTHER_BACKEND = phrase("ruby(?: on rails)?|node[.]?js|nestjs|php|laravel|"
             + "asp[.]net|[.]net|c#|django|flask|fastapi|golang|elixir");
+    private static final Pattern TEST_SCOPE = phrase("api test\\p{L}*|test\\p{L}* (?:backend |rest )?apis?|"
+            + "test automation|automatyzacj\\p{L}* testow");
     private static final Pattern ACTION = Pattern.compile("^[-*• #]*(?:(?:you will|you'll|responsible for|we need you to|we are looking for someone to|"
             + "bedziesz|zlece|szukam wykonawcy do) )?(?:"
             + "build\\p{L}*|develop\\p{L}*|implement\\p{L}*|maintain\\p{L}*|moderni[sz]\\p{L}*|"
@@ -72,20 +74,27 @@ final class RoleRecognition {
 
     private final Set<Signal> work = EnumSet.noneOf(Signal.class);
     private final Set<Role> duties = EnumSet.noneOf(Role.class);
+    private boolean javaOption;
+    private boolean serverDelivery;
     private boolean testAutomation;
     private boolean modelWork;
 
     void requirement(String part, boolean project) {
         if (unrelatedText(part)) return;
+        if (TEST_SCOPE.matcher(part).find()) {
+            work.add(Signal.SOFTWARE_TEST);
+            return;
+        }
         addSignals(work, part);
         if (project) duties.addAll(deliveryRoles(part));
     }
 
     void duty(String part) {
         if (unrelatedText(part) || !ACTION.matcher(part).find()) return;
-        if (DELIVERY.matcher(part).find()) {
+        if (DELIVERY.matcher(part).find() && !TEST_SCOPE.matcher(part).find()) {
             var signals = signals(part);
             if (CLIENT_REFERENCE.matcher(part).find()) signals.remove(Signal.CLIENT);
+            serverDelivery |= signals.contains(Signal.SERVER) || signals.contains(Signal.SPRING);
             work.addAll(signals);
         } else {
             if (SOFTWARE_TEST.matcher(part).find()) work.add(Signal.SOFTWARE_TEST);
@@ -150,7 +159,7 @@ final class RoleRecognition {
         var titleSignals = signals(title);
         boolean genericAi = generalAiTitle(title);
         boolean genericTest = GENERIC_TEST.matcher(title).find();
-        boolean otherBackend = alternativeBackend(titleSignals) || !java(titleSignals) && alternativeBackend(work);
+        boolean otherBackend = alternativeBackend(titleSignals) || !java(titleSignals) && !javaOption && alternativeBackend(work);
 
         if (genericAi && (roles.isEmpty() || roles.equals(List.of(SOFTWARE_DEVELOPER)))) {
             roles.clear();
@@ -164,6 +173,8 @@ final class RoleRecognition {
         } else if (roles.equals(List.of(QA_TESTER)) && testAutomation && !MANUAL.matcher(title).find()) {
             roles.set(0, QA_AUTOMATION);
         } else if (roles.equals(List.of(SOFTWARE_DEVELOPER)) || roles.isEmpty() && APP_SUPPORT.matcher(title).find()) {
+            if (APP_SUPPORT.matcher(title).find() && !serverDelivery)
+                return new Result(List.of(TECHNICAL_SUPPORT), otherBackend, false);
             var refined = development(titleSignals, otherBackend);
             if (!refined.isEmpty()) {
                 roles.clear();
@@ -198,6 +209,14 @@ final class RoleRecognition {
                 || work.contains(Signal.SERVER) || title.containsAll(Set.of(Signal.JAVA, Signal.CLIENT)));
     }
 
+    void backendOptions(String clause) {
+        if (unrelatedText(clause) || TEST_SCOPE.matcher(clause).find()) return;
+        var options = signals(clause);
+        if (!options.contains(Signal.OTHER_BACKEND)) return;
+        work.add(Signal.OTHER_BACKEND);
+        javaOption |= java(options);
+    }
+
     void listingTechnology(String text) {
         if (!unrelatedText(text)) addSignals(work, text);
     }
@@ -227,7 +246,7 @@ final class RoleRecognition {
     }
 
     private static List<Role> deliveryRoles(String text) {
-        if (!ACTION.matcher(text).find() || unrelatedText(text) || MODEL_WORK.matcher(text).find()) return List.of();
+        if (!ACTION.matcher(text).find() || unrelatedText(text) || MODEL_WORK.matcher(text).find() || TEST_SCOPE.matcher(text).find()) return List.of();
         var roles = new ArrayList<Role>();
         if (API_DELIVERY.matcher(text).find() || INTEGRATE.matcher(text).find()
                 && (API.matcher(text).find() || SYSTEMS.matcher(text).find())) roles.add(INTEGRATION_SPECIALIST);
@@ -243,11 +262,12 @@ final class RoleRecognition {
     }
 
     private static void addSignals(Set<Signal> target, String text) {
-        if (skills(text).stream().anyMatch(skill -> exactSkill("JAVA", skill))) target.add(Signal.JAVA);
+        var technologies = skills(text);
+        if (technologies.stream().anyMatch(skill -> exactSkill("JAVA", skill))) target.add(Signal.JAVA);
         if (SPRING.matcher(text).find()) target.add(Signal.SPRING);
         if (BACKEND.matcher(text).find() || API_DELIVERY.matcher(text).find()) target.add(Signal.SERVER);
         if (UI.matcher(text).find()) target.add(Signal.CLIENT);
-        if (OTHER_BACKEND.matcher(text).find()) target.add(Signal.OTHER_BACKEND);
+        if (OTHER_BACKEND.matcher(text).find() || technologies.contains("PYTHON")) target.add(Signal.OTHER_BACKEND);
         if (SOFTWARE_TEST.matcher(text).find()) target.add(Signal.SOFTWARE_TEST);
         if (HARDWARE_TEST.matcher(text).find()) target.add(Signal.HARDWARE_TEST);
     }

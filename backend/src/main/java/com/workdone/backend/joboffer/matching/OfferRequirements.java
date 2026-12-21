@@ -40,7 +40,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     private static final Pattern CONJUNCTION = pattern("and|i|oraz");
     private static final Pattern SLASH = Pattern.compile("(?<=[\\p{L}\\p{N}])\\s*/\\s*(?=[\\p{L}\\p{N}])");
     private static final Pattern TECHNOLOGY_LEVEL = Pattern.compile(
-            "(?:(?:level|poziom)\\s*:?\\s*)?(?:beginner|basic|junior|regular|middle|mid|intermediate|senior|lead|"
+            "(?:(?:level|poziom)\\s*:?\\s*)?(?:beginner|basic|junior|regular|middle|mid|medior|intermediate|senior|lead|"
             + "advanced|expert|podstawowy|sredniozaawansowany|zaawansowany|ekspert)");
     private static final Pattern LIST_SEPARATOR = Pattern.compile("[,|]\\s*$");
     private static final Pattern ROW_PUNCTUATION = Pattern.compile("^[\\s:.(\\[]+|[\\s.!?…\\])]+$");
@@ -176,7 +176,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             if (preamble && index < 12) {
                 var declared = RoleRecognition.statedRole(part);
                 if (!declared.isEmpty()) statedRoles.add(declared);
-                else if (roleField) allowBodyRole = false;
+                else if (roleField && !RequirementEvidence.positionLevel(part)) allowBodyRole = false;
             }
             if (roleField) continue;
 
@@ -240,6 +240,7 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 boolean alternative = ALTERNATIVE.matcher(clause).find();
                 boolean slash = !hits.isEmpty() && hasSlashOutsideAlias(clause, hits) && !alternative;
                 if (strength == REQUIRED && (alternative || slash)) {
+                    recognition.backendOptions(clause);
                     hits.forEach(hit -> alternativeSkills.add(hit.value()));
                 }
                 var language = LanguageRequirements.parse(clause, ref, strength);
