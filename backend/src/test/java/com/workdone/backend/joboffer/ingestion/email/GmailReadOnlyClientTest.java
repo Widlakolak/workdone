@@ -312,6 +312,48 @@ class GmailReadOnlyClientTest {
         server.verify();
     }
 
+    @Test
+    void limitsJoobleToSevenDaysAndIgnoresAmpAndProcessedMessages() throws Exception {
+        var clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-21T12:00:00Z"), java.time.ZoneOffset.UTC);
+        long cutoff = clock.millis() - java.time.Duration.ofDays(7).toMillis();
+        var parser = GmailImportPass.parser("jooble");
+        var store = mock(JdbcEmailAlertStore.class);
+        var result = new JdbcEmailAlertStore.ProcessingResult(EmailAlertParser.Outcome.PARSED, 1, 1, 0, 0, 0);
+        when(store.complete(any(), any())).thenAnswer(call -> {
+            assertThat(call.<EmailAlertParser.CompletedAlert>getArgument(1).leads())
+                    .extracting(EmailAlertParser.Lead::externalId).containsExactly("42");
+            return new JdbcEmailAlertStore.Completion(true, result);
+        });
+        var importer = new GmailAlertImporter(new GmailReadOnlyClient(builder.build(), clock), store);
+        var token = tokenFile(SCOPE);
+        var cursor = temp.resolve("cursor");
+        String list = BASE + "/messages?labelIds=Label_1&q=from%3Asubscribe%40pl.jooble.org+newer_than%3A7d"
+                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken";
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(list, """
+                {"messages":[{"id":"fresh"},{"id":"old"},{"id":"unknown"}]}
+                """);
+        for (String id : List.of("fresh", "old", "unknown")) {
+            var message = json.createObjectNode().put("id", id);
+            if (!id.equals("unknown")) message.put("internalDate", Long.toString(id.equals("fresh") ? cutoff : cutoff - 1));
+            message.putArray("labelIds").add("Label_1");
+            message.set("payload", multipart("subscribe@pl.jooble.org",
+                    html("<a id='job-card-link' href='https://pl.jooble.org/away/99'><h2>AMP</h2></a>").put("mimeType", "text/x-amp-html"),
+                    html("<a id='job-card-link' href='https://pl.jooble.org/away/42'><h2>Java</h2></a>")).put("mimeType", "multipart/alternative"));
+            get(BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload%2CinternalDate", message.toString());
+        }
+        expectRefresh();
+        get(LABELS_URL, LABELS);
+        get(list, "{\"messages\":[{\"id\":\"fresh\"}]}");
+        assertThat(GmailImportPass.importOnce(importer, parser, token, "synthetic", cursor).rejected()).isEqualTo(2);
+        assertThat(temp.resolve("cursor.jooble_gmail.lock")).exists();
+        when(store.findProcessed(JdbcEmailAlertStore.MessageKey.forGmail("synthetic", "fresh", 1, "jooble_gmail")))
+                .thenReturn(java.util.Optional.of(result));
+        assertThat(GmailImportPass.importOnce(importer, parser, token, "synthetic", cursor).alreadyProcessed()).isOne();
+        server.verify();
+    }
+
     private Path tokenFile(String scope) throws Exception {
         ObjectNode token = json.createObjectNode().put("client_id", "synthetic-client")
                 .put("client_secret", "synthetic-secret").put("refresh_token", "synthetic-refresh")

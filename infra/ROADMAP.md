@@ -2471,6 +2471,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C03 | REM01 data publikacji i kontrakt źródła | Potwierdzony format/strefa; fixture poprawne i błędne | Średni |
 | C04 | 08A.R1 planowanie 50/50 i cap64 | Testy wielocyklowe, restart, nieparzyste limity, dedup | Wysoki |
 | C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
+| C05A | Jooble Gmail - opcjonalne leady z ostatnich 7 dni | Odbiór kart /away/ i przygotowanie do 09B, niezależnie od C05 | Wysoki |
 | C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Regresje TXT/VOC/REQ, niezależne fakty zachowane | Wysoki |
 | C07 | 10B.R-B doświadczenie, język, edukacja | C06; zakres i jednostki, brak fałszywych wykluczeń | Średni |
 | C08 | 10B.R-C seniority, role i applicability | C06-C07; konflikty i kontrolne role spoza profilu | Wysoki |

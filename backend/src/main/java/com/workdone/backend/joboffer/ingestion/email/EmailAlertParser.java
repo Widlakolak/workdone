@@ -19,6 +19,7 @@ public abstract class EmailAlertParser {
     }
 
     final String providerNamespace() { return providerNamespace; }
+    int maxAgeDays() { return 0; }
     final int version() { return version; }
     final List<String> senders() { return senders; }
 

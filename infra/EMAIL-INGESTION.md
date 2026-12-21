@@ -23,6 +23,35 @@ zapisu. Zwraca niepełne dane do przeglądu, nie JobOfferRecord.
 
 Testy wykorzystują syntetyczne HTML i identyfikatory, bez prywatnej poczty.
 
+## C05A - Jooble Gmail (v1)
+
+Źródło jest opcjonalne. Po decyzji o uruchomieniu dodaj `jooble` do
+`WORKDONE_GMAIL_SOURCES`, zachowując pozostałe wpisy. Filtr Gmail powinien
+nadawać etykietę `WorkDone/Oferty` alertom od `subscribe@pl.jooble.org`.
+Obowiązuje konfiguracja 09B.22. Piąte źródło zwiększa limit cyklu z 36
+do 45 żądań. Klucz i przełącznik Jooble API są niezależne.
+
+Tylko Jooble używa `newer_than:7d`. Przy każdym FULL klient sprawdza
+`internalDate` względem ostatnich 168 godzin. Pomija brak lub błędną datę
+i daty przyszłe. Kursor z sufiksem `.jooble_gmail` pozwala wznowić pracę
+w bieżącym oknie. Bez backfillu starsze alerty wypadają z okna.
+
+Parser czyta statyczny HTML. Zapisuje tylko adresy
+`https://pl.jooble.org/away/{jobId}` bez parametrów i fragmentu.
+Pomija AMP i `/redir/jdp`. Nie archiwizuj wiadomości ani surowych linków.
+
+### Odbiór po włączeniu
+
+1. Porównaj liczbę różnych ID z linków /away/ w aktualnym alercie z wynikami
+   importu dla `jooble_gmail`. Sprawdź tytuły, polskie znaki, firmę i lokalizację.
+   Selektory sprawdzono na danych syntetycznych. Brakujące pola pozostają puste.
+2. Sprawdź stan `UNVERIFIED_INCOMPLETE`, brak parametrów w URL i osobny kursor.
+   Powtórzenie importu tej samej wiadomości nie powinno dodać leadów.
+3. W 09B przekaż leady do weryfikacji źródła docelowego. Przy deduplikacji
+   między portalami wykorzystaj potwierdzony kanoniczny URL. Tytuł i firma
+   mogą wskazać kandydatów do sprawdzenia. Zgodność ID z API pozostaje
+   niepotwierdzona. C05A nie śledzi przekierowań, nie pobiera opisów i nie ocenia ofert.
+
 ## Parser LinkedIn (09B.12)
 
 `LinkedInJobAlertParser` przyjmuje zdekodowany HTML od

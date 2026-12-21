@@ -28,6 +28,7 @@ final class GmailImportPass {
             case "linkedin" -> new LinkedInJobAlertParser();
             case "nofluffjobs" -> new NoFluffJobsAlertParser();
             case "justjoinit" -> new JustJoinItAlertParser();
+            case "jooble" -> new JoobleAlertParser();
             default -> throw new IllegalArgumentException();
         };
     }
