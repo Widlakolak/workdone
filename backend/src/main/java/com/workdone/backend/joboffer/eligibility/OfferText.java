@@ -25,8 +25,8 @@ public final class OfferText {
     private static final Set<String> BLOCKS = Set.of("article", "aside", "blockquote", "br", "div", "dl", "dt", "dd",
             "header", "hr", "li", "main", "ol", "p", "pre", "section", "table", "tbody", "thead", "tfoot", "tr", "ul");
     private static final Pattern SENTENCES = Pattern.compile(
-            "(?iu)(?<=[.!?…])(?<!\\b(?:ds|np|nr|min|dr|mgr|e\\.g|i\\.e|m\\.in)[.])[\\p{Z}\\t ]+"
-            + "|;\\s*(?!\\s|(?:or|and|lub|albo|oraz|i)\\b)");
+            "(?iu)(?<=[.!?…])(?<!\\b(?:ds|np|nr|min|maks|ok|ang|tzw|tj|dr|mgr|e\\.g|i\\.e|m\\.in)[.])[\\p{Z}\\t ]+"
+            + "|[•●]\\h*|;\\s*(?!\\s|(?:or|and|lub|albo|oraz|i)\\b)");
     private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\t ]+");
     private static final Pattern CELL_SPACES = Pattern.compile("\\p{Z}+");
     private static final Pattern NUMBERING = Pattern.compile("^(\\s*[-*•#]*\\s*)(?:\\d{1,2}|[ivxIVX]{1,5})[.)]\\s+");
@@ -110,8 +110,12 @@ public final class OfferText {
         for (int i = 0; i < fragments.size(); i++) {
             var first = fragments.get(i);
             var statement = new StringBuilder(first.text());
-            while (i + 1 < fragments.size() && continued(fragments.get(i), fragments.get(i + 1))) {
-                statement.append(' ').append(fragments.get(++i).text());
+            int depth = parentheses(first.text());
+            while (i + 1 < fragments.size() && (continued(fragments.get(i), fragments.get(i + 1))
+                    || depth > 0 && !first.heading() && RequirementSections.heading(fragments.get(i + 1)) == null)) {
+                String next = fragments.get(++i).text();
+                depth += parentheses(next);
+                statement.append(' ').append(next);
             }
             boolean omitted = SPACES.matcher(statement).replaceAll(" ").length() > LINE_LENGTH_LIMIT;
             var line = new Line(omitted ? "" : statement.toString(), first.heading(), omitted);
@@ -124,6 +128,10 @@ public final class OfferText {
             lines.add(line);
         }
         return new Document(List.copyOf(lines), Collections.unmodifiableSet(limits), footerAgentInstruction);
+    }
+
+    private static int parentheses(String text) {
+        return text.chars().map(c -> c == '(' ? 1 : c == ')' ? -1 : 0).sum();
     }
 
     private static boolean continued(Line previous, Line next) {

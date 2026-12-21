@@ -48,6 +48,18 @@ class CvRecommendationTest {
     }
 
     @Test
+    void matchesOneExactJavaVersionWithoutInferringCompatibility() {
+        var cv = doc("backend.pdf", DocumentType.CV, TextLanguage.EN, List.of(BACKEND_DEVELOPER),
+                List.of(skill("JDK 17"), skill("Angular")));
+        var offer = JobOfferRecord.builder().title("Backend Developer")
+                .rawDescription("Requirements: Java 8 or 17. Angular. JDK 21.").build();
+        var result = CvRecommendation.recommend(offer, List.of(cv), List.of(), DATE);
+        assertThat(result.matches()).extracting(CvRecommendation.Finding::requirement)
+                .contains("JAVA_17 / JAVA_8", "ANGULAR");
+        assertThat(result.gaps()).extracting(CvRecommendation.Finding::requirement).contains("JAVA_21");
+    }
+
+    @Test
     void allowsAnAttachmentWithExactApprovedEvidenceButNeverRanksItAsACv() {
         var java = doc("java.pdf", DocumentType.CV, TextLanguage.EN, List.of(BACKEND_DEVELOPER), List.of(skill("java")));
         var cert = doc("certificate.pdf", DocumentType.CERTIFICATE, TextLanguage.EN, List.of(BACKEND_DEVELOPER), List.of(skill("kafka")));

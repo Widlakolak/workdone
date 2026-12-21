@@ -58,7 +58,7 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     private static final Pattern EXP = Pattern.compile("(?U)(?<![\\d.,])\\b(\\d{1,2})(\\+)?(?:\\s*(?:[-–—−]|\\bto\\b|\\bdo\\b)\\s*(\\d{1,2}))?\\s*"
             + "(years?|yrs?|lat|lata|rok|miesiecy|miesiace|miesiac|months?)\\s+(?:of\\s+)?"
             + "(?:(?:relevant|related|demonstrable|udokumentowan\\p{L}*)\\s+)?"
-            + "(?:(" + KIND + ")\\s+)?(?:(?:software|application|web|backend|frontend) (?:development|engineering)\\s+)?"
+            + "(?:(" + KIND + ")\\s+)?(?:(?:(?:software|application|web|backend|frontend) (?:development|engineering)|full[ -]?stack(?: development| engineering)?)\\s+)?"
             + "(?:experience|doswiadczeni\\p{L}*)\\b(?:\\s+(" + KIND + ")\\b)?"
             + "(\\s+w projektach\\b)?");
     private static final Pattern DEGREE = term("degree|bachelor(?:'s)?|master(?:'s)?|wyksztalcenie wyzsze|dyplom|licencjat|magister|phd|doctorate|doktor");

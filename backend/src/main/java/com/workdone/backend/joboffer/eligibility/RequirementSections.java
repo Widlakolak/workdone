@@ -40,7 +40,7 @@ public final class RequirementSections {
         String normalized = LABEL_SPACE.matcher(OfferText.fold(label).replace('’', '\'')).replaceAll(" ").strip();
         var section = switch (normalized) {
             case "requirements", "must have", "required skills", "required competencies", "qualifications", "your profile",
-                 "what you will bring", "what we are looking for", "expected skills", "expected competencies",
+                 "what you will bring", "what we look for", "what we are looking for", "expected skills", "expected competencies",
                  "skills we are looking for", "what we expect", "nasze wymagania", "wymagania konieczne", "wymagane umiejetnosci",
                  "wymagania", "oczekiwania", "oczekiwane umiejetnosci", "oczekiwane kompetencje" -> Section.REQUIRED;
             case "nice to have", "and nice to have", "what's nice to have", "what would be nice to have", "what would be a plus",
