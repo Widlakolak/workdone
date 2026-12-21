@@ -351,12 +351,28 @@ verify_logs() {
     # SQL stays on the copy's tmpfs. Scan after shutdown of the client.
     d exec "$pg" awk '
         {line=tolower($0)}
-        /<[-+#=~%]>/ || line ~ /(cosine_distance|inner_product|l2_distance|l1_distance)[(]/ {bad=1}
-        line ~ /delete from offer_ai_cache|insert into notification_outbox|reindex |drop (table|index) / {bad=1}
-        /ERROR:|PANIC:|FATAL:/ {bad=1}
+        /<[-+#=~%]>/ || line ~ /(cosine_distance|inner_product|l2_distance|l1_distance)[(]/ {vector=1}
+        line ~ /delete from offer_ai_cache/ {cache=1}
+        line ~ /insert into notification_outbox/ {outbox=1}
+        line ~ /reindex / {reindex=1}
+        line ~ /drop (table|index) / {drop_object=1}
+        /ERROR:|PANIC:|FATAL:/ {errors=1}
         line ~ /create index if not exists.*spring_ai_vector_index/ {ddl=1}
-        END {exit (bad || !ddl)}
-    ' /dev/shm/accept.log || fail 'SQL errors, unexpected activity or missing Spring AI DDL'
+        END {
+            forbidden=(vector || cache || outbox || reindex || drop_object)
+            if (errors || forbidden || !ddl) {
+                print "spring_ai_ddl_found=" ddl+0
+                print "sql_errors_found=" errors+0
+                print "forbidden_activity_found=" forbidden+0
+                if (vector) print "forbidden_activity=vector_distance"
+                if (cache) print "forbidden_activity=cache_delete"
+                if (outbox) print "forbidden_activity=outbox_insert"
+                if (reindex) print "forbidden_activity=reindex"
+                if (drop_object) print "forbidden_activity=drop_table_or_index"
+                exit 1
+            }
+        }
+    ' /dev/shm/accept.log >&2 || fail 'SQL errors, unexpected activity or missing Spring AI DDL'
     d logs "$app" 2>&1 | awk -v version="$flyway_version" '
         index($0, "Successfully validated " version " migrations") {flyway=1}
         /Initializing PGVectorStore schema for table: vector_store/ {ai=1}
