@@ -547,12 +547,17 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
     }
 
     private static boolean independent(String left, String right, String separator) {
+        // A trailing modifier applies to the whole language list unless the first
+        // language already has its own modifier.
+        if (LanguageRequirements.startsWithLanguage(left) && LanguageRequirements.startsWithLanguage(right)
+                && strength(left, Section.NONE) == UNSPECIFIED && !negated(left)
+                && (strength(right, Section.NONE) == PREFERRED || negated(right))) return false;
         boolean comma = separator.startsWith(",");
         boolean leftOr = ALTERNATIVE.matcher(left).find();
         boolean rightOr = ALTERNATIVE.matcher(right).find();
         if (separator.matches(",? *(?:plus|do tego|dodatkowo|\\+)"))
             return !rightOr && (!leftOr || comma || left.startsWith("(") && left.endsWith(")"));
-        if (left.matches(".*\\b(?:one|two|three|jeden|dwa|trzy|\\d+)") && right.matches("(?:a half|pol) .*")) return false;
+        if (left.matches(".*\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|jeden|dwa|trzy|\\d+)") && right.matches("(?:a half|pol) .*")) return false;
         if (comma && !leftOr && RequirementEvidence.mentionsDuration(left) && skillHits(left).isEmpty()) return true;
         if (!leftOr && !rightOr || comma) {
             String next = right.split(",", 2)[0];

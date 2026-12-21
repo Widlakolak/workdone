@@ -798,4 +798,22 @@ class OfferRequirementsTest {
         assertThat(result.experience().getFirst().skills()).containsExactly("SQL");
         assertThat(result.skills().getFirst().alternatives()).containsExactly("JAVA_17");
     }
+
+    @Test
+    void scopesSharedLanguageModifiers() {
+        var preferred = requirements("Requirements: English B2 and German C1 are nice to have");
+        assertThat(preferred.languages()).extracting(OfferRequirements.Language::strength)
+                .containsExactly(PREFERRED, PREFERRED);
+        assertThat(requirements("Requirements: English B2 and German C1 are not required").languages()).isEmpty();
+        var mixed = requirements("Requirements: English B2 required and German C1 preferred");
+        assertThat(mixed.languages()).extracting(OfferRequirements.Language::strength)
+                .containsExactly(REQUIRED, PREFERRED);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Four,54", "Five,66"})
+    void extractsHalfYears(String number, int months) {
+        assertThat(requirements("Requirements: " + number + " and a half years of experience").experience())
+                .extracting(e -> e.requirement().minimumMonths()).containsExactly(months);
+    }
 }
