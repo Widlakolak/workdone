@@ -339,8 +339,8 @@ class GmailReadOnlyClientTest {
             if (!id.equals("unknown")) message.put("internalDate", Long.toString(id.equals("fresh") ? cutoff : cutoff - 1));
             message.putArray("labelIds").add("Label_1");
             message.set("payload", multipart("subscribe@pl.jooble.org",
-                    html("<a href='https://pl.jooble.org/away/99'>AMP</a>").put("mimeType", "text/x-amp-html"),
-                    html("<a href='https://pl.jooble.org/away/42'>Java</a>")).put("mimeType", "multipart/alternative"));
+                    html("<a id='job-card-link' href='https://pl.jooble.org/away/99'><h2>AMP</h2></a>").put("mimeType", "text/x-amp-html"),
+                    html("<a id='job-card-link' href='https://pl.jooble.org/away/42'><h2>Java</h2></a>")).put("mimeType", "multipart/alternative"));
             get(BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload%2CinternalDate", message.toString());
         }
         expectRefresh();

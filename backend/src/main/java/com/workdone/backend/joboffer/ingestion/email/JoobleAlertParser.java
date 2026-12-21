@@ -12,8 +12,6 @@ public final class JoobleAlertParser extends EmailAlertParser {
     private static final String BASE = "https://pl.jooble.org/away/";
     private static final Pattern OFFER = Pattern.compile(
             "(?i:https://pl[.]jooble[.]org)/away/(-?[1-9][0-9]{0,18})(?:[?#].*)?");
-    private static final String COMPANY = ".company, .company-name, .job-company, [itemprop=hiringOrganization]";
-    private static final String LOCATION = ".location, .city, .job-location, [itemprop=jobLocation]";
     private static final Pattern UNSAFE = Pattern.compile("(?i)://|www[.]|jooble[.]org|token\\s*(?:=|%3d)");
 
     public JoobleAlertParser() {
@@ -32,20 +30,25 @@ public final class JoobleAlertParser extends EmailAlertParser {
 
         var leads = new LinkedHashMap<String, Lead>();
         for (Element link : links) {
+            if (!link.is("a[id=job-card-link][href]")) continue;
             String id = jobId(link);
             if (id == null || leads.containsKey(id)) continue;
-            Element heading = link.selectFirst(".job-title, .title, h1, h2, h3, [itemprop=title]");
-            String title = text(heading == null ? link : heading, 240);
+            var headings = link.select("h2:not([id=salary])");
+            if (headings.size() != 1) continue;
+            String title = text(headings.getFirst(), 240);
             if (title == null || title.matches("(?iu)(aplikuj|zobacz|sprawdź|przejdź do|pokaż)( ofert[ęy]| ogłoszenie)?[! »›→]*")) continue;
 
-            Element card = link;
-            // Do not borrow fields from a neighbouring listing or a footer.
-            for (Element parent : link.parents()) {
-                if (parent.is("body, html") || parent.selectStream("a[href]").anyMatch(a -> !id.equals(jobId(a)))) break;
-                card = parent;
-                if (card.is("article, li, .job-card, .job-item")) break;
+            String company = null;
+            String location = null;
+            var details = link.select("p[id=company-name]");
+            if (details.size() == 1) {
+                var names = details.getFirst().select("> strong");
+                var places = details.getFirst().selectStream("> span")
+                        .filter(span -> !span.text().strip().equals("•")).toList();
+                if (names.size() == 1) company = text(names.getFirst(), 160);
+                if (places.size() == 1) location = text(places.getFirst(), 160);
             }
-            leads.put(id, new Lead(id, BASE + id, title, field(card, COMPANY), field(card, LOCATION)));
+            leads.put(id, new Lead(id, BASE + id, title, company, location));
         }
         return List.copyOf(leads.values());
     }
@@ -53,11 +56,6 @@ public final class JoobleAlertParser extends EmailAlertParser {
     private static String jobId(Element link) {
         var match = OFFER.matcher(link.attr("href"));
         return match.matches() ? match.group(1) : null;
-    }
-
-    private static String field(Element card, String selector) {
-        var matches = card.select(selector);
-        return matches.size() == 1 ? text(matches.getFirst(), 160) : null;
     }
 
     private static String text(Element element, int limit) {

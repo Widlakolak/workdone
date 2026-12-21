@@ -4,7 +4,9 @@ import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Lead;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,20 +16,21 @@ class JoobleAlertParserTest {
     private final EmailAlertParser parser = GmailImportPass.parser("jooble");
 
     @Test
-    void keepsSeparateJobsWithIdenticalTitlesAndCompanies() {
-        String html = """
-                <article><a href="https://pl.jooble.org/away/-42?token=&amp;x=2#top"><b>Inżynier Java</b></a>
-                <span class="company">Żółw</span><span class="location">Łódź</span>
-                <a href="https://pl.jooble.org/away/-42">Zobacz ofertę</a></article>
-                <article><a href="https://pl.jooble.org/away/42">Inżynier Java</a>
-                <span class="company">Żółw</span></article>
-                <article><a href="https://pl.jooble.org/away/43#x">Java</a></article>
-                """;
+    void readsOnlyEightAwayCardsWithTheirOwnFields() throws Exception {
+        String html;
+        try (var input = getClass().getResourceAsStream("/email/jooble-ten-cards.html")) {
+            html = new String(Objects.requireNonNull(input).readAllBytes(), StandardCharsets.UTF_8);
+        }
         assertThat(parser.parse(FROM, html)).containsExactly(
-                new Lead("-42", BASE + "-42", "Inżynier Java", "Żółw", "Łódź"),
-                new Lead("42", BASE + "42", "Inżynier Java", "Żółw", null),
-                new Lead("43", BASE + "43", "Java", null, null));
-        assertThat(parser.providerNamespace()).isEqualTo("jooble_gmail").isNotEqualToIgnoringCase("JOOBLE");
+                new Lead("101", BASE + "101", "Java Developer", "Przykładowa firma", "Łódź"),
+                new Lead("-102", BASE + "-102", "Inżynier Java", "Żółw", "Wrocław"),
+                new Lead("103", BASE + "103", "Tester", "Próba", "Gdańsk"),
+                new Lead("-104", BASE + "-104", "Programista Java", "Źródło", "Kraków"),
+                new Lead("105", BASE + "105", "Analityk", "Słoneczko", "Poznań"),
+                new Lead("106", BASE + "106", "Architekt", "Ćma", "Toruń"),
+                new Lead("-107", BASE + "-107", "Java Developer", "Przykładowa firma", "Warszawa"),
+                new Lead("108", BASE + "108", "Młodszy programista", "Świt", "Białystok"));
+        assertThat(parser.providerNamespace()).isEqualTo("jooble_gmail");
         assertThat(parser.parse("other@example.test", html)).isEmpty();
         for (String source : List.of("indeed", "linkedin", "justjoinit", "nofluffjobs")) {
             assertThat(GmailImportPass.parser(source).parseCompleted(FROM, html)).isEmpty();
@@ -35,14 +38,45 @@ class JoobleAlertParserTest {
     }
 
     @Test
-    void rejectsUnconfirmedLinksAndSensitiveAnchorText() {
+    void leavesMissingAndAmbiguousFieldsEmptyAndDeduplicatesById() {
+        String html = """
+                <a id="job-card-link" href="https://pl.jooble.org/away/1"><h2>Java</h2>
+                  <p id="company-name"><strong>A</strong><span>•</span></p></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/2"><h2>Java</h2>
+                  <p id="company-name"><span>Łódź</span></p></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/3"><h2>Java</h2>
+                  <p id="company-name"><strong>A</strong><strong>B</strong><span>Łódź</span><span>Opole</span></p></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/4"><h2>Java</h2></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/4?source=other"><h2>Java</h2></a>
+                """;
+        assertThat(parser.parse(FROM, html)).containsExactly(
+                new Lead("1", BASE + "1", "Java", "A", null),
+                new Lead("2", BASE + "2", "Java", null, "Łódź"),
+                new Lead("3", BASE + "3", "Java", null, null),
+                new Lead("4", BASE + "4", "Java", null, null));
+    }
+
+    @Test
+    void skipsNonCardsButtonsAndCardsWithoutOneSafeTitle() {
+        assertThat(parser.parse(FROM, """
+                <a href="https://pl.jooble.org/away/1"><h2>Java</h2></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/2">Zobacz ofertę</a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/3"><h2 id="salary">10000 zł</h2></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/4"><h2>Java</h2><h2>Tester</h2></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/5"><h2>Aplikuj</h2></a>
+                <a id="job-card-link" href="https://pl.jooble.org/away/6"><h2>https://example.test/?token=</h2></a>
+                """)).isEmpty();
+    }
+
+    @Test
+    void rejectsUnconfirmedLinks() {
         for (String url : List.of("http://pl.jooble.org/away/42", "https://pl.jooble.org.example.org/away/42",
                 "https://x@pl.jooble.org/away/42", "https://pl.jooble.org:443/away/42",
                 "https://pl.jooble.org/redir/jdp?uid=42&token=", "https://pl.jooble.org/login?token=",
                 "https://pl.jooble.org/subscribe", "https://pl.jooble.org/track", BASE + "42/",
                 BASE + "42/x", BASE + "%34", BASE + "0", BASE + "--5")) {
-            assertThat(parser.parse(FROM, "<a href='" + url + "'>Java</a>")).isEmpty();
+            String card = "<a id='job-card-link' href='" + url + "'><h2>Java</h2></a>";
+            assertThat(parser.parse(FROM, card)).isEmpty();
         }
-        assertThat(parser.parse(FROM, "<a href='" + BASE + "42'>https://example.test/?token=</a>")).isEmpty();
     }
 }
