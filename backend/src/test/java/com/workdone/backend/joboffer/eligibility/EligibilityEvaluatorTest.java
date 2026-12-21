@@ -342,6 +342,23 @@ class EligibilityEvaluatorTest {
                 .contains(SENIORITY_CONFLICT);
     }
 
+    @ParameterizedTest
+    @CsvSource({"Junior/Mid Developer, Senior, REVIEW_REQUIRED",
+            "Junior/Mid Developer, Mid, ELIGIBLE",
+            "Mid/Senior Developer, Senior, ELIGIBLE",
+            "Junior Developer, Senior, REVIEW_REQUIRED",
+            "Junior/Mid Developer, , ELIGIBLE"})
+    void broaderDescriptionDoesNotOverrideTitleAndMetadata(String title, String metadata, Eligibility.Outcome expected) {
+        var preferences = policy(null, new Experience(List.of(Seniority.JUNIOR, Seniority.MID), null, null,
+                List.of(Seniority.SENIOR), null, null, null, null));
+        var offer = remote("EU", "Seniority: Junior/Mid/Senior").withTitle(title)
+                .withSourceMetadata(SourceMetadata.reported("EU", "REMOTE", null, metadata, null));
+        var result = evaluate(offer, preferences);
+        assertThat(result.requirements().seniorityConflict()).isEqualTo(expected == REVIEW_REQUIRED);
+        assertThat(result.outcome()).isEqualTo(expected);
+        if (expected == REVIEW_REQUIRED) assertThat(result.instantAllowed()).isFalse();
+    }
+
     @Test
     void acceptsExplicitRoleLevelsAndKeepsTechnologyLevelsSeparate() {
         var preferences = policy(null, new Experience(List.of(Seniority.JUNIOR), List.of(Seniority.MID), null,
