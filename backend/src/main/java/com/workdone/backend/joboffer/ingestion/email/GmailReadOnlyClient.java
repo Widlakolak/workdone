@@ -17,6 +17,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,9 +46,15 @@ public final class GmailReadOnlyClient {
     private static final Pattern MAILBOX = Pattern.compile("^[^<>\\r\\n,;]*<\\s*([^<>\\s]+)\\s*>$");
     private static final Pattern CHARSET = Pattern.compile("(?i)(?:^|;)\\s*charset\\s*=\\s*(?:\"([^\"]+)\"|([^;\\s]+))");
 
+    private final Clock clock;
     private final RestClient http;
 
     public GmailReadOnlyClient(RestClient http) {
+        this(http, Clock.systemUTC());
+    }
+
+    GmailReadOnlyClient(RestClient http, Clock clock) {
+        this.clock = clock;
         this.http = http;
     }
 
@@ -131,7 +139,8 @@ public final class GmailReadOnlyClient {
             this.label = label;
             this.parser = parser;
             this.senderQuery = parser.senders().stream().map(sender -> "from:" + sender)
-                    .collect(Collectors.joining(" OR "));
+                    .collect(Collectors.joining(" OR "))
+                    + (parser.maxAgeDays() > 0 ? " newer_than:" + parser.maxAgeDays() + "d" : "");
         }
 
         Page list(int limit, String token) {
@@ -158,7 +167,18 @@ public final class GmailReadOnlyClient {
 
         Optional<CompletedAlert> readAlert(String id) {
             if (!ID.matcher(id).matches()) throw new Failure("INVALID_ID");
-            JsonNode message = get(access, BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload", MAX_MESSAGE_RESPONSE, "MESSAGE");
+            String fields = "id%2ClabelIds%2Cpayload" + (parser.maxAgeDays() > 0 ? "%2CinternalDate" : "");
+            JsonNode message = get(access, BASE + "/messages/" + id + "?format=full&fields=" + fields,
+                    MAX_MESSAGE_RESPONSE, "MESSAGE");
+            if (parser.maxAgeDays() > 0) {
+                String date = message.path("internalDate").asText();
+                if (!date.matches("[0-9]{1,18}")) return Optional.empty();
+                long received = Long.parseLong(date);
+                long now = clock.millis();
+                if (received > now || received < now - Duration.ofDays(parser.maxAgeDays()).toMillis()) {
+                    return Optional.empty();
+                }
+            }
             JsonNode payload = message.path("payload");
             String sender = senderAddress(payload);
             if (!id.equals(message.path("id").asText()) || !containsLabel(message.path("labelIds"), label)

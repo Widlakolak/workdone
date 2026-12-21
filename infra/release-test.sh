@@ -52,7 +52,7 @@ ENV
 WORKDONE_GMAIL_HOST_TOKEN_FILE=$FIXTURE_DIRECTORY/credential.json
 WORKDONE_GMAIL_HOST_CURSOR_DIR=${FIXTURE_CURSOR_DIR:-$FIXTURE_DIRECTORY/cursors}
 WORKDONE_GMAIL_MAILBOX_KEY=fixture
-WORKDONE_GMAIL_SOURCES=${FIXTURE_SOURCES-indeed,linkedin,nofluffjobs,justjoinit}
+WORKDONE_GMAIL_SOURCES=${FIXTURE_SOURCES-indeed,linkedin,nofluffjobs,justjoinit,jooble}
 ENV
                 fi
                 ;;

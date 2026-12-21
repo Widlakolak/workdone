@@ -79,7 +79,7 @@ if [ "${WORKDONE_USE_GMAIL:-false}" = true ]; then
     case "$cursors" in /*) ;; *) fail 'Gmail cursor path must be absolute' ;; esac
     [ -f "$credentials" ] && [ -d "$cursors" ] || fail 'Prepare Gmail credentials and cursor directory first'
     printf '%s\n' "$(setting WORKDONE_GMAIL_MAILBOX_KEY)" | grep -Eq '^[A-Za-z0-9_-]{1,64}$' || fail 'Invalid Gmail mailbox key'
-    printf '%s\n' "$(setting WORKDONE_GMAIL_SOURCES)" | grep -Eq '^(indeed|linkedin|nofluffjobs|justjoinit)(,(indeed|linkedin|nofluffjobs|justjoinit))*$' || fail 'Invalid Gmail sources'
+    printf '%s\n' "$(setting WORKDONE_GMAIL_SOURCES)" | grep -Eq '^(indeed|linkedin|nofluffjobs|justjoinit|jooble)(,(indeed|linkedin|nofluffjobs|justjoinit|jooble))*$' || fail 'Invalid Gmail sources'
 fi
 unset owner_token config_environment
 

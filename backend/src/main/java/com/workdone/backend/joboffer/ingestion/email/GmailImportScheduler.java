@@ -67,7 +67,7 @@ public final class GmailImportScheduler {
         cursorFile = Path.of(cursor);
         parsers = Arrays.stream(sources.split(",", -1)).map(String::strip).distinct()
                 .map(GmailImportPass::parser).toList();
-        importer = new GmailAlertImporter(new GmailReadOnlyClient(builder.build()), store);
+        importer = new GmailAlertImporter(new GmailReadOnlyClient(builder.build(), clock), store);
     }
 
     @Scheduled(cron = "${workdone.gmail.cron}", zone = "${workdone.scheduling.zone-id}")
