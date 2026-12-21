@@ -102,12 +102,31 @@ class GmailAlertImportPostgresTest {
 
     @BeforeEach
     void start() throws IOException {
-        jdbc.execute("TRUNCATE email_alert_message, email_alert_lead");
+        jdbc.execute("TRUNCATE nfj_lead_handoff, email_alert_observation, email_alert_message, email_alert_lead");
         tokenFile = Files.writeString(temp.resolve("token.json"), """
                 {"client_id":"fixture","client_secret":"fixture","refresh_token":"fixture",
                  "scopes":["https://www.googleapis.com/auth/gmail.readonly"]}
                 """);
         cursorFile = temp.resolve("cursor");
+    }
+
+    @Test
+    void reportsRejectedCardsAndMetadataChangesWithoutCountingReasonsAsLeads() throws IOException {
+        openMailbox();
+        list(null, null, "original", "changed", "ambiguous");
+        body("original", SENDER, "text/html", HTML);
+        String changed = HTML.replace(">Java<", ">Kotlin<");
+        body("changed", SENDER, "text/html", changed);
+        body("ambiguous", SENDER, "text/html", HTML + changed + HTML);
+        var report = run();
+        assertThat(report.leadOccurrences()).isEqualTo(2);
+        assertThat(report.inserted()).isOne();
+        assertThat(report.conflicts()).isOne();
+        assertThat(report.noLeads()).isOne();
+        assertThat(report.reasons()).isEqualTo(new JdbcEmailAlertStore.ConflictCounts(0, 1, 0, 0, 1));
+        assertThat(alerts.findProcessed(key("ambiguous")).orElseThrow().reasons().internal()).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM email_alert_observation", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT title FROM email_alert_lead", String.class)).isEqualTo("Java");
     }
 
     @Test
@@ -257,7 +276,7 @@ class GmailAlertImportPostgresTest {
         body("empty", SENDER, "text/html", "<p>Other template</p>");
         body("plain", SENDER, "text/plain", "Unstructured alert");
 
-        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 0, 3, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0));
+        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 0, 3, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
         assertThat(alerts.findProcessed(key("parsed")).orElseThrow().outcome()).isEqualTo(PARSED);
         assertThat(alerts.findProcessed(key("empty")).orElseThrow().outcome()).isEqualTo(NO_LEADS);
         assertThat(alerts.findProcessed(key("plain")).orElseThrow().outcome()).isEqualTo(UNSUPPORTED_MIME);
@@ -266,7 +285,7 @@ class GmailAlertImportPostgresTest {
 
         openMailbox();
         list(null, null, "parsed", "empty", "plain");
-        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
     }
 
     @Test
@@ -294,7 +313,7 @@ class GmailAlertImportPostgresTest {
                 LINKEDIN_HTML.replace("/comm/jobs/view/", "/jobs/view/"));
         body("wrong-indeed", SENDER, "text/html", LINKEDIN_HTML);
         body("lookalike", "LinkedIn Jobs <jobs-noreply@lınkedın.com>", "text/html", LINKEDIN_HTML);
-        assertThat(run(LINKEDIN)).isEqualTo(new GmailAlertImporter.Report(1, 4, 0, 4, 0, 2, 2, 0, 0, 2, 1, 1, 0, 0, 0, 0));
+        assertThat(run(LINKEDIN)).isEqualTo(new GmailAlertImporter.Report(1, 4, 0, 4, 0, 2, 2, 0, 0, 2, 1, 1, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
         assertThat(jdbc.queryForMap("""
                 SELECT external_id, canonical_url, title, company, location, state
                 FROM email_alert_lead WHERE provider_namespace='linkedin'

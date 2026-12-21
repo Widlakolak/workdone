@@ -35,27 +35,28 @@ public abstract class EmailAlertParser {
     public static final class CompletedAlert {
         private final String providerNamespace;
         private final Outcome outcome;
-        private final List<Lead> leads;
+        private final ParsedCards cards;
 
-        private CompletedAlert(String providerNamespace, Outcome outcome, List<Lead> leads) {
+        private CompletedAlert(String providerNamespace, Outcome outcome, ParsedCards cards) {
             this.providerNamespace = providerNamespace;
             this.outcome = outcome;
-            this.leads = leads;
+            this.cards = cards;
         }
 
         public String providerNamespace() { return providerNamespace; }
         public Outcome outcome() { return outcome; }
-        public List<Lead> leads() { return leads; }
+        public List<Lead> leads() { return cards.leads(); }
+        public int internalConflicts() { return cards.internalConflicts(); }
     }
 
     /** Use after successful fetch and mailbox checks. Null HTML means unsupported MIME. */
     public final Optional<CompletedAlert> parseCompleted(String senderAddress, String decodedHtml) {
         if (!acceptsSender(senderAddress)) return Optional.empty();
         if (decodedHtml == null || decodedHtml.length() > MAX_HTML_CHARS) {
-            return Optional.of(new CompletedAlert(providerNamespace, Outcome.UNSUPPORTED_MIME, List.of()));
+            return Optional.of(new CompletedAlert(providerNamespace, Outcome.UNSUPPORTED_MIME, ParsedCards.EMPTY));
         }
-        var leads = parseHtml(decodedHtml);
-        return Optional.of(new CompletedAlert(providerNamespace, leads.isEmpty() ? Outcome.NO_LEADS : Outcome.PARSED, leads));
+        var cards = parseHtml(decodedHtml);
+        return Optional.of(new CompletedAlert(providerNamespace, cards.leads().isEmpty() ? Outcome.NO_LEADS : Outcome.PARSED, cards));
     }
 
     /** Caller must supply the parsed sender address and decoded HTML MIME body. */
@@ -63,5 +64,9 @@ public abstract class EmailAlertParser {
         return parseCompleted(senderAddress, html).map(CompletedAlert::leads).orElseGet(List::of);
     }
 
-    abstract List<Lead> parseHtml(String html);
+    record ParsedCards(List<Lead> leads, int internalConflicts) {
+        static final ParsedCards EMPTY = new ParsedCards(List.of(), 0);
+    }
+
+    abstract ParsedCards parseHtml(String html);
 }

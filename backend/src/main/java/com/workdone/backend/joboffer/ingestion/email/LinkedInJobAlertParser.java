@@ -25,10 +25,10 @@ public final class LinkedInJobAlertParser extends EmailAlertParser {
     }
 
     @Override
-    List<Lead> parseHtml(String html) {
+    ParsedCards parseHtml(String html) {
         var links = Jsoup.parse(html).selectStream(TITLE)
                 .filter(link -> link.closest(CARD) != null).limit(MAX_LINKS + 1).toList();
-        if (links.size() > MAX_LINKS) return List.of();
+        if (links.size() > MAX_LINKS) return ParsedCards.EMPTY;
 
         var leads = new LinkedHashMap<String, Lead>();
         var conflicts = new HashSet<String>();
@@ -56,7 +56,7 @@ public final class LinkedInJobAlertParser extends EmailAlertParser {
                 conflicts.add(id);
             }
         }
-        return List.copyOf(leads.values());
+        return new ParsedCards(List.copyOf(leads.values()), conflicts.size());
     }
 
     private static String listingId(String href) {

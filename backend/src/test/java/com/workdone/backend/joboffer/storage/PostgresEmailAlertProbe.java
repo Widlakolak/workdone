@@ -5,6 +5,7 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.joboffer.ingestion.email.IndeedJobAlertParser;
 import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.Completion;
+import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.ConflictCounts;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.MessageKey;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.ProcessingResult;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -61,6 +62,8 @@ public final class PostgresEmailAlertProbe {
                 return;
             }
             probe.outcomesAndReplay();
+            probe.metadataAndHistory();
+            probe.identityCollisions();
             probe.concurrentMessages();
             probe.rollback();
             probe.existingIdentities();
@@ -98,22 +101,78 @@ public final class PostgresEmailAlertProbe {
                 .equals(new ProcessingResult(UNSUPPORTED_MIME, 0, 0, 0, 0, 0)), "Unsupported MIME got the wrong outcome");
 
         check(alerts.complete(key("synthetic-conflicting-lead"), alert(card(FIRST, "Java Engineer", "Other", "Warsaw")))
-                .result().equals(new ProcessingResult(PARSED, 1, 0, 0, 0, 1)), "Contradictory observation was accepted");
+                .result().equals(new ProcessingResult(PARSED, 1, 0, 0, 0, 1, new ConflictCounts(0, 0, 1, 0, 0))), "Contradictory observation was accepted");
         check(count("""
                 SELECT count(*) FROM email_alert_lead WHERE external_id=? AND canonical_url=? AND title='Java Engineer'
                 AND company='Demo' AND location='Warsaw' AND state='UNVERIFIED_INCOMPLETE'
                 """, FIRST, LISTING + FIRST) == 1, "Initial observation or canonical URL was lost");
     }
 
+    private void metadataAndHistory() {
+        String id = "09b9000000000010";
+        jdbc.update("""
+                INSERT INTO email_alert_lead(provider_namespace, external_id, canonical_url, title)
+                VALUES ('indeed', ?, ?, 'Java Engineer')
+                """, id, LISTING + id);
+        var company = alert(card(id, "Java Engineer", "Demo", ""));
+        check(alerts.complete(key("company"), company).result().duplicateCount() == 1, "Missing company");
+        check(count("""
+                SELECT count(*) FROM email_alert_lead WHERE external_id=? AND company='Demo' AND location IS NULL
+                    AND first_observed_at=last_observed_at
+                """, id) == 1, "First observation of historical lead");
+        var partial = alerts.complete(key("location"), alert(card(id, "Java Engineer", "Other", "Warsaw")));
+        check(partial.result().reasons().equals(new ConflictCounts(0, 0, 1, 0, 0)), "Company conflict");
+        for (String name : List.of("missing", "same")) {
+            var parsed = name.equals("missing") ? alert(card(id, "Java Engineer", null, null))
+                    : alert(card(id, "Java Engineer", "Demo", "Warsaw"));
+            check(alerts.complete(key(name), parsed).result().duplicateCount() == 1, "Compatible metadata");
+        }
+        var changed = alerts.complete(key("changed"), alert(card(id, "Kotlin", "Other", "Paris")));
+        check(changed.result().equals(new ProcessingResult(PARSED, 1, 0, 0, 0, 1,
+                new ConflictCounts(0, 1, 1, 1, 0))), "Reasons counted as separate leads");
+        var snapshot = jdbc.queryForMap("SELECT * FROM email_alert_lead WHERE external_id=?", id);
+        check(alerts.complete(key("changed"), company).equals(new Completion(false, changed.result()))
+                && snapshot.equals(jdbc.queryForMap("SELECT * FROM email_alert_lead WHERE external_id=?", id)),
+                "Replay changed history or counters");
+        check(count("""
+                SELECT count(*) FROM email_alert_lead l JOIN (
+                    SELECT provider_namespace, external_id, min(processed_at) AS first_seen, max(processed_at) AS last_seen
+                    FROM email_alert_observation JOIN email_alert_message USING (mailbox_key, message_id_sha256, parser_version)
+                    GROUP BY provider_namespace, external_id HAVING count(*)=5
+                ) o USING (provider_namespace, external_id)
+                WHERE external_id=? AND title='Java Engineer' AND company='Demo' AND location='Warsaw'
+                    AND first_observed_at=first_seen AND last_observed_at=last_seen AND last_seen>first_seen
+                """, id) == 1, "History, identity or metadata changed");
+        jdbc.update("UPDATE email_alert_lead SET last_observed_at='2100-01-01 UTC' WHERE external_id=?", id);
+        alerts.complete(key("older"), company);
+        check(count("SELECT count(*) FROM email_alert_lead WHERE external_id=? AND last_observed_at='2100-01-01 UTC'", id) == 1,
+                "Last observation moved backwards");
+    }
+
+    private void identityCollisions() {
+        String id = "09b9000000000011", other = "09b9000000000012";
+        jdbc.update("""
+                INSERT INTO email_alert_lead(provider_namespace, external_id, canonical_url, title)
+                VALUES ('indeed', ?, ?, 'Java Engineer')
+                """, id, LISTING + other);
+        var collision = alerts.complete(key("collision"), alert(card(id, "Java Engineer", "Demo", "Warsaw")
+                + card(other, "Java Engineer", "Demo", "Warsaw")));
+        check(collision.result().conflictCount() == 2 && collision.result().reasons().identity() == 2
+                && count("SELECT count(*) FROM email_alert_observation WHERE external_id IN (?, ?)", id, other) == 0
+                && count("SELECT count(*) FROM email_alert_lead WHERE external_id=? AND company IS NULL AND last_observed_at IS NULL", id) == 1,
+                "ID or URL collision attached to an unrelated lead");
+    }
+
     private void concurrentMessages() throws Exception {
         String id = "09b9000000000002";
-        var parsed = alert(card(id, "Concurrent lead", null, null));
         var start = new CountDownLatch(1);
         List<Future<Completion>> attempts = new ArrayList<>();
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             for (var message : List.of("synthetic-race-a", "synthetic-race-a", "synthetic-race-b")) {
                 attempts.add(workers.submit(() -> {
                     start.await();
+                    var parsed = message.endsWith("a") ? alert(card(id, "Concurrent lead", "Demo", ""))
+                            : alert(card(id, "Concurrent lead", "", "Warsaw"));
                     return alerts.complete(key(message), parsed);
                 }));
             }
@@ -127,26 +186,37 @@ public final class PostgresEmailAlertProbe {
                     && results.stream().mapToInt(ProcessingResult::duplicateCount).sum() == 1,
                     "Concurrent attempts did not complete two messages with one lead");
         }
-        check(count("SELECT count(*) FROM email_alert_lead WHERE external_id=? AND company IS NULL AND location IS NULL", id) == 1,
+        check(count("SELECT count(*) FROM email_alert_lead WHERE external_id=? AND company='Demo' AND location='Warsaw'", id) == 1
+                && count("SELECT count(*) FROM email_alert_observation WHERE external_id=?", id) == 2,
                 "Concurrent lead or optional fields were not saved correctly");
     }
 
     private void rollback() {
         var key = MessageKey.forGmail("fixture-rollback", "synthetic-alert-rollback", IndeedJobAlertParser.VERSION);
         String first = "09b9000000000003", second = "09b9000000000004";
-        var alert = alert(card(first, "First lead", null, null) + card(second, "Second lead", null, null));
+        String known = "09b9000000000013";
+        jdbc.update("""
+                INSERT INTO email_alert_lead(provider_namespace, external_id, canonical_url, title)
+                VALUES ('indeed', ?, ?, 'Known')
+                """, known, LISTING + known);
+        var alert = alert(card(known, "Known", "Demo", "Warsaw") + card(first, "First lead", null, null) + card(second, "Second lead", null, null));
         jdbc.execute("ALTER TABLE email_alert_message ADD CONSTRAINT fixture_reject_completion CHECK (mailbox_key <> 'fixture-rollback')");
         try {
             alerts.complete(key, alert);
             throw new AssertionError("Forced completion failure did not occur");
         } catch (DataIntegrityViolationException expected) {
             check(alerts.findProcessed(key).isEmpty(), "Failed completion remained processed");
+            check(count("SELECT count(*) FROM email_alert_observation WHERE mailbox_key=?", key.mailboxKey()) == 0
+                    && count("""
+                        SELECT count(*) FROM email_alert_lead WHERE external_id=? AND company IS NULL AND location IS NULL
+                        AND first_observed_at IS NULL AND last_observed_at IS NULL
+                        """, known) == 1, "History or enrichment survived rollback");
             check(count("SELECT count(*) FROM email_alert_lead WHERE external_id IN (?, ?)", first, second) == 0,
                     "Lead writes survived failed message completion");
         } finally {
             jdbc.execute("ALTER TABLE email_alert_message DROP CONSTRAINT fixture_reject_completion");
         }
-        check(alerts.complete(key, alert).equals(new Completion(true, new ProcessingResult(PARSED, 2, 2, 0, 0, 0))),
+        check(alerts.complete(key, alert).equals(new Completion(true, new ProcessingResult(PARSED, 3, 2, 1, 0, 0))),
                 "Failed message could not be retried");
     }
 
@@ -171,7 +241,7 @@ public final class PostgresEmailAlertProbe {
                 + card(split, "Split ownership", null, null) + card(ambiguous, "Ambiguous alias", null, null)
                 + card(wrongId, "Conflicting provider ID", null, null));
         check(alerts.complete(key("synthetic-full-offers"), parsed).result()
-                .equals(new ProcessingResult(PARSED, 5, 0, 0, 2, 3)), "Full offer identities or conflicts were misclassified");
+                .equals(new ProcessingResult(PARSED, 5, 0, 0, 2, 3, new ConflictCounts(3, 0, 0, 0, 0))), "Full offer identities or conflicts were misclassified");
         check(count("SELECT count(*) FROM offer_content_revision") == revisions
                 && count("SELECT count(*) FROM offer_url_alias") == aliases
                 && count("SELECT count(*) FROM offer_provider_identity") == providerKeys

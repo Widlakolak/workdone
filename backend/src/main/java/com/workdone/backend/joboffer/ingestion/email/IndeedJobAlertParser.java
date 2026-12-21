@@ -3,7 +3,6 @@ package com.workdone.backend.joboffer.ingestion.email;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,9 +20,9 @@ public final class IndeedJobAlertParser extends EmailAlertParser {
     }
 
     @Override
-    List<Lead> parseHtml(String html) {
+    ParsedCards parseHtml(String html) {
         var links = Jsoup.parse(html).select("h2 > a.strong-text-link[href]");
-        if (links.size() > MAX_LINKS) return List.of();
+        if (links.size() > MAX_LINKS) return ParsedCards.EMPTY;
 
         var leads = new LinkedHashMap<String, Lead>();
         var conflicts = new HashSet<String>();
@@ -54,7 +53,7 @@ public final class IndeedJobAlertParser extends EmailAlertParser {
                 conflicts.add(id);
             }
         }
-        return List.copyOf(new ArrayList<>(leads.values()));
+        return new ParsedCards(List.copyOf(leads.values()), conflicts.size());
     }
 
     private static String boundedText(Element element, int maxLength) {

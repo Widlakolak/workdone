@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
@@ -55,17 +56,34 @@ public class JdbcEmailAlertStore {
         }
     }
 
+    public record ConflictCounts(int identity, int title, int company, int location, int internal) {
+        public static final ConflictCounts NONE = new ConflictCounts(0, 0, 0, 0, 0);
+
+        public ConflictCounts plus(ConflictCounts other) {
+            return new ConflictCounts(identity + other.identity, title + other.title, company + other.company,
+                    location + other.location, internal + other.internal);
+        }
+    }
+
     public record ProcessingResult(Outcome outcome, int leadCount, int insertedCount, int duplicateCount,
-                                   int existingOfferCount, int conflictCount) {}
+                                   int existingOfferCount, int conflictCount, ConflictCounts reasons) {
+        public ProcessingResult(Outcome outcome, int leadCount, int insertedCount, int duplicateCount,
+                                int existingOfferCount, int conflictCount) {
+            this(outcome, leadCount, insertedCount, duplicateCount, existingOfferCount, conflictCount, ConflictCounts.NONE);
+        }
+    }
 
     public record Completion(boolean newlyProcessed, ProcessingResult result) {}
 
     public Optional<ProcessingResult> findProcessed(MessageKey key) {
         return jdbc.query("""
-                SELECT outcome, lead_count, inserted_count, duplicate_count, existing_offer_count, conflict_count
+                SELECT outcome, lead_count, inserted_count, duplicate_count, existing_offer_count, conflict_count,
+                       identity_conflict_count, title_change_count, company_conflict_count, location_conflict_count,
+                       internal_conflict_count
                 FROM email_alert_message WHERE mailbox_key=? AND message_id_sha256=? AND parser_version=?
                 """, (rs, row) -> new ProcessingResult(Outcome.valueOf(rs.getString(1)), rs.getInt(2), rs.getInt(3),
-                rs.getInt(4), rs.getInt(5), rs.getInt(6)), key.mailboxKey(), key.messageIdSha256(), key.parserVersion())
+                rs.getInt(4), rs.getInt(5), rs.getInt(6), new ConflictCounts(rs.getInt(7), rs.getInt(8),
+                rs.getInt(9), rs.getInt(10), rs.getInt(11))), key.mailboxKey(), key.messageIdSha256(), key.parserVersion())
                 .stream().findFirst();
     }
 
@@ -75,9 +93,13 @@ public class JdbcEmailAlertStore {
         var prior = findProcessed(key);
         if (prior.isPresent()) return new Completion(false, prior.get());
 
+        var observedAt = jdbc.queryForObject("SELECT statement_timestamp()", OffsetDateTime.class);
         int inserted = 0, duplicates = 0, existingOffers = 0, conflicts = 0;
+        var reasons = new ConflictCounts(0, 0, 0, 0, alert.internalConflicts());
         for (var lead : alert.leads()) {
-            switch (storeLead(alert.providerNamespace(), lead)) {
+            var result = storeLead(key, alert.providerNamespace(), lead, observedAt);
+            reasons = reasons.plus(result.reasons());
+            switch (result.outcome()) {
                 case INSERTED -> inserted++;
                 case DUPLICATE -> duplicates++;
                 case EXISTING_OFFER -> existingOffers++;
@@ -86,18 +108,21 @@ public class JdbcEmailAlertStore {
         }
         jdbc.update("""
                 INSERT INTO email_alert_message (mailbox_key, message_id_sha256, parser_version, outcome,
-                    lead_count, inserted_count, duplicate_count, existing_offer_count, conflict_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    lead_count, inserted_count, duplicate_count, existing_offer_count, conflict_count, processed_at,
+                    identity_conflict_count, title_change_count, company_conflict_count, location_conflict_count,
+                    internal_conflict_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, key.mailboxKey(), key.messageIdSha256(), key.parserVersion(), alert.outcome().name(),
-                alert.leads().size(), inserted, duplicates, existingOffers, conflicts);
+                alert.leads().size(), inserted, duplicates, existingOffers, conflicts, observedAt,
+                reasons.identity(), reasons.title(), reasons.company(), reasons.location(), reasons.internal());
         return new Completion(true, new ProcessingResult(alert.outcome(), alert.leads().size(), inserted,
-                duplicates, existingOffers, conflicts));
+                duplicates, existingOffers, conflicts, reasons));
     }
 
-    private LeadResult storeLead(String providerNamespace, Lead lead) {
+    private LeadResult storeLead(MessageKey key, String providerNamespace, Lead lead, OffsetDateTime observedAt) {
         var identity = Objects.requireNonNull(OfferIdentity.of(lead.sourceUrl(), providerNamespace, lead.externalId()));
         var offerMatch = offers.inspectIdentity(identity);
-        if (offerMatch == JdbcOfferStore.IdentityMatch.CONFLICT) return LeadResult.CONFLICT;
+        if (offerMatch == JdbcOfferStore.IdentityMatch.CONFLICT) return LeadResult.COLLISION;
 
         var known = jdbc.query("""
                 SELECT provider_namespace, external_id, canonical_url, title, company, location FROM email_alert_lead
@@ -105,30 +130,55 @@ public class JdbcEmailAlertStore {
                 """, (rs, row) -> new StoredLead(new OfferIdentity(rs.getString(3), rs.getString(1), rs.getString(2)),
                 rs.getString(4), rs.getString(5), rs.getString(6)), identity.namespace(), identity.externalId(),
                 identity.canonicalUrl());
-        if (known.size() > 1 || !known.isEmpty() && !known.getFirst().matches(identity, lead)) {
-            return LeadResult.CONFLICT;
+        if (known.size() > 1 || !known.isEmpty() && !known.getFirst().identity().equals(identity)) {
+            return LeadResult.COLLISION;
         }
-        if (offerMatch == JdbcOfferStore.IdentityMatch.EXISTING) return LeadResult.EXISTING_OFFER;
-        if (!known.isEmpty()) return LeadResult.DUPLICATE;
-
+        boolean existingOffer = offerMatch == JdbcOfferStore.IdentityMatch.EXISTING;
+        LeadResult result;
+        if (known.isEmpty()) {
+            if (existingOffer) return LeadResult.EXISTING_OFFER;
+            jdbc.update("""
+                    INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title, company,
+                        location, first_observed_at, last_observed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, identity.namespace(), identity.externalId(), identity.canonicalUrl(), lead.title(),
+                    lead.company(), lead.location(), observedAt, observedAt);
+            result = LeadResult.INSERTED;
+        } else {
+            jdbc.update("""
+                    UPDATE email_alert_lead SET company=COALESCE(company, ?), location=COALESCE(location, ?),
+                        first_observed_at=COALESCE(first_observed_at, ?), last_observed_at=GREATEST(last_observed_at, ?)
+                    WHERE provider_namespace=? AND external_id=?
+                    """, lead.company(), lead.location(), observedAt, observedAt, identity.namespace(), identity.externalId());
+            var reasons = known.getFirst().conflicts(lead);
+            result = reasons.equals(ConflictCounts.NONE)
+                    ? (existingOffer ? LeadResult.EXISTING_OFFER : LeadResult.DUPLICATE)
+                    : new LeadResult(LeadOutcome.CONFLICT, reasons);
+        }
         jdbc.update("""
-                INSERT INTO email_alert_lead (provider_namespace, external_id, canonical_url, title, company, location)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, identity.namespace(), identity.externalId(), identity.canonicalUrl(), lead.title(), lead.company(),
-                lead.location());
-        return LeadResult.INSERTED;
+                INSERT INTO email_alert_observation (mailbox_key, message_id_sha256, parser_version, provider_namespace, external_id)
+                VALUES (?, ?, ?, ?, ?)
+                """, key.mailboxKey(), key.messageIdSha256(), key.parserVersion(), identity.namespace(), identity.externalId());
+        return result;
     }
 
-    private enum LeadResult { INSERTED, DUPLICATE, EXISTING_OFFER, CONFLICT }
+    private enum LeadOutcome { INSERTED, DUPLICATE, EXISTING_OFFER, CONFLICT }
+
+    private record LeadResult(LeadOutcome outcome, ConflictCounts reasons) {
+        static final LeadResult INSERTED = new LeadResult(LeadOutcome.INSERTED, ConflictCounts.NONE);
+        static final LeadResult DUPLICATE = new LeadResult(LeadOutcome.DUPLICATE, ConflictCounts.NONE);
+        static final LeadResult EXISTING_OFFER = new LeadResult(LeadOutcome.EXISTING_OFFER, ConflictCounts.NONE);
+        static final LeadResult COLLISION = new LeadResult(LeadOutcome.CONFLICT, new ConflictCounts(1, 0, 0, 0, 0));
+    }
 
     private record StoredLead(OfferIdentity identity, String title, String company, String location) {
-        boolean matches(OfferIdentity incomingIdentity, Lead lead) {
-            return identity.equals(incomingIdentity) && title.equals(lead.title())
-                    && compatible(company, lead.company()) && compatible(location, lead.location());
+        ConflictCounts conflicts(Lead lead) {
+            return new ConflictCounts(0, title.equals(lead.title()) ? 0 : 1,
+                    conflict(company, lead.company()), conflict(location, lead.location()), 0);
         }
 
-        private static boolean compatible(String previous, String incoming) {
-            return previous == null || incoming == null || previous.equals(incoming);
+        private static int conflict(String previous, String incoming) {
+            return previous != null && incoming != null && !previous.equals(incoming) ? 1 : 0;
         }
     }
 }

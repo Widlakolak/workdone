@@ -52,7 +52,14 @@ class NfjLeadHandoffPostgresTest {
         Flyway.configure().dataSource(DB.getDataSource()).target("27").load().migrate();
         insertLead("before-migration");
         DB.update("INSERT INTO email_alert_message VALUES ('test', repeat('a',64), 2, 'PARSED', 1, 1, 0, 0, 0)");
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).target("28").load().migrate().migrationsExecuted).isOne();
+        var lead = DB.queryForMap("SELECT * FROM email_alert_lead");
+        var message = DB.queryForMap("SELECT * FROM email_alert_message");
         assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isOne();
+        assertThat(DB.queryForMap("SELECT * FROM email_alert_lead")).containsAllEntriesOf(lead)
+                .containsEntry("first_observed_at", null).containsEntry("last_observed_at", null);
+        assertThat(DB.queryForMap("SELECT * FROM email_alert_message")).containsAllEntriesOf(message);
+        assertThat(DB.queryForObject("SELECT count(*) FROM email_alert_observation", Integer.class)).isZero();
         DB.update("INSERT INTO configuration_revision(revision,settings) VALUES (1,'{}')");
         DB.update("INSERT INTO active_configuration(revision) VALUES (1)");
         DB.update("INSERT INTO candidate_profile_version(version,facts) VALUES (1,'{}')");

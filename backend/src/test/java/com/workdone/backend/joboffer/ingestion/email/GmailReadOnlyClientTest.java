@@ -138,7 +138,7 @@ class GmailReadOnlyClientTest {
         });
         var report = GmailImportPass.importOnce(new GmailAlertImporter(client, store), parser, tokenFile(SCOPE),
                 "synthetic", temp.resolve("cursor"));
-        assertThat(report).isEqualTo(new GmailAlertImporter.Report(1, 1, 0, 1, 0, 0, 1, 0, 0, 4, 0, 4, 0, 0, 0, 0));
+        assertThat(report).isEqualTo(new GmailAlertImporter.Report(1, 1, 0, 1, 0, 0, 1, 0, 0, 4, 0, 4, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
         server.verify();
     }
 
