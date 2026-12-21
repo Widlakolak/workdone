@@ -26,6 +26,47 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 class OfferRequirementsTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"Wymagania: Nie wymagamy Java, Kotlin ani SQL.",
+            "Requirements: We do not require Java, Kotlin or SQL.",
+            "Requirements: No Java, Kotlin and SQL required.",
+            "Requirements: Java, Kotlin and SQL are not required.",
+            "Wymagania: Java, Kotlin i SQL nie są wymagane."})
+    void reviewNegatedList(String text) {
+        assertThat(requirements(text).skills()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Nie wymagamy Java, Kotlin ani SQL, ale wymagamy Spring Boot.",
+            "We do not require Java, Kotlin or SQL, but Spring Boot is required.",
+            "Java, Kotlin and SQL are not required but Spring Boot is."})
+    void endsListNegationAtContrast(String text) {
+        assertThat(requirements("Requirements: " + text).skills())
+                .extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("SPRING_BOOT"), REQUIRED));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Requirements: Java, Kotlin and Python are nice to have.",
+            "Requirements: Preferably Java, Kotlin and Python.",
+            "Wymagania: Mile widziane Java, Kotlin i Python.",
+            "Wymagania: Java, Kotlin i Python są mile widziane."})
+    void reviewPreferredList(String text) {
+        var result = requirements(text);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("JAVA"), PREFERRED), tuple(List.of("KOTLIN"), PREFERRED),
+                        tuple(List.of("PYTHON"), PREFERRED));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Java 17+ and Spring Boot.", "Spring Boot oraz Java 17+."})
+    void reviewUncertainVersion(String text) {
+        var result = requirements("Requirements: " + text);
+        assertThat(result.skills()).extracting(OfferRequirements.Skill::alternatives, OfferRequirements.Skill::strength)
+                .containsExactly(tuple(List.of("SPRING_BOOT"), REQUIRED));
+        assertThat(result.ambiguous()).containsExactly("line-1");
+    }
+
     @Test
     void mindbox() {
         var result = requirements("""
@@ -224,7 +265,8 @@ class OfferRequirementsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"React or Python and XML, with willingness to learn the other area.",
-            "(Java and Spring Boot) or (Python and Django).", "(Java + Spring Boot) or (Python + Django).", "Java 8-17.", "Java 17...", "Java 17+.",
+            "(Java and Spring Boot) or (Python and Django).", "(Java + Spring Boot) or (Python + Django).", "Java 17+ and Spring Boot or Kotlin.",
+            "(Java 17+ and Spring Boot) or (Python and Django).", "Java 8-17.", "Java 17...", "Java 17+.",
             "Python lub C# oraz SQL.", "Znajomość React albo doświadczenie z Pythonem i XML.",
             "React or\nPython and XML.",
             "REST/GraphQL APIs.", "Python or an unfamiliar runtime.", "English B2 or Python.", "Python/unknown.",

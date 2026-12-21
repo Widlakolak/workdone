@@ -42,6 +42,16 @@ class QualificationTest {
     }
 
     @Test
+    void negativeEvidenceCannotExcludeOnNegatedOrPreferredLists() {
+        var negative = skill("Kotlin", Context.SELF_REPORTED, null, "brak doświadczenia");
+        for (String text : List.of("Nie wymagamy Java, Kotlin ani SQL.", "Kotlin, Java and SQL are nice to have.")) {
+            var result = evaluate(text, negative);
+            assertThat(result.confirmedIncompatibility()).isFalse();
+            assertThat(result.mandatoryUncertainty()).isFalse();
+        }
+    }
+
+    @Test
     void requiresPracticeForMandatoryTechnologyAndUsesTheStrongestAdequateFact() {
         var basic = skill("Java", Context.SELF_REPORTED, null, "basic");
         for (var claim : List.of(basic, new Course("Java", null, null, null),

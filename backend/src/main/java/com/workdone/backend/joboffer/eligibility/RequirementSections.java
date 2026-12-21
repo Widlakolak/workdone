@@ -16,8 +16,8 @@ public final class RequirementSections {
     private static final Pattern PREFER = term("preferred|preferably|a plus|nice[ -]to[ -]have|desirable|welcome|optional|an advantage|"
             + "mile widzian\\p{L}*|preferowan\\p{L}*|atut\\p{L}*|chetnie rozwazymy");
     private static final Pattern REQUIRE = term("required|must have|must know|at least|minimum|wymagan\\p{L}*|co najmniej|minimalnie");
-    private static final Pattern NEGATION = term("not required|no .* required|do not require|not necessary|"
-            + "niewymagan\\p{L}*|nie wymagamy|nie jest wymagan\\p{L}*|bez wymaganego");
+    private static final Pattern NEGATION = term("not required|no .* required|do not require|don't require|not necessary|"
+            + "niewymagan\\p{L}*|nie wymagamy|nie (?:jest |sa )?wymagan\\p{L}*|bez wymaganego");
 
     private static final Pattern AGENT_INSTRUCTION = term("ignore (?:all |the )?(?:previous |prior |above )?instructions|"
             + "(?:reveal|override|print) (?:your|the) (?:system|developer) (?:prompt|message)|"

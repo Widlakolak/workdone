@@ -451,16 +451,26 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
                 .anyMatch(value -> MatchingVocabulary.skills(value).isEmpty() && MatchingVocabulary.roles(value).isEmpty());
     }
 
+    private static final Pattern CONTRAST = Pattern.compile("\\(|\\)|,? +(?:but|ale|natomiast|lecz) +");
     private static final Pattern BOUNDARY = Pattern.compile(
-            "\\(|\\)|,? +(?:plus|do tego|dodatkowo|\\+) +|, *(?:(?:and|oraz) +)?| +(?:but|ale|natomiast|and|oraz|i) +");
+            "\\(|\\)|,? +(?:plus|do tego|dodatkowo|\\+) +|, *(?:(?:and|oraz) +)?| +(?:and|oraz|i) +");
     private static final Pattern FULL_STACK = pattern("full ?stack(?: development| engineering)?");
 
     // Split only at the outer level. An unmarked "A or B and C" has no safe flat interpretation.
     private static List<String> requirementClauses(String part) {
+        // A modifier after "but" cannot decide the scope of a preceding list.
+        var clauses = new ArrayList<String>();
+        for (String segment : splitOuter(part, CONTRAST)) {
+            for (String clause : splitOuter(segment, BOUNDARY)) clauses.add(unwrap(clause));
+        }
+        return clauses;
+    }
+
+    private static List<String> splitOuter(String part, Pattern separators) {
         var clauses = new ArrayList<String>();
         int depth = 0;
         int start = 0;
-        var boundary = BOUNDARY.matcher(part);
+        var boundary = separators.matcher(part);
         while (boundary.find()) {
             String token = boundary.group();
             if (token.equals("(")) { depth++; continue; }
@@ -469,12 +479,12 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             String left = part.substring(start, boundary.start()).strip();
             String right = part.substring(boundary.end()).strip();
             if (left.isEmpty() || right.isEmpty() || right.matches("^(?:or|lub|albo)\\b.*")) continue;
-            if (independent(left, right, token.strip())) {
-                clauses.add(unwrap(left));
+            if (separators == CONTRAST || independent(left, right, token.strip())) {
+                clauses.add(left);
                 start = boundary.end();
             }
         }
-        clauses.add(unwrap(part.substring(start).strip()));
+        clauses.add(part.substring(start).strip());
         return clauses;
     }
 
@@ -506,20 +516,19 @@ public record OfferRequirements(List<Role> roles, Seniority seniority, boolean s
             }
             return false;
         }
-        if (separator.matches("but|ale|natomiast")) return true;
-        if (comma && (UNCERTAIN_VERSION.matcher(left).find() || UNCERTAIN_VERSION.matcher(right).find()
-                || left.contains("/") && hasSlashOutsideAlias(left, skillHits(left))
+        // "not required" also matches the positive keyword. Only an independent
+        // positive marker on the other side can override a list-wide modifier.
+        boolean requiredLeft = !negated(left) && explicitlyRequired(left);
+        boolean requiredRight = !negated(right) && explicitlyRequired(right);
+        if (negated(left) || negated(right)) return requiredLeft || requiredRight;
+        if (negated(left + " " + right)) return false;
+        if (strength(left, Section.NONE) == PREFERRED || strength(right, Section.NONE) == PREFERRED)
+            return requiredLeft || requiredRight || right.startsWith("optional ");
+        if (UNCERTAIN_VERSION.matcher(left).find() || UNCERTAIN_VERSION.matcher(right).find())
+            return true;
+        if (comma && (left.contains("/") && hasSlashOutsideAlias(left, skillHits(left))
                 || right.contains("/") && hasSlashOutsideAlias(right, skillHits(right)))) return true;
-        if (!comma && !explicitlyRequired(left) && !explicitlyRequired(right)
-                && strength(right, Section.NONE) == PREFERRED && !right.startsWith("optional ")) return false;
-        if (!comma && negated(left + " " + right) && !explicitlyRequired(left) && !explicitlyRequired(right))
-            return false;
-        if (negated(left) || negated(right)) {
-            // A trailing "not required" may qualify the entire list.
-            return comma && negated(left) || explicitlyRequired(left) && explicitlyRequired(right);
-        }
-        if (strength(left, Section.NONE) != strength(right, Section.NONE))
-            return comma || explicitlyRequired(left) || explicitlyRequired(right) || right.startsWith("optional ");
+        if (requiredLeft != requiredRight) return true;
         return hasLocalModifier(right) && !skillHits(left).isEmpty();
     }
 
