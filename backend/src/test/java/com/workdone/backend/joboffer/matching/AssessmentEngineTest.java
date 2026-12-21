@@ -441,6 +441,46 @@ class AssessmentEngineTest {
         assertThat(excluded.qualification()).isNull();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "employer | Indeed estimate: 10-15k PLN gross per month UoP | SALARY_MINIMUM_MET | ELIGIBLE | true",
+            "none     | Indeed estimate: 10-15k PLN gross per month UoP | SALARY_INCOMPARABLE | REVIEW_REQUIRED | false",
+            "provider | Estimated salary: 5-7k PLN gross per month UoP | SALARY_MINIMUM_MET | ELIGIBLE | true",
+            "provider | Salary: 10-15k PLN gross per month UoP | SALARY_MINIMUM_MET | ELIGIBLE | true"
+    })
+    void salaryEvidenceControlsInstantRouting(String source, String description, Eligibility.Reason reason,
+                                              Eligibility.Outcome outcome, boolean instant) {
+        var base = backend(true, List.of());
+        var settings = base.settings();
+        var minimum = new Money(new BigDecimal("10000"), "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT);
+        var preferences = new Preferences(settings.preferences().location(), new Remuneration(minimum, null, false, null),
+                settings.preferences().experience(), settings.preferences().operations());
+        var profile = new AssessmentEngine.Profile(base.revision(), new SearchProfile.Settings(settings.schemaVersion(),
+                settings.displayName(), settings.enabled(), settings.priority(), settings.roles(), settings.criteria(), preferences));
+        var metadata = new SourceMetadata("Poland", null, "REMOTE", List.of("UoP"), "Senior", null, null,
+                null, null, new Opportunity(Opportunity.Type.EMPLOYMENT, Opportunity.Origin.EMPLOYER_BOARD_CLASSIFIED, null));
+        if (source.equals("employer")) {
+            var pay = new SourceMetadata.Pay(minimum.amount(), new BigDecimal("15000"), "PLN", "month", "UoP");
+            var salary = new SourceMetadata.Compensation(SourceMetadata.CompensationKind.SALARY, "Salary", "month", pay);
+            metadata = metadata.withEmployerPosting(new SourceMetadata.EmployerPosting("board", "ats", null, null,
+                    null, null, null, null, null, List.of(salary), "10000-15000 PLN brutto miesięcznie UoP"));
+        }
+        var offer = job("Senior Java Backend Developer", description + "\nRequirements:\nJava and Spring Boot.")
+                .withSourceMetadata(metadata);
+        if (source.equals("provider")) {
+            offer = offer.withRawSalary(Map.of("salaryMin", "10000", "salaryMax", "15000", "salaryCurrency", "PLN",
+                    "salaryBasis", "gross", "salaryPeriod", "month", "salaryContract", "UoP"));
+        }
+        var result = engine.evaluate(offer, context(List.of(profile), withJavaDuration())).primary();
+        var salary = result.findings().stream().filter(f -> f.dimension() == Eligibility.Dimension.SALARY)
+                .findFirst().orElseThrow();
+        assertThat(salary.reason()).isEqualTo(reason);
+        assertThat(salary.outcome()).isEqualTo(outcome);
+        assertThat(result.eligibility()).isEqualTo(outcome);
+        assertThat(result.band() == MatchingBand.INSTANT).isEqualTo(instant);
+        assertThat(result.restrictions().instant()).isEqualTo(instant);
+    }
+
     @Test
     void selectsProvenWorkAndSalaryAlternativesWithPinnedExchangeRates() {
         var base = backend(true, List.of());

@@ -269,6 +269,13 @@ public final class RemunerationParser {
         if (text.status == Status.INVALID) return new Parsed(Status.INVALID, fields.alternatives);
         var result = new ArrayList<Range>();
         var remaining = new ArrayList<>(text.alternatives);
+        // Szacunek dla tej samej umowy nie zmienia kompletnych widełek podanych przez źródło.
+        remaining.removeIf(detail -> Boolean.TRUE.equals(detail.estimated) && fields.alternatives.stream()
+                .anyMatch(field -> (field.source == Source.EMPLOYER_COMPENSATION || field.source == Source.PROVIDER_FIELDS)
+                        && !Boolean.TRUE.equals(field.estimated) && field.contract != null
+                        && compatible(field.contract, detail.contract)
+                        && field.minimum != null && field.maximum != null && field.currency != null
+                        && field.period != null && field.basis != null && (field.basis != Basis.INVOICE || field.vat != null)));
         for (var field : fields.alternatives) {
             var matches = remaining.stream().filter(t -> matchesAmount(field, t)
                     && compatible(field.contract, t.contract)).toList();
