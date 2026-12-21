@@ -427,7 +427,7 @@ Bez migracji, zmian aktywnego profilu i przeliczania historii.
 
 C08 - 10B.R-C wykonano offline na podstawie 15G. Nowe oceny używają
 structured-v10 i pl-en-v8. Bez przeliczania historii i zmian profilu v4.
-C09 i C10 wykorzystają normalizację do geografii i wynagrodzenia.
+C09 wykorzystuje normalizację do geografii. Wynagrodzenie pozostaje w C10.
 
 #### 10B.R - kryteria techniczne po analizie statycznej 15E
 
@@ -1421,6 +1421,29 @@ Priorytety proponowane. Następny etap 15F.4.8 - geografia i tryb pracy.
 
 #### 15F.4.8 - Geografia i tryb pracy
 
+C09 - 10B.R-D wykonano offline na podstawie 15F.4.8 i 15G.
+Nowe oceny używają structured-v11 i pl-en-v8. Profil v4, progi,
+format JSON i historia ocen pozostają bez zmian.
+
+- Zgodne zakresy kandydata Europe i Poland dają Poland. Rozłączne
+  lub częściowo pokrywające się listy krajów wymagają weryfikacji.
+- Jobicy i Remotive przekazują zakres kandydata. Headquarters w RSS
+  opisuje firmę. Lokalizacja z karty NFJ w Gmailu służy do prezentacji
+  oferty. Sama nie potwierdza kraju kandydata ani adresu biura.
+- Limity dotyczą dni. Wizyty mają osobną jednostkę. Proporcja 80/20
+  wymaga kierunku i jawnej liczby dni w tygodniu lub miesiącu.
+  Bez pełnych dni parser nie zaokrągla wyniku.
+- Opcjonalne spotkanie nie usuwa obowiązkowych dni. Początkowy
+  onsite nadal podlega ocenie według v4. Tryb docelowy pozostaje
+  w faktach oferty. Konflikt fully remote z obowiązkowymi dniami
+  blokuje INSTANT.
+- Not fully remote i not 100% remote wykluczają pełną zdalność.
+  Przy ogólnym REMOTE hybrydę potwierdza jawna deklaracja hybrydy
+  lub obowiązek pracy w biurze. Bez takiego dowodu tryb pozostaje
+  UNKNOWN. No office attendance required nie wymusza hybrydy.
+
+Ustalenia diagnostyki przed C09
+
 Analiza statyczna Geography z wdrożonego 1b1c1940. Zachować osobne
 employerLocation, candidateLocation, officeLocation, zakresy ISO/EU/
 EEA/Europe/EMEA, negacje, alternatywy trybów, jednostki DAYS/VISITS,
@@ -1573,7 +1596,7 @@ i istniejące PR, aby nie powielać już wykonanych zmian.
 | 10B.R-A | TXT-01-05, VOC-01-05, REQ-01-05 (R1/R4/R6) | Normalizacja, słownik i niezależność klauzul; fundament B/C. Najpierw odtworzyć Mindbox. |
 | 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Wykonano offline w C07. Zakres stażu, języki i wykształcenie bez zmiany polityki kwalifikacji. |
 | 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Wykonano offline w C08 z regresją C06-C07. |
-| 10B.R-D | GEO-01-06 | Pochodzenie lokalizacji, zakres i obecność w biurze; korzysta z segmentacji A. |
+| 10B.R-D | GEO-01-06 | Wykonano offline w C09. Lokalizacja kandydata, tryb pracy i obecność w biurze. |
 | 10B.R-E | SAL-01-06 | Pochodzenie, porównywalność i alternatywy wynagrodzenia; korzysta z segmentacji A. |
 
 Kolejność A -> B/C -> D/E jest proponowana; D/E mogą być niezależne
@@ -2560,7 +2583,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C06 | 10B.R-A normalizacja, słownik, wymagania i alternatywy | Wykonano offline, zakres i ograniczenia w 10B.R-A | Wysoki |
 | C07 | 10B.R-B doświadczenie, język, edukacja | Wykonano offline, zakres i ograniczenia w 10B.R-B | Średni |
 | C08 | 10B.R-C seniority, role i applicability | Wykonano offline. Regresje C06-C07, konflikty i role spoza profilu. | Wysoki |
-| C09 | 10B.R-D geografia | C06; scope, hybryda, UNKNOWN, HQ nie jest eligibility | Średni |
+| C09 | 10B.R-D geografia | Wykonano offline. Regresje C06-C08, 09B, eligibility i INSTANT. | Średni |
 | C10 | 10B.R-E wynagrodzenie | C06; waluta, okres, podstawa, kontrakt, brak danych | Wysoki |
 | C11 | GM01-GM05 jakość leadów i obserwowalność Gmail | PG17; monotoniczne uzupełnianie, dedup, historia | Wysoki |
 | C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |

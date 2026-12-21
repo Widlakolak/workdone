@@ -619,6 +619,13 @@ class AssessmentEngineTest {
         var body = "Requirements:\nJava and Spring Boot\n3 years of commercial experience with Java.";
         var offer = job("Senior Java Backend Developer", body);
         var eligible = engine.evaluate(offer, context).primary();
+        var narrowed = engine.evaluate(offer.withRawDescription("Candidate location: Europe\n" + body), context).primary();
+        assertThat(narrowed.band()).isEqualTo(MatchingBand.INSTANT);
+        var conflict = engine.evaluate(offer.withRawDescription("This role is fully remote.\n"
+                + "Mandatory 2 days in office per week.\n" + body), context).primary();
+        assertThat(conflict.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(conflict.restrictions().instant()).isFalse();
+        assertThat(conflict.band()).isNotEqualTo(MatchingBand.INSTANT);
         var review = engine.evaluate(offer.withSourceMetadata(null).withRawDescription("Fully remote.\n" + body), context).primary();
         assertThat(review.matchingScore()).isEqualTo(eligible.matchingScore()).isEqualTo(95);
         assertThat(review.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
