@@ -22,7 +22,7 @@ class EligibilityEvaluatorTest {
     private static final EligibilityEvaluator.Context TODAY = new EligibilityEvaluator.Context(LocalDate.of(2026, 6, 15), null, 7);
 
     @ParameterizedTest
-    @CsvSource({"Worldwide", "Europe", "European Union", "EEA", "EU", "Polska", "'Denmark, Poland or Sweden'"})
+    @CsvSource({"Worldwide", "EMEA", "Europe", "European Union", "EEA", "EU", "Polska", "'Denmark, Poland or Sweden'"})
     void admitsConfiguredHomeInConfirmedScope(String scope) {
         var result = evaluate(remote(scope, ""), policy(null, null));
         assertThat(result.outcome()).isEqualTo(ELIGIBLE);
@@ -31,7 +31,7 @@ class EligibilityEvaluatorTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"US only", "Stany Zjednoczone", "Worldwide except Poland", "Germany / France"})
+    @CsvSource({"US only", "Stany Zjednoczone", "Worldwide except Poland", "Europe excluding Poland", "Germany / France"})
     void rejectsConfirmedScopeWithoutHomeEvenForAttractiveOffer(String scope) {
         var result = evaluate(remote(scope, "Technical match 100").withMatchingScore(100.0).withPriorityScore(100.0), policy(null, null));
         assertThat(result.outcome()).isEqualTo(EXCLUDED);
@@ -286,7 +286,8 @@ class EligibilityEvaluatorTest {
         var explicitConflict = evaluate(remote("EU", "100% remote\nOffice: Warsaw\n3 days per week onsite"), policy);
         assertThat(explicitConflict.findings()).extracting(Eligibility.Finding::reason).contains(MODE_CONFLICT);
         var initial = evaluate(remote("EU", "Początkowo stacjonarnie, następnie zdalnie.\nBiuro: Łódź"), policy);
-        assertThat(initial.work().modes()).containsExactly(WorkMode.ONSITE);
+        assertThat(initial.work().modes()).containsExactly(WorkMode.REMOTE);
+        assertThat(initial.outcome()).isEqualTo(EMERGENCY_ONLY);
         var listing = hybrid("Minimum 2 dni tygodniowo").withSourcePlatform("SOLID_JOBS")
                 .withSourceMetadata(new SourceMetadata(null, null, "hybrid", null, null, null, null, null,
                         new SourceMetadata.ListingDetails(null, List.of("Warsaw", "Berlin"), null, null, null, null)));
@@ -408,6 +409,124 @@ class EligibilityEvaluatorTest {
                 new Criteria(null, null, null, List.of("tail")), preferences);
         assertThat(EligibilityEvaluator.evaluate(offer, excluded, TODAY).outcome()).isEqualTo(EXCLUDED);
         assertThat(EligibilityEvaluator.evaluate(offer, allowed, TODAY).outcome()).isEqualTo(ELIGIBLE);
+    }
+
+    @Test
+    void keepsTravelAndTimeZoneIndependentOfOfficeOptions() {
+        var result = evaluate(remote("EU", "Remote or hybrid\nHybrid option: 4 days per week onsite\n"
+                + "Business travel required.\nTime zone: CET"), geographyPolicy());
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason)
+                .contains(TRAVEL_REVIEW, TIME_ZONE_REVIEW).doesNotContain(OFFICE_DAYS_EXCEEDED);
+        assertThat(result.instantAllowed()).isFalse();
+        var shared = evaluate(remote("EU", "Remote or hybrid\nHybrid option:\nOffice: Warsaw\n"
+                + "4 days per week onsite for everyone"), geographyPolicy());
+        assertThat(shared.outcome()).isEqualTo(EXCLUDED);
+    }
+
+    @Test
+    void gmailNfjCardLocationDoesNotConfirmOfficeOrCandidateScope() {
+        var lead = remote(null, "").withSourcePlatform("nofluffjobs").withProvenance(JobOfferRecord.Provenance.PROVIDER);
+        var remote = evaluate(lead.withLocation("Remote: Poland"), geographyPolicy());
+        assertThat(remote.work().candidateLocation()).isNull();
+        assertThat(remote.instantAllowed()).isFalse();
+        var hybrid = evaluate(lead.withLocation("Warsaw").withRawDescription("2 days in office per week")
+                .withSourceMetadata(SourceMetadata.reported(null, "HYBRID", null, null, null)), geographyPolicy());
+        assertThat(hybrid.work().officeLocation()).isNull();
+        assertThat(hybrid.instantAllowed()).isFalse();
+    }
+
+    @Test
+    void preservesRssHeadquartersWithoutInferringCandidateCountry() {
+        var result = evaluate(remote(null, "<p>Headquarters: Germany</p><p>Office: Warsaw</p>")
+                .withSourcePlatform("WeWorkRemotely"), geographyPolicy());
+        assertThat(result.work().employerLocation()).isEqualTo("Germany");
+        assertThat(result.work().officeLocation()).isEqualTo("Warsaw");
+        assertThat(result.work().candidateLocation()).isNull();
+        assertThat(result.instantAllowed()).isFalse();
+    }
+
+    @Test
+    void narrowsCandidateRegionWithoutMergingIncompatibleSources() {
+        var result = evaluate(remote("Europe", "Candidate location: Poland"), policy(null, null));
+        assertThat(result.outcome()).isEqualTo(ELIGIBLE);
+        assertThat(result.instantAllowed()).isTrue();
+        assertThat(evaluate(remote("Europe", "Candidate location: Germany"), policy(null, null)).outcome()).isEqualTo(EXCLUDED);
+        for (String text : List.of("Candidate location: Poland, France", "Remote from Poland, France")) {
+            var partial = evaluate(remote("Germany, Poland", text), policy(null, null));
+            assertThat(partial.outcome()).isEqualTo(REVIEW_REQUIRED);
+            assertThat(partial.instantAllowed()).isFalse();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REMOTIVE", "JOBICY"})
+    void headquartersAreNeitherOfficeNorCandidateScope(String source) {
+        var offer = remote(null, "Headquarters: Poland").withLocation("Poland").withSourcePlatform(source)
+                .withSourceMetadata(new SourceMetadata(null, "Poland", "REMOTE", null, null, null, null));
+        var result = evaluate(offer, policy(null, null));
+        assertThat(result.work().candidateLocation()).isNull();
+        assertThat(result.work().officeLocation()).isNull();
+        assertThat(result.instantAllowed()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "3 days per week in the office | 3 | 3 | ELIGIBLE",
+            "4 dni w biurze tygodniowo | 4 | 4 | EXCLUDED",
+            "2-4 days in office per week | 2 | 4 | REVIEW_REQUIRED",
+            "up to 4 days in office per week | 0 | 4 | REVIEW_REQUIRED",
+            "maksymalnie 3 dni tygodniowo | 0 | 3 | ELIGIBLE",
+            "do 3 dni w biurze tygodniowo | 0 | 3 | ELIGIBLE",
+            "minimum 3 days in office per week | 3 | 7 | REVIEW_REQUIRED",
+            "Optional meeting and mandatory 4 days in office per week | 4 | 4 | EXCLUDED",
+            "4 days in office per week but meetings are not required | 4 | 4 | EXCLUDED",
+            "80% remote / 20% onsite (5 days per week) | 1 | 1 | ELIGIBLE",
+            "80/20 office/remote (5-day work week) | 4 | 4 | EXCLUDED"
+    })
+    void checksWarsawLimit(String text, int min, int max, Eligibility.Outcome outcome) {
+        var result = evaluate(hybrid("Office location: Warsaw\n" + text), geographyPolicy());
+        assertThat(result.work().attendance()).isEqualTo(new Geography.Attendance(min, max, Geography.AttendancePeriod.WEEK));
+        assertThat(result.outcome()).isEqualTo(outcome);
+        assertThat(result.instantAllowed()).isEqualTo(outcome == ELIGIBLE);
+    }
+
+    private static Preferences geographyPolicy() {
+        return new Preferences(new Location(List.of(WorkMode.REMOTE, WorkMode.HYBRID), List.of("PL"), null, null,
+                List.of(new City("Warszawa", "PL", List.of(WorkMode.HYBRID), 3, false),
+                        new City("Łódź", "PL", List.of(WorkMode.HYBRID), null, false)),
+                null, null, null, null, null, null, "PL", null), null, null, null);
+    }
+
+    @Test
+    void mindboxRatioNeedsDirectionAndTimeBaseEvenWithoutCityLimit() {
+        for (String text : List.of("80% remote / 20% onsite", "80/20 (5 days per week)", "")) {
+            var result = evaluate(hybrid("Office location: Lodz\n" + text), geographyPolicy());
+            assertThat(result.work().attendance()).isNull();
+            assertThat(result.outcome()).isEqualTo(REVIEW_REQUIRED);
+        }
+        var monthly = evaluate(hybrid("Office location: Warsaw\n80% remote, 20% onsite (20 working days per month)"),
+                geographyPolicy());
+        assertThat(monthly.work().attendance()).isEqualTo(new Geography.Attendance(4, 4, Geography.AttendancePeriod.MONTH));
+        assertThat(monthly.instantAllowed()).isFalse();
+        assertThat(evaluate(hybrid("Office location: Łódź\n4 days in office per week"), geographyPolicy())
+                .outcome()).isEqualTo(ELIGIBLE);
+    }
+
+    @Test
+    void recognizesRemoteRoleInProseAndKeepsInitialOnsiteSeparate() {
+        var offer = remote("EU", "").withSourceMetadata(SourceMetadata.reported("EU", null, null, null, null));
+        assertThat(evaluate(offer.withRawDescription("This position is fully remote."), geographyPolicy())
+                .instantAllowed()).isTrue();
+        assertThat(evaluate(offer.withRawDescription("This is a fully remote position."), geographyPolicy())
+                .instantAllowed()).isTrue();
+        for (String text : List.of("This position is not fully remote.", "We support fully remote teams.",
+                "This role is fully remote. Mandatory 2 days in office per week.")) {
+            assertThat(evaluate(offer.withRawDescription(text), geographyPolicy()).instantAllowed()).isFalse();
+        }
+        var initial = evaluate(offer.withRawDescription("Initially onsite, then fully remote.\nOffice location: Łódź"),
+                policy(null, null));
+        assertThat(initial.work().modes()).containsExactly(WorkMode.REMOTE);
+        assertThat(initial.instantAllowed()).isFalse();
     }
 
     private static JobOfferRecord remote(String scope, String description) {
