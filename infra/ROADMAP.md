@@ -1437,6 +1437,10 @@ format JSON i historia ocen pozostają bez zmian.
   onsite nadal podlega ocenie według v4. Tryb docelowy pozostaje
   w faktach oferty. Konflikt fully remote z obowiązkowymi dniami
   blokuje INSTANT.
+- Not fully remote i not 100% remote wykluczają pełną zdalność.
+  Przy ogólnym REMOTE hybrydę potwierdza jawna deklaracja hybrydy
+  lub obowiązek pracy w biurze. Bez takiego dowodu tryb pozostaje
+  UNKNOWN. No office attendance required nie wymusza hybrydy.
 
 Ustalenia diagnostyki przed C09
 

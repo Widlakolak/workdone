@@ -37,7 +37,8 @@ public final class Geography {
             Map.entry("warsaw", "warszawa"), Map.entry("cracow", "krakow"), Map.entry("krakau", "krakow"),
             Map.entry("bromberg", "bydgoszcz"), Map.entry("breslau", "wroclaw"), Map.entry("posen", "poznan"),
             Map.entry("danzig", "gdansk"), Map.entry("lodzi", "lodz"));
-    private static final Pattern NEGATIVE_REMOTE = Pattern.compile("(?iu)\\b(?:not (?:fully |100% )?remote|no remote work|remote work unavailable|"
+    private static final Pattern NOT_FULLY_REMOTE = Pattern.compile("(?iu)\\bnot\\h+(?:fully|100%)\\h+remote\\b");
+    private static final Pattern NEGATIVE_REMOTE = Pattern.compile("(?iu)\\b(?:not remote|no remote work|remote work unavailable|"
             + "remote work (?:is )?not (?:available|offered)|bez pracy zdalnej|brak pracy zdalnej)\\b");
     private static final String MODE = "remote(?: work)?|zdaln[ae]|praca zdalna|hybrid(?: working(?: arrangement)?)?|"
             + "hybrydow[aeo]|on[- ]?site|stacjonarn[ae]";
@@ -96,7 +97,8 @@ public final class Geography {
     private static final Pattern OFFICE_DAYS = Pattern.compile("(?iu)\\b" + DAYS + "\\h+" + OFFICE + "(?:\\h+(?:w\\h+)?" + FREQUENCY + ")?");
     private static final Pattern OFFICE_DAYS_FIRST = Pattern.compile("(?iu)\\b" + OFFICE + "\\h*:\\h*" + DAYS + "(?:\\h+(?:w\\h+)?" + FREQUENCY + ")?");
     private static final Pattern OFFICE_DAYS_PERIOD_FIRST = Pattern.compile("(?iu)\\b" + DAYS + "\\h+(?:w\\h+)?" + FREQUENCY + "\\h+" + OFFICE);
-    private static final Pattern OFFICE_DAY_NOUN = Pattern.compile("(?iu)\\b" + RANGE + "\\h+office days?\\h+" + FREQUENCY + "\\b");
+    private static final Pattern OFFICE_DAY_NOUN = Pattern.compile("(?iu)\\b" + RANGE + "\\h+office days?\\h+(?:"
+            + FREQUENCY + "|(?:are |is )?(?:mandatory|required))\\b");
     private static final Pattern OFFICE_VISITS = Pattern.compile("(?iu)\\b" + RANGE + "\\h*(?:x|raz(?:y)?|wizyt(?:y|a)?|visits?)\\h+"
             + "(?:w\\h+)?" + FREQUENCY + "\\h+" + OFFICE + "\\b");
     private static final Pattern MONTHLY_MEETINGS = Pattern.compile("(?iu)\\bin[- ]office meetings? "
@@ -123,7 +125,7 @@ public final class Geography {
     private static final Pattern GLOBAL_ATTENDANCE = Pattern.compile("(?iu)\\b(?:for (?:everyone|all (?:employees|candidates|work modes))|"
             + "regardless of (?:the )?(?:work )?mode|dla wszystkich (?:pracowników|kandydatów))\\b");
     private static final Pattern OFFICE_REQUIRED = Pattern.compile("(?iu)\\b(?:must (?:work|be) (?:from|in) (?:the |our )?office|"
-            + "office attendance (?:is )?(?:mandatory|required)|mandatory (?:office attendance|on[- ]?site)|"
+            + "(?<!\\bno\\h)office attendance (?:is )?(?:mandatory|required)|mandatory (?:office attendance|on[- ]?site)|"
             + "obowiązkow[ae] (?:obecność|praca) w biurze|wymagana obecność w biurze)\\b");
     private static final Pattern TRAVEL = Pattern.compile("(?iu)\\b(?:business travel|business trips?|travel required|"
             + "podróże służbowe|wyjazdy służbowe|delegacje)\\b");
@@ -178,7 +180,9 @@ public final class Geography {
         var geographyText = OTHER_LOCATION.matcher(description).replaceAll("\n");
         var text = listingText + "\n" + geographyText;
         boolean noRemote = NEGATIVE_REMOTE.matcher(text).find();
-        var withoutNegation = NEGATIVE_REMOTE.matcher(text).replaceAll(" ");
+        var partialNegation = NOT_FULLY_REMOTE.matcher(text);
+        boolean notFullyRemote = partialNegation.find();
+        var withoutNegation = NEGATIVE_REMOTE.matcher(partialNegation.replaceAll(" ")).replaceAll(" ");
         var role = REMOTE_ROLE.matcher(withoutNegation);
         boolean remoteRole = role.find();
         var scopeText = remoteRole ? role.replaceAll("\nRemote") : withoutNegation;
@@ -212,7 +216,14 @@ public final class Geography {
         boolean officePresenceRequired = mandatoryWorkdays || !officeForHybridOption && (REQUIRED_MEETINGS.matcher(conditions).find()
                 || attended.value != null && attended.value.minimum != null && attended.value.minimum > 0);
         boolean independentOfficeCondition = !officeForHybridOption && (officePresenceRequired || attended.value != null || attended.conflict);
+        // Ogólne REMOTE może oznaczać pracę częściowo zdalną. Sama negacja nie potwierdza hybrydy.
+        if (notFullyRemote && !noRemote && !initial && declared.contains(REMOTE)) {
+            declared.remove(REMOTE);
+            if (mandatoryWorkdays || textModes.contains(HYBRID)) declared.add(HYBRID);
+        }
         boolean conflict = !initial && ((noRemote && (declared.contains(REMOTE) || textModes.contains(REMOTE)))
+                || (notFullyRemote && (textModes.contains(REMOTE)
+                    || meta != null && FULLY_REMOTE.matcher(listingField(meta.workMode(), 100)).find()))
                 || (!declared.isEmpty() && !textModes.isEmpty() && !declared.containsAll(textModes) && !alternatives
                     && !(mandatoryWorkdays && (declared.contains(REMOTE) || textModes.contains(REMOTE))))
                 || (declared.size() > 1 && !textModes.isEmpty() && java.util.Collections.disjoint(declared, textModes))

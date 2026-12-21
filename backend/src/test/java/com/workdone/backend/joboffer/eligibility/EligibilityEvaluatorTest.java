@@ -513,6 +513,58 @@ class EligibilityEvaluatorTest {
     }
 
     @Test
+    void retainsConflictsForExplicitRemoteBansAndContradictoryFullRemoteClaims() {
+        for (String text : List.of("Not remote. Onsite only.", "Remote work is not available.")) {
+            var result = evaluate(remote("EU", text), geographyPolicy());
+            assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(MODE_CONFLICT);
+            assertThat(result.instantAllowed()).isFalse();
+        }
+        var offer = remote("EU", "This position is not fully remote.")
+                .withSourceMetadata(SourceMetadata.reported("EU", "100% remote", null, null, null));
+        assertThat(evaluate(offer, geographyPolicy()).findings()).extracting(Eligibility.Finding::reason)
+                .contains(MODE_CONFLICT);
+    }
+
+    @Test
+    void partialRemoteNegationNeedsIndependentEvidenceOfHybridWork() {
+        var result = evaluate(remote("EU", "This position is not fully remote."), geographyPolicy());
+        assertThat(result.work().modes()).containsExactly(WorkMode.UNKNOWN);
+        assertThat(result.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).contains(MODE_UNKNOWN);
+        assertThat(result.instantAllowed()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"This position is not fully remote.\nHybrid work is available.",
+            "This role is not 100% remote.\nTwo office days are mandatory."})
+    void acceptsHybridEvidenceAlongsideGenericRemoteMetadata(String text) {
+        var result = evaluate(remote("EU", text), geographyPolicy());
+        assertThat(result.work().modes()).containsExactly(WorkMode.HYBRID);
+        assertThat(result.findings()).extracting(Eligibility.Finding::reason).doesNotContain(MODE_CONFLICT);
+        if (text.contains("Two office days")) {
+            assertThat(result.work().attendance()).isEqualTo(new Geography.Attendance(2, 2, Geography.AttendancePeriod.UNSPECIFIED));
+        }
+        assertThat(result.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(result.instantAllowed()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "This position is not fully remote. Hybrid work is available. | HYBRID | REVIEW_REQUIRED",
+            "Not remote. Onsite only. | ONSITE | EMERGENCY_ONLY",
+            "This role is not 100% remote. Two office days are mandatory. | UNKNOWN | REVIEW_REQUIRED",
+            "Remote work is not available. | UNKNOWN | REVIEW_REQUIRED",
+            "Fully remote. No office attendance required. | REMOTE | ELIGIBLE"
+    })
+    void distinguishesRemoteNegationsWithoutModeMetadata(String text, WorkMode mode, Eligibility.Outcome outcome) {
+        var offer = remote("EU", text).withSourceMetadata(SourceMetadata.reported("EU", null, null, null, null));
+        var result = evaluate(offer, policy(null, null));
+        assertThat(result.work().modes()).containsExactly(mode);
+        assertThat(result.outcome()).isEqualTo(outcome);
+        assertThat(result.instantAllowed()).isEqualTo(outcome == ELIGIBLE);
+    }
+
+    @Test
     void recognizesRemoteRoleInProseAndKeepsInitialOnsiteSeparate() {
         var offer = remote("EU", "").withSourceMetadata(SourceMetadata.reported("EU", null, null, null, null));
         assertThat(evaluate(offer.withRawDescription("This position is fully remote."), geographyPolicy())
