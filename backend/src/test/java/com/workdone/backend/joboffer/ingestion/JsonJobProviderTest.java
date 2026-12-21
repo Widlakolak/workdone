@@ -6,6 +6,7 @@ import com.workdone.backend.common.util.ProviderErrorMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.joboffer.ingestion.jobicy.JobicyJobProvider;
+import com.workdone.backend.joboffer.eligibility.RemunerationParser;
 import com.workdone.backend.joboffer.ingestion.jobicy.JobicyMapperImpl;
 import com.workdone.backend.joboffer.ingestion.jobicy.JobicyProperties;
 import com.workdone.backend.joboffer.ingestion.remotive.RemotiveJobProvider;
@@ -102,6 +103,14 @@ class JsonJobProviderTest {
         assertThat(results.getFirst().sourceMetadata().seniority()).isEqualTo("Senior");
         assertThat(results.getFirst().rawSalary()).containsEntry("salaryPeriod", "annual").containsEntry("salaryMin", "40000")
                 .containsEntry("salaryMax", "50000").containsEntry("salaryCurrency", "EUR");
+        var pay = RemunerationParser.parse(results.getFirst());
+        assertThat(pay.status()).isEqualTo(RemunerationParser.Status.PARTIAL);
+        assertThat(pay.alternatives()).singleElement().satisfies(range -> {
+            assertThat(range.source()).isEqualTo(RemunerationParser.Source.PROVIDER_FIELDS);
+            assertThat(range.period().name()).isEqualTo("ANNUAL");
+            assertThat(range.basis()).isNull();
+            assertThat(range.contract()).isNull();
+        });
         assertThat(results.getLast().sourceMetadata().candidateLocation()).isEqualTo("Germany");
         assertThat(results.getLast().rawSalary()).isNull();
         var other = new SearchContext(List.of("data analyst"), "Elsewhere", true, 2, null);

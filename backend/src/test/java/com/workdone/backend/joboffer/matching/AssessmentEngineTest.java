@@ -467,6 +467,15 @@ class AssessmentEngineTest {
         assertThat(result.primary().eligibility()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
         assertThat(result.primary().rates()).containsExactly(new AssessmentBatch.ExchangeProvenance(rates.source(), rates.effectiveDate()));
         assertThat(result.primary().priority().location()).isEqualTo(100);
+        var crossing = engine.evaluate(offer.withSalaryRange("7-8k PLN brutto miesięcznie UoP"), context).primary();
+        assertThat(crossing.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(crossing.band()).isNotEqualTo(MatchingBand.INSTANT);
+        var below = engine.evaluate(offer.withSalaryRange("do 7999 PLN brutto miesięcznie UoP"), context).primary();
+        assertThat(below.eligibility()).isEqualTo(Eligibility.Outcome.EXCLUDED);
+        assertThat(below.restrictions().instant()).isFalse();
+        var exact = engine.evaluate(offer.withSalaryRange("8-10k PLN brutto miesięcznie UoP"), context).primary();
+        assertThat(exact.eligibility()).isEqualTo(Eligibility.Outcome.ELIGIBLE);
+        assertThat(exact.band()).isEqualTo(MatchingBand.INSTANT);
         var stale = new AssessmentEngine.Context(1, 1L, candidate(), 1L, NOW.plus(Duration.ofDays(1)), List.of(profile), rates);
         assertThat(engine.evaluate(offer, stale).primary().eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
         assertThat(engine.evaluate(offer, stale).primary().findings()).extracting(AssessmentBatch.Rule::reason)

@@ -427,7 +427,7 @@ Bez migracji, zmian aktywnego profilu i przeliczania historii.
 
 C08 - 10B.R-C wykonano offline na podstawie 15G. Nowe oceny używają
 structured-v10 i pl-en-v8. Bez przeliczania historii i zmian profilu v4.
-C09 wykorzystuje normalizację do geografii. Wynagrodzenie pozostaje w C10.
+C09 wykorzystuje normalizację do geografii, a C10 do wynagrodzenia.
 
 #### 10B.R - kryteria techniczne po analizie statycznej 15E
 
@@ -1483,6 +1483,32 @@ Następny etap 15F.4.9 - wynagrodzenie.
 
 #### 15F.4.9 - Wynagrodzenie
 
+C10 - 10B.R-E wykonano offline na podstawie 15F.4.9 i 15G.
+Nowe oceny używają structured-v12 i pl-en-v8. Profil v4, progi,
+wagi i historia ocen pozostają bez zmian.
+
+- SAL-01. Parser odróżnia pola dostawcy, deklarację pracodawcy,
+  tekst i budżet projektu. Niepełne dane ATS pozwalają sprawdzić
+  kolejne źródła. Uzupełnienie wymaga zgodnej kwoty i zgodnych
+  warunków. Premie i udziały nie są pensją.
+- SAL-02. W zapisie 10-15k przyrostek dotyczy obu granic.
+  Parser obsługuje od/do i from/to. Sam znak dolara nie określa
+  waluty. Szacunek nie potwierdza minimum.
+- SAL-03. Kwotę roczną dzielimy przez 12. Stawka godzinowa lub
+  dzienna wymaga jawnej liczby godzin lub dni w regule, a część
+  etatu także zgodnej proporcji. WEEKLY pozostaje bez przeliczenia.
+- SAL-04. Dla porównywalnej kwoty maksimum poniżej minimum daje
+  EXCLUDED, zakres przecinający minimum REVIEW_REQUIRED, a dolna
+  granica od minimum ELIGIBLE. Brak kwoty pozostaje ELIGIBLE
+  z nieznanym dowodem. Minimum UoP dotyczy tylko tej umowy.
+- SAL-05. Budżet Freelancehunt pozostaje osobną kwotą projektu.
+  Parser nie wylicza z niego stawki godzinowej.
+- SAL-06. Regresje offline obejmują 09B, mappery, Jobicy, ATS,
+  NFJ, Indeed, alternatywy UoP/B2B, VAT, kursy, niepełny etat,
+  Eligibility, INSTANT i odczyt historycznego JSON.
+
+Ustalenia diagnostyki przed C10
+
 Analiza statyczna RemunerationParser i SalaryEligibility z 1b1c1940.
 Zachować rozróżnienie contract/basis/VAT/period/currency/workload,
 alternatywy, pochodzenie kwoty, kurs i datę kursu. Brak wynagrodzenia
@@ -1515,7 +1541,6 @@ przecinający minimum REVIEW_REQUIRED, dolna granica spełniająca
 minimum ELIGIBLE; brak kwoty ELIGIBLE z nieznanym dowodem.
 Testy NFJ/Indeed (szacunki i brak podstawy), Jobicy, projekty
 Freelancehunt, dane strukturalne i tekst. Bez zmian produkcji.
-Testy niewykonane; priorytety i konwencje proponowane.
 Następny etap 15F.4.10 - testy regresyjne.
 
 Uzupełnienie 15F.4.8 (GEO-06): FULLY_REMOTE wykrywa konflikt
@@ -1597,7 +1622,7 @@ i istniejące PR, aby nie powielać już wykonanych zmian.
 | 10B.R-B | EXP-01-06, LNG-01-03, EDU-01-03 (R2/R5) | Wykonano offline w C07. Zakres stażu, języki i wykształcenie bez zmiany polityki kwalifikacji. |
 | 10B.R-C | SEN-01-05, ROLE-01-06 (R3) | Wykonano offline w C08 z regresją C06-C07. |
 | 10B.R-D | GEO-01-06 | Wykonano offline w C09. Lokalizacja kandydata, tryb pracy i obecność w biurze. |
-| 10B.R-E | SAL-01-06 | Pochodzenie, porównywalność i alternatywy wynagrodzenia; korzysta z segmentacji A. |
+| 10B.R-E | SAL-01-06 | Wykonano offline w C10. Źródła kwoty, porównywalność i alternatywy wynagrodzenia. |
 
 Kolejność A -> B/C -> D/E jest proponowana; D/E mogą być niezależne
 po uzgodnieniu wspólnego kontraktu tekstu i metadanych. Wydzielić
@@ -1634,11 +1659,9 @@ Nie czekać na CI w pętli. Nie scalać ani nie wdrażać bez polecenia.
 
 Przed zmianą zachowania:
 
-- Obecne testy celowo odrzucają zapis `8-12k PLN` (w fixture zapis
-  z półpauzą) jako INVALID. SAL-02 ma rozszerzyć obsługę dopiero po
-  ustaleniu znaczenia wspólnego przyrostka i jednostki; bez dopisywania
-  umowy, podstawy lub okresu. Konwencja WEEKLY oraz nakład pracy
-  freelance pozostają do uzgodnienia.
+- Od C10 zapis `8-12k PLN` daje 8000-12000 PLN i status PARTIAL.
+  Umowa, podstawa i okres pozostają nieznane. Konwencja WEEKLY
+  oraz nakład pracy freelance pozostają do uzgodnienia.
 - Ogólny tytuł Software Developer i pojedyncza wzmianka Java nie
   dowodzą roli backend; ROLE-01 ma wymagać dodatkowego dowodu,
   a ROLE-04 nie zmieniać obecnego zakresu FULL_STACK bez decyzji.
@@ -2584,7 +2607,7 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C07 | 10B.R-B doświadczenie, język, edukacja | Wykonano offline, zakres i ograniczenia w 10B.R-B | Średni |
 | C08 | 10B.R-C seniority, role i applicability | Wykonano offline. Regresje C06-C07, konflikty i role spoza profilu. | Wysoki |
 | C09 | 10B.R-D geografia | Wykonano offline. Regresje C06-C08, 09B, eligibility i INSTANT. | Średni |
-| C10 | 10B.R-E wynagrodzenie | C06; waluta, okres, podstawa, kontrakt, brak danych | Wysoki |
+| C10 | 10B.R-E wynagrodzenie | Wykonano offline. Regresje C06-C09, 09B, mapperów, Eligibility i INSTANT. | Wysoki |
 | C11 | GM01-GM05 jakość leadów i obserwowalność Gmail | PG17; monotoniczne uzupełnianie, dedup, historia | Wysoki |
 | C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
 | C13 | 09B pilotaż NFJ | C12; istniejący handoff, idempotencja, bez automatycznej wysyłki | Średni |

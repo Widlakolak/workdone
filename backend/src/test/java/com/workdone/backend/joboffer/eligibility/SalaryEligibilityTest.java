@@ -1,5 +1,6 @@
 package com.workdone.backend.joboffer.eligibility;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.model.SourceMetadata;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,9 @@ class SalaryEligibilityTest {
             "Od 8000 PLN | 8000 | | PLN | ",
             "Do 12000 PLN | | 12000 | PLN | ",
             "8.000 - 12.000 PLN gross per month | 8000 | 12000 | PLN | MONTHLY",
+            "10-15k PLN | 10000 | 15000 | PLN | ",
+            "od 10,5 do 15k PLN miesięcznie | 10500 | 15000 | PLN | MONTHLY",
+            "from 10,500.50 to 15,000 USD per year | 10500.50 | 15000 | USD | ANNUAL",
             "8k–12k PLN | 8000 | 12000 | PLN | ",
             "100–150 PLN/h | 100 | 150 | PLN | HOURLY",
             "12 000–16 000 PLN netto + VAT, B2B | 12000 | 16000 | PLN | ",
@@ -151,7 +155,7 @@ class SalaryEligibilityTest {
         assertThat(range.currency()).isEqualTo("EUR");
         assertThat(range.contract()).isEqualTo(Contract.EMPLOYMENT);
         assertThat(parse("12000–8000 PLN gross per month").status()).isEqualTo(RemunerationParser.Status.INVALID);
-        assertThat(parse("8–12k PLN").status()).isEqualTo(RemunerationParser.Status.INVALID);
+        assertThat(parse("8–12k PLN").status()).isEqualTo(RemunerationParser.Status.PARTIAL);
         assertThat(parse("8500 XYZ").alternatives().getFirst().currency()).isNull();
         assertThat(RemunerationParser.parse(JobOfferRecord.builder().rawDescription("3 years of Java 21 experience and 1000 users").build()).status())
                 .isEqualTo(RemunerationParser.Status.MISSING);
@@ -184,6 +188,9 @@ class SalaryEligibilityTest {
                 .isEqualTo(SALARY_WORKLOAD_REQUIRED);
         var prorated = rule("10000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT, null, false, "160", true);
         var half = JobOfferRecord.builder().salaryRange("100 PLN/h gross UoP").rawDescription("Part-time, 0.5 FTE").build();
+        var noProration = rule("10000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT, null, false, "160", false);
+        assertThat(evaluate(RemunerationParser.parse(half), OFFLINE, noProration).finding().reason())
+                .isEqualTo(SALARY_WORKLOAD_REQUIRED);
         var compared = evaluate(RemunerationParser.parse(half), OFFLINE, prorated).comparisons().getFirst();
         assertThat(compared.minimum()).isEqualByComparingTo("8000");
         assertThat(compared.appliedMinimum()).isEqualByComparingTo("5000");
@@ -248,6 +255,9 @@ class SalaryEligibilityTest {
         var rule = rule("10000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT, null, false, null, false);
         var quarterly = parse("EUR 3000–4000 gross per month UoP");
         assertThat(evaluate(quarterly, OFFLINE, rule).finding().reason()).isEqualTo(SALARY_RATE_UNAVAILABLE);
+        var future = new ExchangeRates("future", DATE.plusDays(1), "PLN", Map.of("EUR", decimal("4")));
+        assertThat(evaluate(quarterly, new EligibilityEvaluator.Context(DATE, future, 3), rule).finding().reason())
+                .isEqualTo(SALARY_RATE_STALE);
         var rates = new ExchangeRates("fixture rates", DATE.minusDays(3), "PLN", Map.of("EUR", decimal("4.25"), "USD", decimal("4")));
         var context = new EligibilityEvaluator.Context(DATE, rates, 3);
         var compared = evaluate(quarterly, context, rule).comparisons().getFirst();
@@ -258,6 +268,106 @@ class SalaryEligibilityTest {
                 .isEqualTo(SALARY_RATE_STALE);
         assertThat(evaluate(parse("GBP 3000 gross per month UoP"), context, rule).finding().reason())
                 .isEqualTo(SALARY_RATE_UNAVAILABLE);
+    }
+
+    @Test
+    void incompleteEmployerPayDoesNotHideLabeledSalary() {
+        var component = new SourceMetadata.Compensation(SourceMetadata.CompensationKind.SALARY, "Salary", null,
+                new SourceMetadata.Pay(null, null, null, null, null));
+        var posting = new SourceMetadata.EmployerPosting("board", "ats", null, null, null, null, null,
+                null, null, List.of(component), null);
+        var offer = JobOfferRecord.builder().sourceMetadata(SourceMetadata.reported(null, null, null, null, null)
+                .withEmployerPosting(posting)).rawDescription("Salary: 12000 PLN gross per month UoP").build();
+        var parsed = RemunerationParser.parse(offer);
+        assertThat(parsed.status()).isEqualTo(RemunerationParser.Status.PARSED);
+        assertThat(parsed.alternatives().getFirst().source()).isEqualTo(RemunerationParser.Source.LABELED_DESCRIPTION);
+    }
+
+    @Test
+    void supplementsOnlyMatchingAmounts() {
+        var offer = JobOfferRecord.builder().rawSalary(Map.of("salaryMin", "10000"))
+                .salaryRange("10000-15000 PLN brutto miesięcznie UoP").build();
+        assertThat(RemunerationParser.parse(offer).status()).isEqualTo(RemunerationParser.Status.PARSED);
+        var unrelated = JobOfferRecord.builder().rawSalary(Map.of("salaryMin", "10000"))
+                .salaryRange("gross per month UoP").build();
+        assertThat(RemunerationParser.parse(unrelated).alternatives().getFirst().basis()).isNull();
+    }
+
+    @Test
+    void estimatesAndUnknownUnitsDoNotConfirmMonthlyMinimum() {
+        var rule = rule("10000", "PLN", Period.MONTHLY, Basis.GROSS, Contract.EMPLOYMENT, null, false, null, false);
+        var indeed = JobOfferRecord.builder().sourcePlatform("INDEED")
+                .rawDescription("Estimated salary: 10-15k PLN gross per month UoP").build();
+        var estimate = RemunerationParser.parse(indeed);
+        assertThat(estimate.alternatives().getFirst().estimated()).isTrue();
+        assertThat(evaluate(estimate, OFFLINE, rule).finding().reason()).isEqualTo(SALARY_INCOMPARABLE);
+        var nfj = JobOfferRecord.builder().sourcePlatform("NO_FLUFF_JOBS")
+                .salaryRange("10-15k PLN miesięcznie UoP / B2B 12-18k PLN netto + VAT miesięcznie").build();
+        var alternatives = RemunerationParser.parse(nfj);
+        assertThat(alternatives.alternatives().getFirst().basis()).isNull();
+        assertThat(alternatives.alternatives().getLast().vat()).isEqualTo(Vat.EXCLUDED);
+        assertThat(evaluate(alternatives, OFFLINE, rule).finding().outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(parse("$10-15k gross per month UoP").alternatives().getFirst().currency()).isNull();
+        assertThat(evaluate(parse("3000 PLN gross per week UoP"), OFFLINE, rule).finding().reason())
+                .isEqualTo(SALARY_INCOMPARABLE);
+        assertThat(parse("1;2;3;4;5").status()).isEqualTo(RemunerationParser.Status.INVALID);
+        assertThat(parse("1".repeat(961)).status()).isEqualTo(RemunerationParser.Status.INVALID);
+    }
+
+    @Test
+    void readsHistoricalRangeWithoutEstimateOrProjectHours() throws Exception {
+        var mapper = new ObjectMapper();
+        var json = mapper.readTree("""
+                {"minimum":9000,"maximum":11000,"currency":"PLN","period":"MONTHLY","basis":"GROSS",
+                 "contract":"EMPLOYMENT","vat":null,"source":"PROVIDER_FIELDS","original":null,
+                 "workload":{"kind":"UNKNOWN","fraction":null,"hoursPerWeek":null}}
+                """);
+        var range = mapper.treeToValue(json, RemunerationParser.Range.class);
+        assertThat(range.estimated()).isNull();
+        assertThat(mapper.readTree(mapper.writeValueAsString(range))).isEqualTo(json);
+    }
+
+    @Test
+    void keepsEmployerSourceAndRejectsConflictingEvidence() {
+        var component = new SourceMetadata.Compensation(SourceMetadata.CompensationKind.SALARY, "Salary", "month",
+                new SourceMetadata.Pay(decimal("10000"), decimal("15000"), "PLN", "month", "UoP"));
+        var posting = new SourceMetadata.EmployerPosting("board", "ats", null, null, null, null, null,
+                null, null, List.of(component), "10-15k PLN brutto miesięcznie UoP");
+        var offer = JobOfferRecord.builder().sourceMetadata(SourceMetadata.reported(null, null, null, null, null)
+                .withEmployerPosting(posting)).build();
+        var parsed = RemunerationParser.parse(offer);
+        assertThat(parsed.status()).isEqualTo(RemunerationParser.Status.PARSED);
+        assertThat(parsed.alternatives().getFirst().source()).isEqualTo(RemunerationParser.Source.EMPLOYER_COMPENSATION);
+        for (String conflicting : List.of("10-15k PLN netto", "10-15k EUR", "11-15k PLN", "10-15k PLN rocznie")) {
+            assertThat(RemunerationParser.parse(offer.withRawDescription("Salary: " + conflicting)).status())
+                    .as(conflicting).isEqualTo(RemunerationParser.Status.INVALID);
+        }
+    }
+
+    @Test
+    void preservesOneSidedProviderRangeAndEstimateFromDescription() {
+        var offer = JobOfferRecord.builder().rawSalary(Map.of("salaryMax", "15000", "salaryCurrency", "PLN"))
+                .salaryRange("15000 PLN").rawDescription("Szacowane wynagrodzenie: do 15000 PLN brutto miesięcznie UoP").build();
+        var parsed = RemunerationParser.parse(offer);
+        assertThat(parsed.status()).isEqualTo(RemunerationParser.Status.PARTIAL);
+        var range = parsed.alternatives().getFirst();
+        assertThat(range.minimum()).isNull();
+        assertThat(range.estimated()).isTrue();
+        assertThat(range.basis()).isEqualTo(Basis.GROSS);
+    }
+
+    @Test
+    void doesNotBorrowTaxOrWorkloadFromConflictingFields() {
+        var offer = JobOfferRecord.builder().rawSalary(Map.of("salaryMin", "10000", "salaryMax", "15000",
+                "salaryContract", "B2B", "salaryBasis", "invoice", "salaryVat", "excluded"))
+                .salaryRange("10-15k PLN monthly B2B including VAT").build();
+        assertThat(RemunerationParser.parse(offer).status()).isEqualTo(RemunerationParser.Status.INVALID);
+        var half = offer.withSalaryRange("10-15k PLN monthly B2B 0.5 FTE");
+        var repeated = RemunerationParser.parse(half.withRawDescription("Salary: 10-15k PLN monthly B2B"));
+        assertThat(repeated.status()).isEqualTo(RemunerationParser.Status.PARSED);
+        assertThat(repeated.alternatives().getFirst().workload().fraction()).isEqualByComparingTo("0.5");
+        assertThat(RemunerationParser.parse(half.withRawDescription("Full-time")).status())
+                .isEqualTo(RemunerationParser.Status.INVALID);
     }
 
     private static RemunerationParser.Parsed parse(String amount) {

@@ -164,7 +164,9 @@ public final class SalaryEligibility {
                 }
                 case HOURLY, DAILY -> {
                     var workload = range.period() == Period.HOURLY ? rule.monthlyHours() : rule.monthlyDays();
-                    if (workload == null) return failed(SALARY_WORKLOAD_REQUIRED);
+                    if (workload == null || range.workload().kind() == WorkloadKind.PART_TIME && fraction == null
+                            || range.workload().kind() == WorkloadKind.UNKNOWN && range.workload().fraction() != null)
+                        return failed(SALARY_WORKLOAD_REQUIRED);
                     if (fraction != null) workload = multiply(workload, fraction);
                     min = multiply(min, workload);
                     max = multiply(max, workload);
