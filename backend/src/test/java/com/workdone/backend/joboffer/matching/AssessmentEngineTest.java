@@ -670,4 +670,19 @@ class AssessmentEngineTest {
     static AssessmentEngine.Context context(List<AssessmentEngine.Profile> profiles, CandidateStore.Version candidate) {
         return new AssessmentEngine.Context(1, 1L, candidate, 1L, NOW, profiles, null);
     }
+
+    @Test
+    void descriptiveLanguageRequiresReviewEvenWithStrongTechnicalEvidence() {
+        var entries = new java.util.ArrayList<>(withJavaDuration().entries());
+        entries.add(accepted(new Language("English", Proficiency.B2), true));
+        var result = engine.evaluate(job("Senior Java Backend Developer",
+                "Requirements: Java, Spring Boot, Fluent English."), context(List.of(backend(true, List.of())), version(entries))).primary();
+        assertThat(result.eligibility()).isEqualTo(Eligibility.Outcome.REVIEW_REQUIRED);
+        assertThat(result.qualification().confirmedIncompatibility()).isFalse();
+        assertThat(result.restrictions().instant()).isFalse();
+        assertThat(result.qualification().findings()).anySatisfy(f -> {
+            assertThat(f.reason()).isEqualTo("LANGUAGE_DESCRIPTIVE");
+            assertThat(f.candidateEntries()).containsExactly(3);
+        });
+    }
 }

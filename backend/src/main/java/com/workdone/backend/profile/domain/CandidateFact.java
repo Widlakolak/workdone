@@ -148,10 +148,17 @@ public sealed interface CandidateFact {
     }
 
     private static String normalizedLanguage(String name) {
-        return switch (normalized(name)) {
+        return switch (normalized(name).replaceFirst("^(?:język|jezyk|language) ", "")) {
             case "polski", "polish", "język polski" -> "polski";
             case "angielski", "english", "język angielski" -> "angielski";
             case "niemiecki", "german" -> "niemiecki";
+            case "french", "francuski" -> "francuski";
+            case "spanish", "hiszpanski", "hiszpański" -> "hiszpański";
+            case "italian", "wloski", "włoski" -> "włoski";
+            case "ukrainian", "ukrainski", "ukraiński" -> "ukraiński";
+            case "portuguese", "portugalski" -> "portugalski";
+            case "dutch", "niderlandzki" -> "niderlandzki";
+            case "russian", "rosyjski" -> "rosyjski";
             default -> normalized(name);
         };
     }

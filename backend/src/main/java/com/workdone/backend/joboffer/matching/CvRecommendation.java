@@ -119,7 +119,7 @@ public final class CvRecommendation {
         var mandatoryTechnical = checks.stream().filter(check -> check.detail().importance() == REQUIRED).toList();
         boolean requiredTechnicalEvidence = mandatoryTechnical.isEmpty() || mandatoryTechnical.stream().anyMatch(Check::matched);
         for (var item : requirements.languages())
-            checks.add(check(item.language() + " " + item.minimum(), item.strength(), Qualification.language(item, evidence), false));
+            checks.add(check(item.label(), item.strength(), Qualification.language(item, evidence), false));
         for (var item : requirements.degrees())
             checks.add(check("Wykształcenie", item.requirement().strength(),
                     Qualification.degree(item, evidence, requirements.roles(), null, evaluatedOn), false));

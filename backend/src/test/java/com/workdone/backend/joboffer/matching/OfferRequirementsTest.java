@@ -76,7 +76,10 @@ class OfferRequirementsTest {
                 Mile widziane: Vaadin.
                 Obowiązki: Integracja SOAP.
                 """);
-        assertThat(result.experience()).singleElement().satisfies(item -> {
+        assertThat(result.experience()).hasSize(2);
+        assertThat(result.experience().getLast().requirement().minimumMonths()).isEqualTo(12);
+        assertThat(result.experience().getLast().roles()).containsExactly(BACKEND_DEVELOPER, FRONTEND_DEVELOPER);
+        assertThat(result.experience().getFirst()).satisfies(item -> {
             assertThat(item.requirement().minimumMonths()).isEqualTo(60);
             assertThat(item.skills()).isEmpty();
         });
@@ -715,5 +718,102 @@ class OfferRequirementsTest {
 
     private static OfferRequirements requirements(String body) {
         return OfferRequirements.extract(job("Backend Developer", body));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "3 lata doświadczenia | 36", "1,5 roku doświadczenia | 18", "półtora roku doświadczenia | 18",
+            "1/2 roku doświadczenia z Java | 6", "1.25 years of experience | 15", "3 lata pracy | 36",
+            "two years working with Java | 24", "doświadczenie zawodowe minimum trzy lata | 36",
+            "experience with Java: 18 months | 18", "one and a half years of experience | 18"})
+    void convertsDuration(String text, int months) {
+        assertThat(requirements("Requirements: " + text).experience())
+                .extracting(e -> e.requirement().minimumMonths()).containsExactly(months);
+    }
+
+    @Test
+    void separatesLocalRequirements() {
+        var result = requirements("Requirements: 2-4 lata doświadczenia z Java, 6 miesięcy doświadczenia komercyjnego z SQL, English B2 and German A2, degree preferred.");
+        assertThat(result.experience()).extracting(OfferRequirements.Experience::requirement).containsExactly(
+                new ExperienceRequirement(24, 48, REQUIRED, UNSPECIFIED),
+                new ExperienceRequirement(6, null, REQUIRED, COMMERCIAL));
+        assertThat(result.experience()).extracting(OfferRequirements.Experience::skills)
+                .containsExactly(List.of("JAVA"), List.of("SQL"));
+        assertThat(result.languages()).extracting(OfferRequirements.Language::minimum).containsExactly(B2, A2);
+        assertThat(result.degrees()).extracting(d -> d.requirement().strength()).containsExactly(PREFERRED);
+        assertThat(result.ambiguous()).isEmpty();
+    }
+
+    @Test
+    void keepsMandatoryLimitsVisibleAndLocalPreferencesIndependent() {
+        var result = requirements("""
+                Requirements:
+                English B2, German A2, French B1, Spanish C1, Italian B2, Ukrainian B2, Russian B1, Dutch B2, Portuguese A1.
+                Computer Science degree.
+                Mathematics degree.
+                Physics degree.
+                Economics degree.
+                Chemistry degree.
+                """);
+        assertThat(result.languages()).hasSize(8);
+        assertThat(result.degrees()).hasSize(4);
+        assertThat(result.ambiguous()).hasSize(2);
+        var preferred = requirements("Requirements: English preferred. Wykształcenie wyższe mile widziane.");
+        assertThat(preferred.languages()).extracting(OfferRequirements.Language::strength).containsExactly(PREFERRED);
+        assertThat(preferred.degrees()).extracting(d -> d.requirement().strength()).containsExactly(PREFERRED);
+        assertThat(requirements("Requirements: No degree required.").degrees()).isEmpty();
+    }
+
+    @Test
+    void readsHistoricalRequirementsAndRoundTripsNewEvidence() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String history = """
+                {"roles":[],"seniority":"UNKNOWN","seniorityConflict":false,"skills":[],"experience":[],
+                 "degrees":[{"id":"d","requirement":{"strength":"REQUIRED","equivalentExperienceAccepted":null},"minimumLevel":1}],
+                 "languages":[{"id":"l","language":"angielski","minimum":"UNKNOWN","strength":"REQUIRED"}],
+                 "responsibilities":[],"transfers":[],"ambiguous":[]}
+                """;
+        var old = json.readValue(history, OfferRequirements.class);
+        assertThat(json.readTree(json.writeValueAsBytes(old))).isEqualTo(json.readTree(history));
+        var current = requirements("Requirements: Fluent English or German B2. Computer Science degree.");
+        assertThat(json.readValue(json.writeValueAsBytes(current), OfferRequirements.class)).isEqualTo(current);
+        var education = json.readValue("""
+                {"institution":"School","field":"IT","completion":"COMPLETED","type":"EDUCATION"}
+                """, CandidateFact.Education.class);
+        assertThat(education.degree()).isNull();
+    }
+
+    @Test
+    void keepsKindsAndIndependentDurationsAcrossLanguages() {
+        var result = requirements("""
+                Requirements: Java 17, 3 years of hands-on experience with SQL and two years of educational experience with Python.
+                One year of transferable experience.
+                Nice to have: 1,5 roku doświadczenia projektowego z React.
+                """);
+        assertThat(result.experience()).extracting(OfferRequirements.Experience::requirement).containsExactly(
+                new ExperienceRequirement(36, null, REQUIRED, PRACTICAL),
+                new ExperienceRequirement(24, null, REQUIRED, EDUCATIONAL),
+                new ExperienceRequirement(12, null, REQUIRED, TRANSFERABLE),
+                new ExperienceRequirement(18, null, PREFERRED, PROJECT));
+        assertThat(result.experience().getFirst().skills()).containsExactly("SQL");
+        assertThat(result.skills().getFirst().alternatives()).containsExactly("JAVA_17");
+    }
+
+    @Test
+    void scopesSharedLanguageModifiers() {
+        var preferred = requirements("Requirements: English B2 and German C1 are nice to have");
+        assertThat(preferred.languages()).extracting(OfferRequirements.Language::strength)
+                .containsExactly(PREFERRED, PREFERRED);
+        assertThat(requirements("Requirements: English B2 and German C1 are not required").languages()).isEmpty();
+        var mixed = requirements("Requirements: English B2 required and German C1 preferred");
+        assertThat(mixed.languages()).extracting(OfferRequirements.Language::strength)
+                .containsExactly(REQUIRED, PREFERRED);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Four,54", "Five,66"})
+    void extractsHalfYears(String number, int months) {
+        assertThat(requirements("Requirements: " + number + " and a half years of experience").experience())
+                .extracting(e -> e.requirement().minimumMonths()).containsExactly(months);
     }
 }

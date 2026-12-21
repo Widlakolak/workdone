@@ -5,6 +5,8 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.configuration.Preferences.Experience;
 import com.workdone.backend.configuration.Preferences.Seniority;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -25,7 +27,7 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
                                   @JsonInclude(JsonInclude.Include.NON_NULL) List<Seniority> seniorityAlternatives) {
 
     public enum Strength { REQUIRED, PREFERRED, UNSPECIFIED }
-    public enum ExperienceKind { COMMERCIAL, PROFESSIONAL, PROJECT, TRANSFERABLE, EDUCATIONAL, UNSPECIFIED }
+    public enum ExperienceKind { COMMERCIAL, PROFESSIONAL, PROJECT, PRACTICAL, TRANSFERABLE, EDUCATIONAL, UNSPECIFIED }
     public record ExperienceRequirement(int minimumMonths, Integer maximumMonths, Strength strength, ExperienceKind kind,
                                         @JsonInclude(JsonInclude.Include.NON_NULL) Boolean equivalentExperienceAccepted) {
         public ExperienceRequirement(int minimumMonths, Integer maximumMonths, Strength strength, ExperienceKind kind) {
@@ -55,13 +57,22 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     private static final String KIND = "commercial|professional|project(?:[ -]based)?|hands[ -]on|practical|transferable|"
             + "educational|academic|komercyjn\\p{L}*|zawodow\\p{L}*|projektow\\p{L}*|praktyczn\\p{L}*|"
             + "transferowaln\\p{L}*|edukacyjn\\p{L}*|akademick\\p{L}*";
-    private static final Pattern EXP = Pattern.compile("(?U)(?<![\\d.,])\\b(\\d{1,2})(\\+)?(?:\\s*(?:[-–—−]|\\bto\\b|\\bdo\\b)\\s*(\\d{1,2}))?\\s*"
-            + "(years?|yrs?|lat|lata|rok|miesiecy|miesiace|miesiac|months?)\\s+(?:of\\s+)?"
+    private static final String NUMBER = "1/2|\\d{1,3}(?:[.,]\\d{1,3})?|one|two|three|four|five|six|seven|eight|nine|ten|"
+            + "jeden|jednego|dwa|dwie|dwoch|trzy|trzech|cztery|czterech|piec|pieciu|szesc|szesciu|siedem|osiem|dziewiec|dziesiec|poltora|pol|half";
+    private static final String AMOUNT = "(?:" + NUMBER + ")(?: and a half| i pol)?";
+    private static final Pattern TIME = Pattern.compile("(?U)(?<![\\d.,/])\\b(?:(" + AMOUNT + ")(\\+)?"
+            + "(?:\\s*(?:[-\u2013\u2014\u2212]|\\bto\\b|\\bdo\\b)\\s*(" + AMOUNT + "))?\\s*)?"
+            + "(years?|yrs?|lat|lata|roku?|miesiecy|miesiace|miesiac|months?)\\b");
+    private static final String EXPERIENCE = "experience|doswiadczeni\\p{L}*|staz\\p{L}*";
+    private static final Pattern AFTER_TIME = Pattern.compile("^\\s+(?:of\\s+)?"
             + "(?:(?:relevant|related|demonstrable|udokumentowan\\p{L}*)\\s+)?"
             + "(?:(" + KIND + ")\\s+)?(?:(?:(?:software|application|web|backend|frontend) (?:development|engineering)|full[ -]?stack(?: development| engineering)?)\\s+)?"
-            + "(?:experience|doswiadczeni\\p{L}*)\\b(?:\\s+(" + KIND + ")\\b)?"
-            + "(\\s+w projektach\\b)?");
-    private static final Pattern DEGREE = term("degree|bachelor(?:'s)?|master(?:'s)?|wyksztalcenie wyzsze|dyplom|licencjat|magister|phd|doctorate|doktor");
+            + "(?:" + EXPERIENCE + "|working with|pracy|w drugim obszarze|(?:in )?software development|tworzenia oprogramowania|full[ -]?stack)\\b"
+            + "(?:\\s+(" + KIND + ")\\b)?(\\s+w projektach\\b)?");
+    private static final Pattern BEFORE_TIME = Pattern.compile("\\b(?:(" + KIND + ") )?(?:" + EXPERIENCE + "|working with)"
+            + "(?: (" + KIND + "))?(?: (?:with|in|z|w) [^,;]{1,45}?)?\\s*[:=-]?\\s*(?:minimum|min\\.?|at least|co najmniej|of|for)?\\s*$");
+    private static final Pattern DEGREE = term("degree|beng|bachelor(?:'s)?|master(?:'s)?|wyksztalcenie wyzsze|wyzsze wyksztalcenie|higher education|"
+            + "tytul inzyniera|dyplom|licencjat|magister|phd|doctorate|doktor");
     private static final String EQUIVALENT_EXPERIENCE = "equivalent (?:(?:professional|practical|hands[ -]on|work) )?experience";
     private static final Pattern EQUIVALENT = term("or " + EQUIVALENT_EXPERIENCE
             + "|lub rownowazne (?:praktyczne )?doswiadczenie|lub rownowazne doswiadczenie praktyczne");
@@ -116,18 +127,30 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
     public static Statement statement(String text, Strength strength, OfferText.Line next) {
         var bounded = OfferText.fold(text);
         var experience = new ArrayList<ExperienceRequirement>();
-        var matcher = EXP.matcher(bounded);
+        var matcher = TIME.matcher(bounded);
         boolean degree = DEGREE.matcher(bounded).find() && !NO_DEGREE.matcher(bounded).find();
         boolean equivalent = EQUIVALENT.matcher(bounded).find();
         var experienceStrength = strength == Strength.REQUIRED && TYPICAL.matcher(bounded).find() && !explicitlyRequired(bounded)
                 ? Strength.UNSPECIFIED : strength;
         while (experience.size() < 8 && matcher.find()) {
+            if (matcher.group(1) == null && !matcher.group(4).equals("rok")) continue;
+            var after = AFTER_TIME.matcher(bounded.substring(matcher.end()));
+            var before = BEFORE_TIME.matcher(bounded.substring(0, matcher.start()));
+            boolean forward = after.find();
+            boolean reversed = !forward && before.find();
+            boolean standalone = !forward && !reversed && bounded.substring(0, matcher.start()).matches("(?:minimum |min\\.? |at least |co najmniej )?")
+                    && bounded.substring(matcher.end()).matches("(?: required| preferred)?[.!]?");
+            if (!forward && !reversed && !standalone) continue;
+            String type = null;
+            if (forward || reversed) {
+                var context = forward ? after : before;
+                type = context.group(1) == null ? context.group(2) : context.group(1);
+            }
+            if (forward && type == null && after.group(3) != null) type = "project";
             int unit = matcher.group(4).startsWith("m") ? 1 : 12;
-            int first = Integer.parseInt(matcher.group(1)) * unit;
-            Integer second = matcher.group(3) == null ? null : Integer.parseInt(matcher.group(3)) * unit;
+            int first = months(matcher.group(1), unit, RoundingMode.CEILING);
+            Integer second = matcher.group(3) == null ? null : months(matcher.group(3), unit, RoundingMode.FLOOR);
             if (second != null && (matcher.group(2) != null || second < first)) continue;
-            String type = matcher.group(5) == null ? matcher.group(6) : matcher.group(5);
-            if (type == null && matcher.group(7) != null) type = "project";
             experience.add(new ExperienceRequirement(first, second, experienceStrength, kind(type), equivalent && !degree ? Boolean.TRUE : null));
         }
         boolean usedContinuation = experience.size() == 1 && !degree && !equivalent
@@ -141,6 +164,33 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
                 degree ? List.of(new DegreeRequirement(strength, equivalent ? Boolean.TRUE : null)) : List.of(), usedContinuation);
     }
 
+    public static boolean mentionsDuration(String text) {
+        return TIME.matcher(text).find();
+    }
+
+    private static int months(String value, int unit, RoundingMode rounding) {
+        if (value == null) return unit;
+        String number = value.replaceFirst(" (?:and a half|i pol)$", "");
+        String decimal = switch (number) {
+            case "1/2", "pol", "half" -> "0.5";
+            case "poltora" -> "1.5";
+            case "one", "jeden", "jednego" -> "1";
+            case "two", "dwa", "dwie", "dwoch" -> "2";
+            case "three", "trzy", "trzech" -> "3";
+            case "four", "cztery", "czterech" -> "4";
+            case "five", "piec", "pieciu" -> "5";
+            case "six", "szesc", "szesciu" -> "6";
+            case "seven", "siedem" -> "7";
+            case "eight", "osiem" -> "8";
+            case "nine", "dziewiec" -> "9";
+            case "ten", "dziesiec" -> "10";
+            default -> number.replace(',', '.');
+        };
+        var amount = new BigDecimal(decimal);
+        if (!number.equals(value)) amount = amount.add(new BigDecimal("0.5"));
+        return amount.multiply(BigDecimal.valueOf(unit)).setScale(0, rounding).intValueExact();
+    }
+
     private static boolean acceptsEquivalentExperience(OfferText.Line line) {
         return line != null && !line.omitted() && heading(line) == null
                 && EQUIVALENT_CONTINUATION.matcher(SENTENCE_END.matcher(OfferText.fold(unlabel(line.text()))).replaceFirst("")).matches();
@@ -152,7 +202,8 @@ public record RequirementEvidence(Seniority seniority, boolean seniorityConflict
         if (type.equals("professional") || type.startsWith("zawod")) return ExperienceKind.PROFESSIONAL;
         if (type.startsWith("project") || type.startsWith("projekt")) return ExperienceKind.PROJECT;
         if (type.startsWith("educ") || type.startsWith("acad") || type.startsWith("akad")) return ExperienceKind.EDUCATIONAL;
-        return ExperienceKind.TRANSFERABLE;
+        if (type.startsWith("transfer")) return ExperienceKind.TRANSFERABLE;
+        return ExperienceKind.PRACTICAL;
     }
 
     static Finding evaluate(RequirementEvidence requirements, Experience policy) {

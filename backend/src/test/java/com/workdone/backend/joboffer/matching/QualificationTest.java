@@ -2,6 +2,7 @@ package com.workdone.backend.joboffer.matching;
 
 import com.workdone.backend.joboffer.eligibility.EligibilityEvaluator;
 import com.workdone.backend.profile.domain.CandidateFact;
+import com.workdone.backend.configuration.Preferences;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -241,5 +242,71 @@ class QualificationTest {
         var evidence = new ApprovedEvidence(Arrays.stream(facts).map(fact -> accepted(fact, true)).toList());
         var extracted = OfferRequirements.extract(offer);
         return Qualification.evaluate(extracted, evidence, eligibility, settings.preferences().experience(), extracted.roles(), AT);
+    }
+
+    @Test
+    void comparesOnlyExplicitLanguageLevelsAndChoosesOneBranch() {
+        var english = new Language("English", Proficiency.A2);
+        for (String text : List.of("Fluent English", "Płynny angielski", "Biegły angielski",
+                "Communicative English", "English level X9", "English B2/C1")) {
+            var result = evaluate(text, english);
+            assertThat(result.skills().unknown()).as(text).isOne();
+            assertThat(result.confirmedIncompatibility()).isFalse();
+        }
+        var either = evaluate("English B2 or German B2", english, new Language("język niemiecki", Proficiency.B2));
+        assertThat(either.skills().supported()).isOne();
+        assertThat(either.mandatoryUncertainty()).isFalse();
+        assertThat(evaluate("Native Polish", new Language("Polish", Proficiency.C2)).skills().unknown()).isOne();
+        assertThat(evaluate("Polish C2", new Language("Polish", Proficiency.NATIVE)).skills().unknown()).isOne();
+    }
+
+    @Test
+    void requiresEvidenceForTheField() {
+        var math = new Education("School", "Math", null, null, Completion.COMPLETED, Degree.MASTER);
+        var cs = new Education("School", "Informatyka", null, null, Completion.COMPLETED, Degree.BACHELOR);
+        assertThat(evaluate("Computer Science degree", math).skills().unknown()).isOne();
+        assertThat(evaluate("Computer Science degree", cs).skills().supported()).isOne();
+        assertThat(evaluate("Higher education in a related field", cs).skills().unknown()).isOne();
+    }
+
+    @Test
+    void distinguishesConflictsMissingCompletionAndExplicitSubstitution() {
+        var completed = new Education("School", "Informatyka", null, null, Completion.COMPLETED, Degree.BACHELOR);
+        var ongoing = new Education("School", "Informatyka", null, null, Completion.ONGOING, Degree.BACHELOR);
+        var conflict = evaluate("Degree required", ongoing, completed);
+        assertThat(conflict.skills().unknown()).isOne();
+        assertThat(conflict.confirmedIncompatibility()).isFalse();
+        assertThat(conflict.findings()).anySatisfy(f -> {
+            assertThat(f.reason()).isEqualTo("DEGREE_UNVERIFIED");
+            assertThat(f.candidateEntries()).containsExactly(1, 2);
+        });
+        assertThat(evaluate("Degree required", ongoing).findings()).extracting(Qualification.Finding::reason).contains("DEGREE_ONGOING");
+        assertThat(evaluate("Degree preferred", new Course("Bootcamp", null, null, null)).skills().unknown()).isOne();
+        var developer = new Employment("Company", "Software Engineer", Collaboration.CONTRACT,
+                date("2020-01-01"), date("2022-12-31"), false, null, List.of("Java"));
+        assertThat(evaluate("Degree or 3 years of software development experience", developer).skills().supported()).isOne();
+        assertThat(evaluate("Degree or equivalent experience", developer).skills().unknown()).isOne();
+        var disabled = new Preferences.Experience(null, null, null, null, null, null, Preferences.DegreeSubstitution.EXCLUDE, null);
+        var degree = OfferRequirements.extract(job("Backend Developer",
+                "Requirements: Degree or 3 years of software development experience")).degrees().getFirst();
+        assertThat(Qualification.degree(degree, new ApprovedEvidence(List.of(accepted(developer, true))), List.of(), disabled, AT)
+                .reason()).isEqualTo("DEGREE_SUBSTITUTION_DISABLED");
+        assertThat(evaluate("3 years of experience with Java", developer).experience().unknown()).isOne();
+        assertThat(evaluate("Tytuł inżyniera", completed).skills().unknown()).isOne();
+        var engineer = new Education("School", "Inżynier: Informatyka", null, null, Completion.COMPLETED, Degree.BACHELOR);
+        assertThat(evaluate("Bachelor of Engineering", engineer).skills().supported()).isOne();
+    }
+
+    @Test
+    void preservesUnverifiedRolesAndEvidenceForLanguageAlternatives() {
+        var java = skill("Java", Context.COMMERCIAL, 60, null);
+        var scoped = evaluate("3 years of experience with Java as a frontend developer", java);
+        assertThat(scoped.experience().unknown()).isOne();
+        var english = new Language("English", Proficiency.A1);
+        var option = "English B2 or German B2";
+        assertThat(evaluate(option, english).confirmedIncompatibility()).isFalse();
+        var both = evaluate(option, english, new Language("German", Proficiency.A2));
+        assertThat(both.confirmedIncompatibility()).isTrue();
+        assertThat(both.findings().getFirst().candidateEntries()).containsExactly(1, 2);
     }
 }
