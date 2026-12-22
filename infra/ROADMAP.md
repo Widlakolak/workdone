@@ -1026,7 +1026,14 @@ istniejące limity, kursory i klucze deduplikacji.
 
 Priorytety proponowane. Szczegóły schematu, dostęp zewnętrzny,
 budżet prób i polityka zmian metadanych do osobnej akceptacji.
-C11A obejmuje migrację V29. GM-04 i GM-05 pozostają otwarte.
+C11A obejmuje migrację V29. C11B (GM-04, GM-05) zaimplementowane offline.
+V30 zapisuje namespace i format NO_LEADS dla nowych wyników. Widok
+gmail_import_stats grupuje wiadomości według namespace, wersji parsera,
+wyniku i formatu. Nie przypisujemy źródła historycznym wpisom.
+Raport pokazuje koszt HTTP, limity, stan bieżącej strony, szacunek
+pozostałych wyników i czas pełnego skanu razem z przerwami między wznowieniami.
+Do odbioru po wdrożeniu pozostaje porównanie przyrostów z logami
+i pomiar na rzeczywistej kolejce. Limity bez zmian. Szczegóły w EMAIL-INGESTION.md.
 Kolejny audyt: 15F.3A.7 JustJoinIT.
  
 #### 15F.3A.7 - JustJoinIT
@@ -2604,7 +2611,8 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C08 | 10B.R-C seniority, role i applicability | Wykonano offline. Regresje C06-C07, konflikty i role spoza profilu. | Wysoki |
 | C09 | 10B.R-D geografia | Wykonano offline. Regresje C06-C08, 09B, eligibility i INSTANT. | Średni |
 | C10 | 10B.R-E wynagrodzenie | Wykonano offline. Regresje C06-C09, 09B, mapperów, Eligibility i INSTANT. | Wysoki |
-| C11 | GM01-GM05 jakość leadów i obserwowalność Gmail | PG17; monotoniczne uzupełnianie, dedup, historia | Wysoki |
+| C11A | GM-01 do GM-03 - jakość leadów Gmail | V29, uzupełnianie metadanych, konflikty i historia | Wysoki |
+| C11B | GM-04 i GM-05 - statystyki i pomiar importu Gmail | V30 i testy offline. Odbiór produkcyjny otwarty | Wysoki |
 | C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
 | C13 | 09B pilotaż NFJ | C12; istniejący handoff, idempotencja, bez automatycznej wysyłki | Średni |
 | C14 | 09B LinkedIn | C12-C13; tylko potwierdzona ścieżka dostępu | Średni |

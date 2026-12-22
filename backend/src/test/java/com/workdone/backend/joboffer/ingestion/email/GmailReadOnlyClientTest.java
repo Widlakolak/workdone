@@ -43,7 +43,7 @@ class GmailReadOnlyClientTest {
     private static final String SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
     private static final String LABELS_URL = BASE + "/labels?fields=labels%28id%2Cname%29";
     private static final String LIST_URL = BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com"
-            + "&maxResults=5&fields=messages%28id%29%2CnextPageToken";
+            + "&maxResults=5&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate";
     private static final String LABELS = """
             {"labels":[{"id":"Label_1","name":"WorkDone/Oferty"}]}
             """;
@@ -64,7 +64,7 @@ class GmailReadOnlyClientTest {
         get(BASE + "/labels?fields=labels%28id%2Cname%29", """
                 {"labels":[{"id":"Label_other","name":"Other"},{"id":"Label_1","name":"WorkDone/Oferty"}]}
                 """);
-        get(BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com&maxResults=5&fields=messages%28id%29%2CnextPageToken", """
+        get(BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com&maxResults=5&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate", """
                 {"messages":[{"id":"m1"},{"id":"m2"},{"id":"m3"},{"id":"m4"},{"id":"m5"}],"nextPageToken":"not-followed"}
                 """);
         var payload = multipart(SENDER, html(HTML), attachedHtml());
@@ -83,7 +83,7 @@ class GmailReadOnlyClientTest {
     void distinguishesUnknownLayoutFromAmbiguousOrUnavailableMime() throws Exception {
         expectRefresh();
         get(BASE + "/labels?fields=labels%28id%2Cname%29", "{\"labels\":[{\"id\":\"Label_1\",\"name\":\"WorkDone/Oferty\"}]}");
-        get(BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com&maxResults=3&fields=messages%28id%29%2CnextPageToken",
+        get(BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com&maxResults=3&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate",
                 "{\"messages\":[{\"id\":\"m1\"},{\"id\":\"m2\"},{\"id\":\"m3\"}]}");
         getMessage("m1", "Label_1", multipart(SENDER, html("<p>New template</p>")));
         getMessage("m2", "Label_1", multipart(SENDER, html(HTML), html(HTML)));
@@ -117,7 +117,7 @@ class GmailReadOnlyClientTest {
         expectRefresh();
         get(LABELS_URL, LABELS);
         get(BASE + "/messages?labelIds=Label_1&q=from%3Ano-reply%40justjoin.it+OR+from%3Ajobs%40hello.justjoin.it"
-                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken", "{\"messages\":[{\"id\":\"fixture-jj\"}]}");
+                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate", "{\"messages\":[{\"id\":\"fixture-jj\"}]}");
         var payload = html(fixture);
         var headers = payload.withArray("headers");
         headers.addObject().put("name", "From").put("value", sender);
@@ -138,7 +138,8 @@ class GmailReadOnlyClientTest {
         });
         var report = GmailImportPass.importOnce(new GmailAlertImporter(client, store), parser, tokenFile(SCOPE),
                 "synthetic", temp.resolve("cursor"));
-        assertThat(report).isEqualTo(new GmailAlertImporter.Report(1, 1, 0, 1, 0, 0, 1, 0, 0, 4, 0, 4, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
+        assertThat(report).usingRecursiveComparison().ignoringFields("metrics")
+                .isEqualTo(new GmailAlertImporter.Report(1, 1, 0, 1, 0, 0, 1, 0, 0, 4, 0, 4, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE, null));
         server.verify();
     }
 
@@ -200,7 +201,7 @@ class GmailReadOnlyClientTest {
         get(LABELS_URL, LABELS);
         server.expect(requestTo(BASE + "/messages?labelIds=Label_1&q=from%3Ajobs-noreply%40linkedin.com"
                         + "+OR+from%3Ajobalerts-noreply%40linkedin.com&maxResults=25"
-                        + "&fields=messages%28id%29%2CnextPageToken&pageToken=private-page-token"))
+                        + "&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate&pageToken=private-page-token"))
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TOKEN))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
@@ -284,7 +285,7 @@ class GmailReadOnlyClientTest {
         var importer = new GmailAlertImporter(client, mock(JdbcEmailAlertStore.class));
 
         assertThatThrownBy(() -> importer.run(new IndeedJobAlertParser(), tokenFile(SCOPE), "synthetic",
-                GmailAlertImporter.Cursor.START))
+                GmailAlertImporter.Cursor.START, new GmailAlertImporter.Counts()))
                 .isInstanceOfSatisfying(GmailReadOnlyClient.Failure.class,
                         failure -> assertReport(failure, "REPEATED_PAGE_TOKEN", null));
         server.verify();
@@ -306,7 +307,7 @@ class GmailReadOnlyClientTest {
     void rejectsMalformedMessageIdBeforeBuildingRequest() throws Exception {
         expectRefresh();
         get(BASE + "/labels?fields=labels%28id%2Cname%29", "{\"labels\":[{\"id\":\"Label_1\",\"name\":\"WorkDone/Oferty\"}]}");
-        get(BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com&maxResults=5&fields=messages%28id%29%2CnextPageToken",
+        get(BASE + "/messages?labelIds=Label_1&q=from%3Adonotreply%40jobalert.indeed.com&maxResults=5&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate",
                 "{\"messages\":[{\"id\":\"../other?unsafe\"}]}");
         assertThatThrownBy(() -> client.probe(tokenFile(SCOPE), 5)).hasMessage("INVALID_ID");
         server.verify();
@@ -328,7 +329,7 @@ class GmailReadOnlyClientTest {
         var token = tokenFile(SCOPE);
         var cursor = temp.resolve("cursor");
         String list = BASE + "/messages?labelIds=Label_1&q=from%3Asubscribe%40pl.jooble.org+newer_than%3A7d"
-                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken";
+                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate";
         expectRefresh();
         get(LABELS_URL, LABELS);
         get(list, """

@@ -88,7 +88,18 @@ class GmailAlertImportPostgresTest {
         ADMIN.execute("CREATE DATABASE " + DATABASE);
         databaseCreated = true;
         var source = source(DATABASE);
+        org.flywaydb.core.Flyway.configure().dataSource(source).target("29").load().migrate();
+        var legacy = new JdbcTemplate(source);
+        legacy.update("""
+                INSERT INTO email_alert_message(mailbox_key, message_id_sha256, parser_version, outcome,
+                    lead_count, inserted_count, duplicate_count, existing_offer_count, conflict_count)
+                VALUES ('legacy', repeat('a',64), 1, 'NO_LEADS', 0,0,0,0,0)
+                """);
         GmailAlertImport.prepareDatabase(source);
+        assertThat(legacy.queryForObject("""
+                SELECT messages FROM gmail_import_stats WHERE provider_namespace IS NULL AND no_leads_format IS NULL
+                """, Long.class)).isOne();
+        legacy.update("DELETE FROM email_alert_message WHERE mailbox_key='legacy'");
         database = GmailAlertImport.openContext(source);
         jdbc = database.getBean(JdbcTemplate.class);
         alerts = database.getBean(JdbcEmailAlertStore.class);
@@ -224,7 +235,7 @@ class GmailAlertImportPostgresTest {
                 .body("{\"error\":{\"message\":\"Invalid page token\"}}"));
         assertThatThrownBy(this::run).hasMessage("SAVED_PAGE_TOKEN_REJECTED");
         gmail.verify();
-        assertThat(Files.readString(cursorFile)).isEqualTo(MAILBOX + ":" + INDEED.version() + "\nv2\n");
+        assertThat(Files.readString(cursorFile)).isEqualTo(MAILBOX + ":" + INDEED.version() + "\nv3\n0\n");
         assertThat(Files.readString(other)).isEqualTo("untouched");
 
         openMailbox();
@@ -300,6 +311,62 @@ class GmailAlertImportPostgresTest {
     }
 
     @Test
+    void separatesFormatsVersionsAndNamespaces() throws IOException {
+        openMailbox();
+        list(null, null, "card", "unknown");
+        body("card", SENDER, "text/html", HTML.replace(JOB, "bad"));
+        body("unknown", SENDER, "text/html", "<p>Other</p>");
+        var metrics = run().metrics();
+        assertThat(metrics.processed()).isEqualTo(2);
+        assertThat(metrics.apiAttempts()).isEqualTo(4);
+        assertThat(metrics.noLeadsFormats()).containsEntry(EmailAlertParser.Format.INDEED_TITLE, 1)
+                .containsEntry(EmailAlertParser.Format.UNKNOWN, 1);
+        var empty = INDEED.parseCompleted(SENDER, "<p>Other</p>").orElseThrow();
+        alerts.complete(MessageKey.forGmail(MAILBOX, "unknown", 2), empty);
+        alerts.complete(key(LINKEDIN, "unknown"), LINKEDIN.parseCompleted(LINKEDIN_SENDER, "").orElseThrow());
+        assertThat(jdbc.queryForList("""
+                SELECT provider_namespace || ':' || parser_version || ':' || no_leads_format || ':' || messages
+                FROM gmail_import_stats WHERE outcome='NO_LEADS'
+                """, String.class)).containsExactlyInAnyOrder("indeed:1:INDEED_TITLE:1", "indeed:1:UNKNOWN:1",
+                "indeed:2:UNKNOWN:1", "linkedin:3:UNKNOWN:1");
+    }
+
+    @Test
+    void distinguishesKnownPendingMessagesFromUnseenEstimate() throws IOException {
+        openMailbox();
+        get(listUrl(INDEED, null), """
+                {"messages":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"},{"id":"f"},{"id":"g"}],
+                 "nextPageToken":"next","resultSizeEstimate":19}
+                """);
+        for (String id : new String[]{"a","b","c","d","e"}) body(id, SENDER, "text/html", HTML);
+        var metrics = run().metrics();
+        assertThat(metrics.pendingOnPage()).isEqualTo(2);
+        assertThat(metrics.unseenEstimate()).isEqualTo(12);
+        assertThat(metrics.backlog()).isNull();
+        assertThat(metrics.apiAttempts()).isEqualTo(7);
+    }
+
+    @Test
+    void countsHttpAttemptsOnInterruptedScan() throws IOException {
+        openMailbox();
+        list(null, null, "first", "remaining");
+        body("first", SENDER, "text/html", HTML);
+        gmail.expect(requestTo(messageUrl("remaining"))).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        var importer = new GmailAlertImporter(new GmailReadOnlyClient(builder.build()), alerts);
+        var counts = new GmailAlertImporter.Counts();
+        assertThatThrownBy(() -> importer.run(INDEED, tokenFile, MAILBOX, GmailAlertImporter.Cursor.START, counts))
+                .isInstanceOf(GmailReadOnlyClient.Failure.class);
+        gmail.verify();
+        var metrics = counts.report(INDEED, null).metrics();
+        assertThat(metrics.apiAttempts()).isEqualTo(4);
+        assertThat(metrics.refreshAttempts()).isOne();
+        assertThat(metrics.responses429()).isOne();
+        assertThat(metrics.fullScanMs()).isNull();
+        assertThat(metrics.processed()).isOne();
+        assertThat(alerts.findProcessed(key("first"))).isPresent();
+    }
+
+    @Test
     void importsTerminalOutcomesAndSkipsAllBodiesOnReplay() throws IOException {
         openMailbox();
         list(null, null, "parsed", "empty", "plain");
@@ -307,7 +374,7 @@ class GmailAlertImportPostgresTest {
         body("empty", SENDER, "text/html", "<p>Other template</p>");
         body("plain", SENDER, "text/plain", "Unstructured alert");
 
-        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 0, 3, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
+        assertThat(run()).usingRecursiveComparison().ignoringFields("metrics").isEqualTo(new GmailAlertImporter.Report(1, 3, 0, 3, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE, null));
         assertThat(alerts.findProcessed(key("parsed")).orElseThrow().outcome()).isEqualTo(PARSED);
         assertThat(alerts.findProcessed(key("empty")).orElseThrow().outcome()).isEqualTo(NO_LEADS);
         assertThat(alerts.findProcessed(key("plain")).orElseThrow().outcome()).isEqualTo(UNSUPPORTED_MIME);
@@ -316,7 +383,7 @@ class GmailAlertImportPostgresTest {
 
         openMailbox();
         list(null, null, "parsed", "empty", "plain");
-        assertThat(run()).isEqualTo(new GmailAlertImporter.Report(1, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
+        assertThat(run()).usingRecursiveComparison().ignoringFields("metrics").isEqualTo(new GmailAlertImporter.Report(1, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE, null));
     }
 
     @Test
@@ -344,7 +411,7 @@ class GmailAlertImportPostgresTest {
                 LINKEDIN_HTML.replace("/comm/jobs/view/", "/jobs/view/"));
         body("wrong-indeed", SENDER, "text/html", LINKEDIN_HTML);
         body("lookalike", "LinkedIn Jobs <jobs-noreply@lınkedın.com>", "text/html", LINKEDIN_HTML);
-        assertThat(run(LINKEDIN)).isEqualTo(new GmailAlertImporter.Report(1, 4, 0, 4, 0, 2, 2, 0, 0, 2, 1, 1, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE));
+        assertThat(run(LINKEDIN)).usingRecursiveComparison().ignoringFields("metrics").isEqualTo(new GmailAlertImporter.Report(1, 4, 0, 4, 0, 2, 2, 0, 0, 2, 1, 1, 0, 0, 0, 0, JdbcEmailAlertStore.ConflictCounts.NONE, null));
         assertThat(jdbc.queryForMap("""
                 SELECT external_id, canonical_url, title, company, location, state
                 FROM email_alert_lead WHERE provider_namespace='linkedin'
@@ -421,7 +488,7 @@ class GmailAlertImportPostgresTest {
         assertThat(first.bodyFetches()).isEqualTo(5);
         assertThat(first.bodyLimitReached()).isOne();
         var rejectedKey = key(NO_FLUFF_JOBS, "wrong-sender");
-        assertThat(Files.readString(noFluffJobsCursor)).isEqualTo("nofluffjobs:" + MAILBOX + ":2\nv2\n\n"
+        assertThat(Files.readString(noFluffJobsCursor)).isEqualTo("nofluffjobs:" + MAILBOX + ":2\nv3\n0\n\n"
                 + rejectedKey.messageIdSha256());
         assertThat(alerts.findProcessed(rejectedKey)).isEmpty();
         assertThat(alerts.findProcessed(missedV1)).contains(historicalMiss);
@@ -623,7 +690,9 @@ class GmailAlertImportPostgresTest {
         assertThat(first.bodyLimitReached()).isOne();
         assertThat(first.inserted()).isOne();
         assertThat(first.duplicates()).isEqualTo(4);
-        assertThat(Files.readString(justJoinItCursor)).startsWith("justjoinit:" + MAILBOX + ":1\nv2\n");
+        assertThat(first.metrics().pendingOnPage()).isOne();
+        assertThat(first.metrics().fullScanMs()).isNull();
+        assertThat(Files.readString(justJoinItCursor)).startsWith("justjoinit:" + MAILBOX + ":1\nv3\n");
 
         openMailbox();
         listFor(JUST_JOIN_IT, null, null, ids);
@@ -667,7 +736,7 @@ class GmailAlertImportPostgresTest {
         var linkedIn = run(LINKEDIN);
         assertThat(linkedIn.bodyFetches()).isEqualTo(5);
         assertThat(linkedIn.bodyLimitReached()).isOne();
-        assertThat(Files.readString(linkedInCursor)).isEqualTo("linkedin:" + MAILBOX + ":3\nv2\nlinkedin-page");
+        assertThat(Files.readString(linkedInCursor)).startsWith("linkedin:" + MAILBOX + ":3\nv3\n").endsWith("\nlinkedin-page");
         assertThat(Files.readString(cursorFile)).isEqualTo(legacyCursor);
 
         openMailbox();
@@ -707,12 +776,19 @@ class GmailAlertImportPostgresTest {
         assertThat(first.alreadyProcessed()).isEqualTo(50);
         assertThat(first.bodyFetches()).isZero();
         assertThat(first.scanLimitReached()).isOne();
+        assertThat(first.metrics().fullScanMs()).isNull();
+        assertThat(first.metrics().backlog()).isNull();
+        assertThat(first.metrics().apiAttempts()).isEqualTo(3);
+        assertThat(first.metrics().refreshAttempts()).isOne();
         assertThat(cursorFile).exists();
 
         openMailbox();
         list(page, null, "older");
         body("older", SENDER, "text/html", HTML);
-        assertThat(run().inserted()).isOne();
+        var resumed = run();
+        assertThat(resumed.inserted()).isOne();
+        assertThat(resumed.metrics().fullScanMs()).isNotNull();
+        assertThat(resumed.metrics().backlog()).isZero();
         assertThat(cursorFile).doesNotExist();
     }
 
@@ -728,6 +804,8 @@ class GmailAlertImportPostgresTest {
         assertThat(first.bodyFetches()).isEqualTo(5);
         assertThat(first.bodyLimitReached()).isOne();
         assertThat(first.duplicates()).isEqualTo(4);
+        assertThat(first.metrics().pendingOnPage()).isOne();
+        assertThat(first.metrics().fullScanMs()).isNull();
         assertThat(alerts.findProcessed(key("six"))).isEmpty();
 
         openMailbox();
@@ -794,7 +872,10 @@ class GmailAlertImportPostgresTest {
         assertThat(second.bodyFetches()).isEqualTo(5);
         assertThat(second.inserted()).isOne();
         assertThat(second.duplicates()).isEqualTo(4);
-        assertThat(second.bodyLimitReached()).isZero();
+        assertThat(second.bodyLimitReached()).isOne();
+        assertThat(second.metrics().skipped()).isEqualTo(5);
+        assertThat(second.metrics().fullScanMs()).isNull();
+        assertThat(second.metrics().backlog()).isNull();
         assertThat(cursorFile).doesNotExist();
         for (int i = 0; i < 5; i++) assertThat(alerts.findProcessed(key(ids[i]))).isEmpty();
     }
@@ -859,7 +940,7 @@ class GmailAlertImportPostgresTest {
             default -> throw new IllegalArgumentException("Unexpected source: " + parser.providerNamespace());
         };
         String url = GMAIL + "/messages?labelIds=Label_fixture&q=" + URLEncoder.encode(senderQuery, StandardCharsets.UTF_8)
-                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken";
+                + "&maxResults=25&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate";
         if (token != null) url += "&pageToken=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
         return url;
     }
