@@ -3,6 +3,8 @@ package com.workdone.backend.joboffer.ingestion.email;
 import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.Lead;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -14,6 +16,29 @@ class JoobleAlertParserTest {
     private static final String FROM = "subscribe@pl.jooble.org";
     private static final String BASE = "https://pl.jooble.org/away/";
     private final EmailAlertParser parser = GmailImportPass.parser("jooble");
+
+    @ParameterizedTest
+    @ValueSource(strings = {"template", "div hidden", "amp-list", "amp-bind-macro"})
+    void ignoresExcludedCardsWhenClassifyingNoLeads(String wrapper) {
+        String tag = wrapper.split(" ")[0];
+        String card = """
+                <a id="job-card-link" href="https://pl.jooble.org/away/4">
+                  <h2>Java</h2><p id="company-name">Firma</p>
+                </a>
+                """;
+        var result = parser.parseCompleted(FROM, "<" + wrapper + ">" + card + "</" + tag + ">").orElseThrow();
+        assertThat(result.outcome()).isEqualTo(EmailAlertParser.Outcome.NO_LEADS);
+        assertThat(result.noLeadsFormat()).isEqualTo(EmailAlertParser.Format.UNKNOWN);
+    }
+
+    @Test
+    void recognizesVisibleCardWithInvalidUrlAsJoobleFormat() {
+        var result = parser.parseCompleted(FROM, """
+                <a id="job-card-link" href="/invalid"><h2>Java</h2><p id="company-name">Firma</p></a>
+                """).orElseThrow();
+        assertThat(result.outcome()).isEqualTo(EmailAlertParser.Outcome.NO_LEADS);
+        assertThat(result.noLeadsFormat()).isEqualTo(EmailAlertParser.Format.JOOBLE_OFFER);
+    }
 
     @Test
     void readsOnlyEightAwayCardsWithTheirOwnFields() throws Exception {

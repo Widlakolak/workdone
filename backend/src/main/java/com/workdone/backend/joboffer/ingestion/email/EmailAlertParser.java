@@ -35,7 +35,8 @@ public abstract class EmailAlertParser {
     public enum Format { INDEED_TITLE, LINKEDIN_CARD, NFJ_POSTING, JUSTJOIN_OFFER, JOOBLE_OFFER, UNKNOWN }
 
     private Format format(String html) {
-        var document = org.jsoup.Jsoup.parse(html);
+        var document = "jooble_gmail".equals(providerNamespace)
+                ? JoobleAlertParser.visibleDocument(html) : org.jsoup.Jsoup.parse(html);
         return switch (providerNamespace) {
             case "indeed" -> document.selectFirst("h2 > a.strong-text-link[href]") != null
                     ? Format.INDEED_TITLE : Format.UNKNOWN;

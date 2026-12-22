@@ -213,6 +213,37 @@ Nie wyprowadzamy przyczyny z samego wyniku parsera.
   scanLimitReached i bodyLimitReached wskazują wykorzystanie limitu
   dwóch stron i pięciu pobrań, również na ostatniej stronie.
 
+### Rollback C11B
+
+Przed wdrożeniem zatrzymaj procesy zapisujące i poczekaj na zwolnienie
+blokad kursora. Zapisz digest obrazu z PR #99. Zrób kopię bazy V29
+i osobną kopię plików kursora z tego samego momentu. Sprawdź odtworzenie
+kopii na izolowanej instancji. Przechowuj kursory poza repozytorium i logami,
+bo zawierają tokeny stron.
+
+1. Przed cofnięciem zatrzymaj backend i import ręczny. Zabezpiecz aktualną
+   bazę V30 i kursory osobno. Zachowaj bazę V30 do odzyskania zapisów
+   z okresu działania C11B.
+2. Jeśli V30 już weszła, odtwórz kopię V29 w osobnej bazie. Sprawdź historię
+   Flyway i start obrazu z PR #99 na tej kopii przed przełączeniem.
+   Zapisy po wykonaniu kopii V29, także spoza Gmaila, nie znajdą się
+   w odtworzonej bazie. Ustal sposób ich zachowania przed przełączeniem.
+   Jeśli trzeba zachować bieżącą bazę, przygotuj poprawkę zgodną z V30.
+   Nie usuwaj wpisu V30 z historii Flyway ani kolumn na działającej bazie.
+3. Dla każdej skrzynki i źródła odłóż pliki v3 poza katalog używany przez
+   starszy backend. Poprzedni backend czyta v2 i nie obsługuje v3.
+   Przywróć pasujące pliki v2 z kopii V29 albo uruchom skan od początku
+   bez plików kursora. Sprawdź plik Indeed i sufiksy pozostałych źródeł,
+   także .jooble_gmail. Nie zmieniaj ręcznie nagłówka v3.
+4. Po uruchomieniu sprawdź wersję Flyway, odczyt kursora i pierwszy raport
+   importu. Skan od początku pominie wiadomości zapisane w używanej bazie.
+   Gmail może ponownie dostarczyć wiadomości zapisane dopiero po kopii V29,
+   w granicach aktualnej etykiety, filtrów i limitów importu.
+
+Jeśli V30 nie została zastosowana, użyj aktualnej bazy V29. Kursor nadal
+musi być zgodny z cofanym backendem. W razie braku pasującej kopii zacznij
+skan od początku.
+
 ## C11A - metadane i obserwacje leadów (V29)
 
 Po sprawdzeniu tożsamości oferty import porównuje parę
