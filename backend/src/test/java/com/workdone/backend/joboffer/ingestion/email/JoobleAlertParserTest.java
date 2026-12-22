@@ -38,6 +38,14 @@ class JoobleAlertParserTest {
     }
 
     @Test
+    void rejectsConflictingCardsOnceEvenWhenTheFirstCardRepeats() {
+        String card = "<a id='job-card-link' href='https://pl.jooble.org/away/4'><h2>Java</h2></a>";
+        var parsed = parser.parseCompleted(FROM, card + card.replace("Java", "Kotlin") + card).orElseThrow();
+        assertThat(parsed.leads()).isEmpty();
+        assertThat(parsed.internalConflicts()).isOne();
+    }
+
+    @Test
     void leavesMissingAndAmbiguousFieldsEmptyAndDeduplicatesById() {
         String html = """
                 <a id="job-card-link" href="https://pl.jooble.org/away/1"><h2>Java</h2>

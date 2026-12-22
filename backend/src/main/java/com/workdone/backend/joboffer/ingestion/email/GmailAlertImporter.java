@@ -4,6 +4,7 @@ import com.workdone.backend.joboffer.ingestion.email.GmailReadOnlyClient.Failure
 import com.workdone.backend.joboffer.ingestion.email.EmailAlertParser.CompletedAlert;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore;
 import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.MessageKey;
+import com.workdone.backend.joboffer.storage.JdbcEmailAlertStore.ConflictCounts;
 
 import java.nio.file.Path;
 import java.util.HashSet;
@@ -19,7 +20,7 @@ final class GmailAlertImporter {
     record Report(int pages, int idsChecked, int alreadyProcessed, int bodyFetches, int fetchErrors,
                   int rejected, int parsed, int unsupportedMime, int noLeads, int leadOccurrences,
                   int inserted, int duplicates, int existingOffers, int conflicts,
-                  int scanLimitReached, int bodyLimitReached) {}
+                  int scanLimitReached, int bodyLimitReached, ConflictCounts reasons) {}
 
     record Cursor(String pageToken, Set<String> deferredIds) {
         static final Cursor START = new Cursor(null, Set.of());
@@ -100,6 +101,8 @@ final class GmailAlertImporter {
         private int pages, idsChecked, alreadyProcessed, bodyFetches, fetchErrors, rejected;
         private int parsed, unsupportedMime, noLeads, leadOccurrences, inserted, duplicates, existingOffers, conflicts;
 
+        private ConflictCounts reasons = ConflictCounts.NONE;
+
         private void complete(JdbcEmailAlertStore.Completion completion) {
             if (!completion.newlyProcessed()) {
                 alreadyProcessed++;
@@ -116,12 +119,13 @@ final class GmailAlertImporter {
             duplicates += result.duplicateCount();
             existingOffers += result.existingOfferCount();
             conflicts += result.conflictCount();
+            reasons = reasons.plus(result.reasons());
         }
 
         private Run finish(Cursor next, boolean scanLimit, boolean bodyLimit) {
             return new Run(new Report(pages, idsChecked, alreadyProcessed, bodyFetches, fetchErrors, rejected, parsed,
                     unsupportedMime, noLeads, leadOccurrences, inserted, duplicates, existingOffers, conflicts,
-                    scanLimit ? 1 : 0, bodyLimit ? 1 : 0), next);
+                    scanLimit ? 1 : 0, bodyLimit ? 1 : 0, reasons), next);
         }
     }
 }

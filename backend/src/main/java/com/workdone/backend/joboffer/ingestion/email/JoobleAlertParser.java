@@ -3,6 +3,7 @@ package com.workdone.backend.joboffer.ingestion.email;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -22,17 +23,18 @@ public final class JoobleAlertParser extends EmailAlertParser {
     int maxAgeDays() { return 7; }
 
     @Override
-    List<Lead> parseHtml(String html) {
+    ParsedCards parseHtml(String html) {
         var document = Jsoup.parse(html);
         document.select("template, [hidden], amp-list, amp-bind-macro").remove();
         var links = document.selectStream("a[href]").limit(MAX_LINKS + 1).toList();
-        if (links.size() > MAX_LINKS) return List.of();
+        if (links.size() > MAX_LINKS) return ParsedCards.EMPTY;
 
         var leads = new LinkedHashMap<String, Lead>();
+        var conflicts = new HashSet<String>();
         for (Element link : links) {
             if (!link.is("a[id=job-card-link][href]")) continue;
             String id = jobId(link);
-            if (id == null || leads.containsKey(id)) continue;
+            if (id == null || conflicts.contains(id)) continue;
             var headings = link.select("h2:not([id=salary])");
             if (headings.size() != 1) continue;
             String title = text(headings.getFirst(), 240);
@@ -48,9 +50,14 @@ public final class JoobleAlertParser extends EmailAlertParser {
                 if (names.size() == 1) company = text(names.getFirst(), 160);
                 if (places.size() == 1) location = text(places.getFirst(), 160);
             }
-            leads.put(id, new Lead(id, BASE + id, title, company, location));
+            var lead = new Lead(id, BASE + id, title, company, location);
+            Lead previous = leads.putIfAbsent(id, lead);
+            if (previous != null && !previous.equals(lead)) {
+                leads.remove(id);
+                conflicts.add(id);
+            }
         }
-        return List.copyOf(leads.values());
+        return new ParsedCards(List.copyOf(leads.values()), conflicts.size());
     }
 
     private static String jobId(Element link) {

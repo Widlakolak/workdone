@@ -1007,18 +1007,14 @@ istniejące limity, kursory i klucze deduplikacji.
   braków metadanych i NO_LEADS. Rozszerzyć selektory tylko dla
   potwierdzonych formatów; zachować walidację nadawcy, URL i limity.
   Nie zakładać, że wszystkie braki są odzyskiwalne.
-- GM-01 (P1, wspólne Gmail): DUPLICATE nie uzupełnia pustych pól.
-  Zaprojektować monotoniczne uzupełnienie potwierdzonych braków
-  bez nadpisywania sprzecznych danych. Test null->wartość,
-  wartość->null, powtórzenie, równoległość i rollback.
-- GM-02 (P1): rozróżnić kolizję tożsamości od zmiany tytułu,
-  firmy/lokalizacji i konfliktu wewnątrz wiadomości. Zachować
-  ochronę tożsamości; nie scalać po samym tytule. Test zmiany
-  metadanych i sprzecznych ID/URL, osobne liczniki przyczyn.
-- GM-03 (P1, 09B): zaprojektować first/last observed i pochodzenie
-  obserwacji, odróżnić od daty publikacji i dostępności. Nie
-  wymyślać historycznych dat. Odbiór: priorytetyzacja świeżych
-  leadów i kontrola wygasłych bez utraty historii.
+- GM-01 (C11A): przy zgodnym ID i URL import uzupełnia brakującą
+  firmę i lokalizację. Zachowuje tytuł i wcześniej zapisane wartości.
+- GM-02 (C11A): osobne liczniki kolizji ID/URL, zmian tytułu,
+  sprzeczności firmy i lokalizacji oraz odrzuconych grup kart.
+  Kilka sprzeczności jednego leada daje jeden konflikt w bilansie.
+- GM-03 (C11A): V29 wiąże obserwację z leadem i kluczem wiadomości.
+  Pierwszy i ostatni czas obserwacji dotyczą importu. Historyczne daty
+  pozostają nieznane. Sama obserwacja nie potwierdza dostępności oferty.
 - GM-04 (P2): trwałe statystyki per namespace i wersja parsera,
   bez zmiany istniejących hashy i bez zapisywania prywatnych
   treści wiadomości. Historyczne nieprzypisane rekordy pozostawić
@@ -1030,7 +1026,7 @@ istniejące limity, kursory i klucze deduplikacji.
 
 Priorytety proponowane. Szczegóły schematu, dostęp zewnętrzny,
 budżet prób i polityka zmian metadanych do osobnej akceptacji.
-Nie zatwierdzono migracji ani zwiększenia limitów.
+C11A obejmuje migrację V29. GM-04 i GM-05 pozostają otwarte.
 Kolejny audyt: 15F.3A.7 JustJoinIT.
  
 #### 15F.3A.7 - JustJoinIT

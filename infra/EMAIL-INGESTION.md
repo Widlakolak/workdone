@@ -180,6 +180,35 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
+## C11A - metadane i obserwacje leadów (V29)
+
+Po sprawdzeniu tożsamości oferty import porównuje parę
+`provider_namespace` i `external_id` oraz `canonical_url`. Kolizja ID lub URL
+wyklucza zmianę leada i zapis obserwacji. Sam tytuł nie służy do dopasowania.
+Jeżeli istnieje tylko pełna oferta, import nie tworzy leada.
+
+Przy zgodnej tożsamości każda nowa wiadomość uzupełnia osobno puste pola
+firmy i lokalizacji. Tytuł i znane wartości pozostają bez zmian.
+`email_alert_message` i raport importera rozróżniają kolizję tożsamości,
+zmianę tytułu, sprzeczność firmy i sprzeczność lokalizacji. Kilka różnic
+w jednym leadzie zwiększa `conflict_count` tylko raz. Nadal obowiązuje
+`lead_count = inserted_count + duplicate_count + existing_offer_count + conflict_count`.
+Sprzeczne karty tego samego ID w jednej wiadomości parser odrzuca jako
+grupę. Dotyczy to również Jooble. Każda taka grupa zwiększa tylko
+`internal_conflict_count`. Gdy nie zostały inne karty, wynik to `NO_LEADS`.
+
+`email_alert_observation` łączy klucz leada z kluczem wiadomości
+(`mailbox_key`, `message_id_sha256`, `parser_version`). Czasem obserwacji
+jest `processed_at` wiadomości. Zgodna tożsamość wystarcza do obserwacji
+także przy różnicy metadanych. Pierwsza obserwacja ustawia
+`first_observed_at`, a `last_observed_at` może tylko wzrosnąć. Ponowienie
+tego samego klucza zwraca zapisany wynik bez zmiany dat. V29 nie odtwarza
+historycznych powiązań ani dat. Zera w nowych licznikach starszych
+wiadomości oznaczają brak zarejestrowanej przyczyny.
+
+Daty opisują moment przetworzenia alertu. Nie zmieniają daty publikacji,
+nie potwierdzają dostępności oferty ani kompletności opisu.
+
 ## Ręczny import Gmail na Windows (09B.13, 09B.15, 09B.17, 09B.19)
 
 `gmailIndeedImport`, `gmailLinkedInImport`, `gmailNoFluffJobsImport` i
@@ -193,7 +222,8 @@ sondą odczytu Indeed.
 
 Uruchom osobny kontener PostgreSQL 17 z pgvector. Import łączy się wyłącznie
 z bazą `workdone_gmail_import` pod `127.0.0.1` i stosuje istniejące migracje
-do V25 na pustej bazie. Przy kolejnych uruchomieniach wymaga zweryfikowanej V25.
+do V29 na pustej bazie. Lokalną bazę w wersji V25-V28 aktualizuje do V29.
+Przed importem sprawdza historię migracji.
 Hasło `fixture` w przykładzie dotyczy lokalnej bazy z portem na loopback.
 
 ```powershell
