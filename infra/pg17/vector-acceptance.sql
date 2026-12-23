@@ -72,9 +72,9 @@ BEGIN
     END IF;
     SELECT max(version::integer) INTO flyway_version FROM flyway_schema_history
         WHERE version ~ '^[0-9]+$' AND success;
-    IF flyway_version IS NULL OR (pg_version = 170010 AND stage <> 'rebuild' AND flyway_version NOT BETWEEN 24 AND 32)
+    IF flyway_version IS NULL OR (pg_version = 170010 AND stage <> 'rebuild' AND flyway_version NOT BETWEEN 24 AND 33)
         OR EXISTS (SELECT FROM flyway_schema_history WHERE NOT success) THEN
-        RAISE EXCEPTION 'Expected successful Flyway history (V24 through V32 on migrated PG17)';
+        RAISE EXCEPTION 'Expected successful Flyway history (V24 through V33 on migrated PG17)';
     END IF;
 
     -- Parametr z kropką może być tylko atrapą, zanim zostanie załadowany pgvector.

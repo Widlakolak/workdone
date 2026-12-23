@@ -117,7 +117,7 @@ class NotificationPostgresTest {
                 INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
                 VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
                 """);
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(10);
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(11);
         assertThat(DB.queryForMap("""
                 SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
                 AND delivery_target IS NULL AND transport='BOT' AND attempts=1
@@ -379,6 +379,13 @@ class NotificationPostgresTest {
                 .isEqualTo(JdbcOfferStore.DiscordDecisionResult.STALE);
         assertThat(store.decideFromDiscord(item.offerId(), null, null, applied, "67890", "111"))
                 .isEqualTo(JdbcOfferStore.DiscordDecisionResult.SAVED);
+        restart();
+        assertThat(context.getBean(JdbcOfferStore.class).decideFromDiscord(item.offerId(), null, item.revisionId(),
+                applied, "67890", "111")).isEqualTo(JdbcOfferStore.DiscordDecisionResult.ALREADY_SAVED);
+        assertThat(DB.queryForObject("""
+                SELECT count(*) FROM discord_offer_decision d JOIN notification_item i USING(offer_id,revision_id,assessment_id)
+                WHERE d.offer_id=? AND decision='APPLIED' AND decided_at IS NOT NULL
+                """, Integer.class, item.offerId())).isOne();
         assertThat(requests).isEmpty();
     }
 

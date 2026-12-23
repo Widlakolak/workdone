@@ -64,6 +64,8 @@ class OfferNotificationsTest {
                 new NotificationCandidate(31, candidate("review", 31).offer(), Eligibility.Outcome.REVIEW_REQUIRED),
                 new NotificationCandidate(32, candidate("emergency", 32).offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
         assertThat(message.payload()).doesNotContainKeys("nonce", "enforce_nonce");
+        assertThat(message.payload().get("components").toString()).contains("1. Aplikowano", "2. Odrzuć",
+                "2. Otwórz ofertę", "url=https://jobs.test/32", ":32");
         assertThat(message.payload().get("content").toString()).contains("[Do weryfikacji] review", "[Tryb awaryjny] emergency");
         when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
             ClassicHttpRequest request = call.getArgument(0);

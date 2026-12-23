@@ -494,7 +494,7 @@ public class JdbcOfferStore implements OfferStore {
         if (row == null) return profileChannel == null ? DiscordDecisionResult.MISSING : DiscordDecisionResult.FORBIDDEN;
         Long delivered = messageId == null ? null : jdbc.query("""
                 SELECT i.revision_id FROM notification_item i JOIN notification_outbox n ON n.id=i.notification_id
-                WHERE i.offer_id=? AND NOT i.cancelled AND n.state='SENT' AND n.route<>'DIGEST' AND n.message_id=?
+                WHERE i.offer_id=? AND NOT i.cancelled AND n.state='SENT' AND n.message_id=?
                     AND (? = '' OR n.discord_channel_id=?)
                 """, (rs, index) -> rs.getLong(1), row.offerId(), messageId,
                 profileChannel == null ? "" : profileChannel, profileChannel).stream().findFirst().orElse(null);
@@ -513,6 +513,13 @@ public class JdbcOfferStore implements OfferStore {
             return DiscordDecisionResult.ALREADY_DECIDED;
         }
         decideById(row.offerId(), decision);
+        jdbc.update("""
+                INSERT INTO discord_offer_decision(offer_id,revision_id,assessment_id,decision)
+                SELECT l.offer_id,l.current_revision_id,b.id,l.user_decision
+                FROM offer_lifecycle l LEFT JOIN offer_assessment_batch b
+                    ON b.id=l.current_assessment_batch_id AND b.offer_revision_id=l.current_revision_id
+                WHERE l.offer_id=?
+                """, row.offerId());
         return DiscordDecisionResult.SAVED;
     }
 

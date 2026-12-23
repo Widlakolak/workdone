@@ -11,9 +11,18 @@ public final class DiscordOfferButtons {
     private DiscordOfferButtons() {}
 
     public static List<Map<String, Object>> decisions(UUID offerId, long revision) {
+        return List.of(actions(offerId, revision, null, ""));
+    }
+
+    public static Map<String, Object> actions(UUID offerId, long revision, String link, String prefix) {
         String target = "id:" + offerId + ":" + revision;
-        return List.of(row(List.of(button(3, "Aplikowano", "applied|" + target),
-                button(4, "Odrzuć", "reject|" + target))));
+        var buttons = new java.util.ArrayList<Map<String, Object>>();
+        buttons.add(button(3, prefix + "Aplikowano", "applied|" + target));
+        buttons.add(button(4, prefix + "Odrzuć", "reject|" + target));
+        if (link != null && !link.isBlank()) {
+            buttons.add(Map.of("type", 2, "style", 5, "label", prefix + "Otwórz ofertę", "url", link));
+        }
+        return row(buttons);
     }
 
     static Map<String, Object> row(List<Map<String, Object>> buttons) {

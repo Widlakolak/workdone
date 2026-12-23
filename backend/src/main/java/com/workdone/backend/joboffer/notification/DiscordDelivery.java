@@ -110,9 +110,14 @@ class DiscordDelivery {
         } else if (route == DIGEST) {
             String header = OfferNotifications.digestHeader(profile);
             var text = new StringBuilder(header);
+            var rows = new java.util.ArrayList<Map<String, Object>>();
             for (var item : items) {
-                text.append(content.render(OfferNotifications.digestEntry(item), header, item.cv(), item.evidence(), true));
+                String prefix = items.size() <= 5 ? (rows.size() + 1) + ". " : "";
+                text.append(prefix).append(content.render(OfferNotifications.digestEntry(item), header + prefix,
+                        item.cv(), item.evidence(), true));
+                if (!prefix.isEmpty()) rows.add(actions(item, prefix));
             }
+            if (!rows.isEmpty()) payload.put("components", rows);
             payload.put("content", text.toString());
         } else {
             var item = items.getFirst();
@@ -128,7 +133,7 @@ class DiscordDelivery {
                         Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + legacyTarget),
                         Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + legacyTarget)))));
             } else {
-                payload.put("components", DiscordOfferButtons.decisions(UUID.fromString(offer.id()), item.revisionId()));
+                payload.put("components", List.of(actions(item, "")));
             }
         }
         payload.put("allowed_mentions", Map.of("parse", List.of()));
@@ -138,6 +143,11 @@ class DiscordDelivery {
             payload.put("enforce_nonce", true);
         }
         return new Message(endpoint, payload);
+    }
+
+    private static Map<String, Object> actions(NotificationCandidate item, String prefix) {
+        return DiscordOfferButtons.actions(UUID.fromString(item.offer().id()), item.revisionId(),
+                OfferContentBuilder.link(item.offer().sourceUrl()), prefix);
     }
 
     String fingerprint(Message message, List<NotificationCandidate> items) {

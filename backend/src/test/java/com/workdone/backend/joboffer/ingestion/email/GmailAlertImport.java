@@ -61,15 +61,15 @@ public final class GmailAlertImport {
     }
 
     static void prepareDatabase(DataSource source) {
-        var flyway = Flyway.configure().dataSource(source).target("32").load();
+        var flyway = Flyway.configure().dataSource(source).target("33").load();
         var previous = flyway.info().current();
         if (previous == null || previous.getVersion() != null
-                && java.util.Set.of("25", "26", "27", "28", "29", "30", "31").contains(previous.getVersion().getVersion())) {
+                && java.util.Set.of("25", "26", "27", "28", "29", "30", "31", "32").contains(previous.getVersion().getVersion())) {
             flyway.migrate();
         }
         var current = flyway.info().current();
-        if (current == null || current.getVersion() == null || !"32".equals(current.getVersion().getVersion())) {
-            throw new FlywayException("The local import database requires Flyway V32");
+        if (current == null || current.getVersion() == null || !"33".equals(current.getVersion().getVersion())) {
+            throw new FlywayException("The local import database requires Flyway V33");
         }
         flyway.validate();
     }
