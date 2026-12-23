@@ -57,6 +57,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -137,7 +138,7 @@ public final class PostgresOfferProbe {
                 probe.providerSearchRotation();
                 return;
             }
-            probe.remotivePolling();
+            probe.remotivePolling(datasource);
             if (args.length == 1 && args[0].equals("remotive-polling")) return;
             probe.activeIngestion();
             probe.freelanceRevisions();
@@ -610,20 +611,45 @@ public final class PostgresOfferProbe {
         System.out.println("Provider search history survives a new store and preserves existing poll windows.");
     }
 
-    private void remotivePolling() throws Exception {
+    private void remotivePolling(DriverManagerDataSource datasource) throws Exception {
+        // The V12 fixture keeps a live REMOTIVE window. Both callers and the injected
+        // executor need the same empty table across independent JDBC connections.
+        var schema = "remotive_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        var previous = datasource.getSchema();
+        jdbc.execute("CREATE SCHEMA " + schema);
+        try {
+            jdbc.execute("CREATE TABLE " + schema + ".provider_poll_window (LIKE public.provider_poll_window INCLUDING ALL)");
+            datasource.setSchema(schema);
+            verifyRemotivePolling();
+        } finally {
+            datasource.setSchema(previous);
+            jdbc.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
+
+    private OffsetDateTime remotiveNextAt() {
+        return jdbc.queryForObject("SELECT next_at FROM provider_poll_window WHERE provider='REMOTIVE'", OffsetDateTime.class);
+    }
+
+    private void verifyRemotivePolling() throws Exception {
         var interval = Duration.ofHours(6);
         var first = new ProviderPollStore(jdbc);
         var restarted = new ProviderPollStore(jdbc);
+        var start = jdbc.queryForObject("SELECT statement_timestamp()", OffsetDateTime.class);
         var attempts = parallel(() -> first.reserve("REMOTIVE", interval), () -> restarted.reserve("REMOTIVE", interval));
-        check(attempts.stream().filter(Boolean::booleanValue).count() == 1, "Concurrent Remotive reservation");
+        long wins = attempts.stream().filter(Boolean::booleanValue).count();
+        check(wins == 1, "Expected one concurrent Remotive reservation, got " + wins);
+        var reserved = remotiveNextAt();
+        check(!reserved.isBefore(start.plus(interval)), "Short Remotive interval");
         check(!new ProviderPollStore(jdbc).reserve("REMOTIVE", interval), "Restart bypassed 6h window");
-        check(count("SELECT count(*) FROM provider_poll_window WHERE provider=? AND next_at > statement_timestamp() + interval '359 minutes'", "REMOTIVE") == 1,
-                "Short Remotive interval");
+        check(remotiveNextAt().equals(reserved), "Restart moved the Remotive window");
         var row = new ProviderRunMetrics.Row();
-        providerCalls.deferPollUntilRetryAfter("REMOTIVE", row, "28800");
-        providerCalls.deferPollUntilRetryAfter("REMOTIVE", row, "60");
-        check(count("SELECT count(*) FROM provider_poll_window WHERE provider=? AND next_at > statement_timestamp() + interval '479 minutes'", "REMOTIVE") == 1,
-                "Retry-After was shortened");
+        check(providerCalls.deferPollUntilRetryAfter("REMOTIVE", row, "28800"), "Rejected 8h Retry-After");
+        var deferred = remotiveNextAt();
+        check(deferred.isAfter(reserved) && !deferred.isBefore(start.plusHours(8)),
+                "ProviderCallExecutor did not persist the 8h Retry-After");
+        check(providerCalls.deferPollUntilRetryAfter("REMOTIVE", row, "60"), "Rejected 60s Retry-After");
+        check(remotiveNextAt().equals(deferred), "Retry-After changed the longer window");
         jdbc.update("UPDATE provider_poll_window SET next_at=statement_timestamp() WHERE provider='REMOTIVE'");
         check(new ProviderPollStore(jdbc).reserve("REMOTIVE", interval), "Expired window blocked Remotive");
     }
