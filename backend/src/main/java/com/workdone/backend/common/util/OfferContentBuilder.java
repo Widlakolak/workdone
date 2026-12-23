@@ -4,6 +4,7 @@ import com.workdone.backend.common.model.JobOfferRecord;
 import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.workdone.backend.joboffer.storage.OfferIdentity;
+import com.workdone.backend.joboffer.eligibility.RemunerationParser;
 import java.net.URI;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -83,6 +84,16 @@ public class OfferContentBuilder {
             skill.path("alternatives").forEach(name -> names.add(field(name.asText(), 32)));
             labels.put(skill.path("id").asText(), String.join(" lub ", names));
         }
+        labels.put("role", "profil stanowiska");
+        labels.put("seniority", "poziom");
+        for (var item : requirements.path("experience")) {
+            int months = item.path("requirement").path("minimumMonths").asInt();
+            labels.put(item.path("id").asText(), "doświadczenie" + (months > 0 ? " " + months + " mies." : ""));
+        }
+        for (var item : requirements.path("degrees")) labels.put(item.path("id").asText(), "wykształcenie");
+        for (var item : requirements.path("languages")) {
+            labels.put(item.path("id").asText(), "język " + field(item.path("language").asText(), 25));
+        }
         var yes = new LinkedHashSet<String>();
         var missing = new LinkedHashSet<String>();
         var verify = new LinkedHashSet<String>();
@@ -100,7 +111,8 @@ public class OfferContentBuilder {
                 "RELOCATION", "relokacja", "TIME_ZONE", "strefa czasowa", "PROJECT_ACCESS", "dostęp");
         for (var rule : assessment.path("findings")) {
             var label = dimensions.get(rule.path("dimension").asText());
-            if (label != null && !"ELIGIBLE".equals(rule.path("outcome").asText())) verify.add(label);
+            if (label != null && (!"ELIGIBLE".equals(rule.path("outcome").asText())
+                    || !"CONFIRMED".equals(rule.path("status").asText()))) verify.add(label);
         }
         return line("Potwierdzone", yes) + line("Braki", missing) + line("Sprawdź", verify);
     }
@@ -113,16 +125,44 @@ public class OfferContentBuilder {
         return Stream.of(fields).filter(f -> f != null && !f.isBlank()).collect(Collectors.joining(" | "));
     }
 
+    private static String pay(RemunerationParser.Range range) {
+        String amount = Objects.equals(range.minimum(), range.maximum()) ? Objects.toString(range.minimum(), "")
+                : (range.minimum() == null ? "" : "od " + range.minimum())
+                + (range.maximum() == null ? "" : " do " + range.maximum());
+        String period = switch (range.period()) {
+            case HOURLY -> "za godzinę";
+            case MONTHLY -> "miesięcznie";
+            case DAILY -> "za dzień";
+            case WEEKLY -> "tygodniowo";
+            case ANNUAL -> "rocznie";
+            case FIXED_PROJECT -> "za projekt";
+            case null -> "";
+        };
+        String basis = switch (range.basis()) {
+            case GROSS -> "brutto";
+            case NET -> "netto";
+            case INVOICE -> "faktura";
+            case null -> "";
+        };
+        String contract = switch (range.contract()) {
+            case EMPLOYMENT -> "umowa o pracę";
+            case BUSINESS_TO_BUSINESS -> "B2B";
+            case CIVIL_CONTRACT -> "umowa cywilnoprawna";
+            case FREELANCE -> "freelance";
+            case null -> "";
+        };
+        return join(Boolean.TRUE.equals(range.estimated()) ? "szacunek" : "", amount.strip(),
+                field(range.currency(), 8), period, basis, contract);
+    }
+
     private String details(JobOfferRecord offer) {
         var meta = offer.sourceMetadata();
-        String pay = field(offer.salaryRange(), 110);
-        if (meta != null && meta.listing() != null && meta.listing().remuneration() != null
-                && !meta.listing().remuneration().isEmpty()) {
-            pay = meta.listing().remuneration().stream().limit(2).map(p -> join(
-                    p.minimum() == null ? "" : "od " + p.minimum(), p.maximum() == null ? "" : "do " + p.maximum(),
-                    field(p.currency(), 12), field(p.period(), 24), field(p.contract(), 25))).collect(Collectors.joining(", "));
-        }
-        return join(field(offer.location(), 85), meta == null ? "" : field(meta.workMode(), 40),
+        var parsed = RemunerationParser.parse(offer);
+        String pay = parsed.status() == RemunerationParser.Status.INVALID ? "Sprawdź wynagrodzenie"
+                : parsed.alternatives().stream().limit(2).map(OfferContentBuilder::pay).collect(Collectors.joining(", "));
+        String location = field(offer.location(), 85);
+        if (location.isBlank() && meta != null) location = field(meta.candidateLocation(), 85);
+        return join(location, meta == null ? "" : field(meta.workMode(), 40),
                 meta == null || meta.employmentTypes() == null ? "" : field(String.join(", ", meta.employmentTypes()), 55),
                 pay, field(offer.sourcePlatform(), 45), offer.publishedAt() == null ? "" :
                         "Publikacja " + offer.publishedAt().atOffset(java.time.ZoneOffset.UTC).toLocalDate());
@@ -136,10 +176,10 @@ public class OfferContentBuilder {
         String url = link(offer.sourceUrl());
         String tail = url.isEmpty() ? "" : digest ? "\n<" + url + ">" : "\nLink: " + url;
         int available = MESSAGE_LIMIT - header.length() - (digest ? 1 : 0);
-        if (tail.length() > available - 40) tail = "\nLink za długi dla Discorda";
+        if (tail.length() > available - 40) tail = "\nLink w przycisku";
         String scores = join(offer.matchingScore() == null ? "" : "Dopasowanie " + formatScore(offer.matchingScore()),
                 offer.priorityScore() == null ? "" : "Priorytet " + formatScore(offer.priorityScore()));
-        String body = join(field(offer.title(), digest ? MESSAGE_LIMIT : 180), field(offer.companyName(), 90)) + "\n" + scores
+        String body = join(field(offer.title(), digest && cv.isBlank() ? MESSAGE_LIMIT : 180), field(offer.companyName(), 90)) + "\n" + scores
                 + "\n" + details(offer);
         String extra = (cv.isBlank() ? "" : "\n" + cv) + evidence;
         if (digest) extra = shorten(extra, DIGEST_DETAILS);

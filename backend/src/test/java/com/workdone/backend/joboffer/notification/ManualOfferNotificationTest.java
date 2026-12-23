@@ -12,6 +12,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ManualOfferNotificationTest {
     @Test
+    void displaysStructuredPayAndSeparatesConfirmedEvidenceFromUnknowns() throws Exception {
+        var offer = JobOfferRecord.builder().title("Java Backend").companyName("Example")
+                .salaryRange("8 500 - 11 000 PLN brutto miesięcznie, UoP").build();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var evidence = OfferContentBuilder.evidence(json.readTree("""
+                {"qualification":{"findings":[{"state":"SUPPORTED","requirement":"s1"},
+                {"state":"UNKNOWN","requirement":"s2"}]},"findings":[{"dimension":"OFFICE","status":"MISSING"}]}
+                """), json.readTree("""
+                {"skills":[{"id":"s1","alternatives":["Java"]},{"id":"s2","alternatives":["Kafka"]}]}
+                """));
+        assertThat(new OfferContentBuilder().render(offer, "", "CV: zaktualizuj CV", evidence, false))
+                .contains("8500", "11000", "PLN", "miesięcznie", "brutto", "umowa o pracę",
+                        "Potwierdzone: Java\n", "Sprawdź: Kafka, biuro", "zaktualizuj CV");
+    }
+
+    @Test
     void keepsLongLinkAndHidesContactsCredentialsAndPaths() {
         var url = "https://jobs.test/" + "a".repeat(1650);
         var offer = JobOfferRecord.builder().title("Java ".repeat(100)).companyName("private@company.org")

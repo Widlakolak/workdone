@@ -704,7 +704,10 @@ public class JdbcOfferStore implements OfferStore {
 
     private String snapshot(UUID offer) {
         var ids = jdbc.queryForMap("""
-                SELECT current_revision_id, current_assessment_batch_id FROM offer_lifecycle WHERE offer_id=?
+                SELECT l.current_revision_id, l.current_assessment_batch_id, b.candidate_profile_version,
+                    statement_timestamp() AS selected_at
+                FROM offer_lifecycle l JOIN offer_assessment_batch b ON b.id=l.current_assessment_batch_id
+                WHERE l.offer_id=?
                 """, offer);
         long revision = (Long) ids.get("current_revision_id");
         try {
@@ -715,7 +718,8 @@ public class JdbcOfferStore implements OfferStore {
         } catch (RuntimeException unavailable) {
             // Dane dokumentów i treść wyjątku nie trafiają do logów ani do Discorda.
         }
-        return encode(Map.of("status", "UNAVAILABLE", "label", "dobór niedostępny"));
+        return encode(Map.of("status", "UNAVAILABLE", "label", "dobór niedostępny",
+                "candidateVersion", ids.get("candidate_profile_version"), "selectedAt", ids.get("selected_at").toString()));
     }
 
     // The lifecycle lock serializes reservation across all routes. A failed insert rolls back the quota and permission.
