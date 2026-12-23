@@ -5,7 +5,84 @@ oferty, które warto otworzyć i na które można aplikować. Liczba pobranych
 rekordów, liczba modeli AI i szybkość indeksu nie są same w sobie sukcesem.
 Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
+## WorkDone 1.0.2 - plan poprawek importu Gmail
+
+Najpierw poprawiam import aktualnych alertów i odczyt danych z wiadomości.
+Przed zmianą limitu wysyłki chcę wiedzieć, ile ofert pasujących do profili
+traci ważność w kolejce.
+
+### Diagnostyka z 23.12.2026
+
+Porównałem 88 wiadomości z 21-23 grudnia z wynikami importu dla używanych
+wersji parserów. Brak wpisu oznacza, że w chwili odczytu nie było wyniku
+dla danego klucza wiadomości i wersji parsera.
+
+| Źródło | Wiadomości | PARSED | NO_LEADS | Brak wpisu | Zapisane bez daty odbioru |
+|---|---:|---:|---:|---:|---:|
+| No Fluff Jobs | 23 | 0 | 23 | 0 | 23 |
+| Indeed | 22 | 0 | 0 | 22 | 0 |
+| LinkedIn | 28 | 25 | 2 | 1 | 17 |
+| JustJoinIT | 15 | 15 | 0 | 0 | 7 |
+| Razem | 88 | 40 | 25 | 23 | 47 |
+
+Braki daty dotyczą wpisów już policzonych w PARSED lub NO_LEADS.
+Dla starszych wpisów bez `received_at` nie da się potwierdzić świeżości
+na podstawie czasu importu. Samo znalezienie leada w bazie nie potwierdza
+obserwacji w konkretnej wiadomości.
+
+O 20:56 CET wszystkie 10 rezerwacji z ostatnich 24 godzin było zajętych.
+Z 67 leadów spełniających wstępne warunki 48 godzin i braku konfliktu
+57 nie miało rezerwacji, w tym 13 z Javą w tytule. To wynik przed doborem
+profilu i sprawdzeniem pełnej oferty. Nie wiadomo, ile wysyłek zatrzymał
+sam limit.
+
+### Kolejność prac i odbiór
+
+1. **P0 - No Fluff Jobs.** W żadnej z 23 wiadomości nie było
+   `h1.posting-content__title` wymaganego przez v2. W HTML znalazłem
+   344 linki do 127 różnych adresów ofert po usunięciu parametrów.
+   15 adresów miało Javę w tytule. Część prowadziła do znanych już ofert.
+   W v3 obsłużyć tytuł w `a[href]` i metadane w sąsiednim `.jo-dt`
+   z `.jo-location`. Na zanonimizowanych przykładach sprawdzić stary
+   i nowy format, walidację URL i jeden lead dla tytułu oraz linku
+   Aplikuj. Ponowić w ograniczonym zakresie aktualne NO_LEADS z v2.
+   Zachować historię, deduplikację i rzeczywistą datę odbioru.
+2. **P0 - świeże wiadomości przy zaległościach.** Brakowało wszystkich
+   18 alertów z `jobalert.indeed.com`. Import przetwarzał wtedy wiadomości
+   z sierpnia. Sprawdzić zapytanie i wznowienie kursora. Przetestować
+   nadejście nowego alertu podczas skanowania archiwum. Nowy alert ma
+   trafić do importu przed końcem skanu, a zaległości mają nadal maleć.
+   Zachować limity żądań, obsługę 429 i postęp po restarcie.
+3. **P0 - LinkedIn.** Wszystkim 45 aktualnym leadom brakowało firmy
+   i lokalizacji. W sprawdzonych wiadomościach oba pola były dostępne.
+   Odczytać je z właściwej karty, również przy kilku ofertach w mailu.
+   Pokazać je na Discordzie. Sam zapis remote nie potwierdza możliwości
+   pracy z Polski. Brak danych nie powinien wykluczać oferty.
+4. **P1 - drugi format Indeed.** Pozostałe 4 wiadomości przyszły
+   z `donotreply@match.indeed.com`. Obecny parser przyjmuje
+   `donotreply@jobalert.indeed.com`. Sprawdzić format, nadawcę
+   i adresy ofert przed dodaniem obsługi. Przetestować powtórzenie
+   tej samej oferty w obu formatach.
+5. **P1 - wybór leadów do wysyłki.** Zmierzyć według źródła i priorytetu
+   liczbę zakwalifikowanych leadów, czas do wysyłki i wygaśnięcia po 48 h
+   bez rezerwacji. Porównać obecne 10 rezerwacji na 24 h z wariantem
+   15 dla MAIN i 5 dla pozostałych, maksymalnie 5 na przebieg.
+   Rozważyć podgląd niewysłanych leadów na Discordzie. Limity bez zmian
+   do czasu porównania.
+6. **P1 - Jooble Gmail (C05A).** W próbce poza etykietą WorkDone było
+   12 alertów Jooble. Przed aktywacją sprawdzić etykietę i odczyt kart
+   `/away/` na aktualnej wiadomości. Zachować rozdzielenie od Jooble API.
+7. **P2 - kolejne źródła.** Po poprawkach aktywnych źródeł sprawdzić
+   Pracuj.pl (7 wiadomości) i TheProtocol (8). Porównać unikalne oferty
+   po deduplikacji. Bulldogjob (2), RocketJobs (2) i TalentGlade (1)
+   zostawić do oceny po tym porównaniu.
+
 ## WorkDone 1.0.1
+
+Wdrożone na QNAP 23.12.2026 po #106, schemat pozostał na V33.
+Po restarcie w outboxie zachowały się 4 wiadomości DIGEST i 10 powiadomień
+Gmail ze stanem SENT. Trafność nowych przypisań profili sprawdzę przy
+kolejnych wysyłkach.
 
 W podglądzie i powiadomieniach Gmail tytuł Java Developer trafia do JAVA_BACKEND,
 a Java Full Stack Developer do FULL_STACK. Profil FREELANCE_DEVELOPER wymaga
@@ -32,6 +109,11 @@ zastępują wcześniejszą kolejność pakietów. Zachowuję historię audytów.
 
 ### Odbiór produkcyjny 1.0
 
+- [x] 23.12.2026 po #105 wdrożono na QNAP migracje V29-V33.
+  Przed aktualizacją sprawdzono odtworzenie kopii V28 w osobnej bazie.
+- [x] Na Discord dotarły 4 wiadomości DIGEST z 7 ofertami. Dla każdej
+  oferty zapisano wybór CV. Dotarło też 6 powiadomień Gmail z LinkedIn
+  i 4 z JustJoinIT. Odbiór INSTANT, ponowień i decyzji pozostaje otwarty.
 - [ ] Kolejne automatyczne cykle pobierają aktualne oferty z dostępnych,
   dozwolonych źródeł. W 08B widać nowe oferty, rewizje, duplikaty,
   pominięcia i błędy. Ponowny import tej samej oferty nie tworzy drugiej
