@@ -2,6 +2,8 @@ package com.workdone.backend.joboffer.storage;
 
 import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.configuration.ConfigurationStore;
+import com.workdone.backend.configuration.Preferences.Priority;
+import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.ingestion.email.GmailImportPass;
 import com.workdone.backend.joboffer.matching.LeadProfilePreview;
 import com.workdone.backend.joboffer.notification.DiscordDestination;
@@ -15,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.Arrays;
+import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -47,6 +51,8 @@ public class GmailNotifications {
 
     private record Lead(OfferIdentity identity, String title, String company, String location, OffsetDateTime received) {}
 
+    private record Match(Lead lead, List<SearchProfile.Key> profiles) {}
+
     @Scheduled(fixedDelay = 300000)
     @Transactional
     public void enqueue() {
@@ -74,20 +80,32 @@ public class GmailNotifications {
                 rs.getString(4), rs.getString(5), rs.getString(6), rs.getObject(7, OffsetDateTime.class)), mailbox, sources.toArray(String[]::new));
         if (recent.isEmpty()) return;
         var target = discord.snapshot(PENDING, null);
+        var main = new ArrayDeque<Match>();
+        var other = new ArrayDeque<Match>();
+        for (var lead : recent) {
+            var matches = LeadProfilePreview.interested(lead.title(), profiles);
+            if (matches.isEmpty()) continue;
+            boolean primary = matches.stream().anyMatch(key -> profiles.get(key).priority() == Priority.MAIN);
+            (primary ? main : other).add(new Match(lead, matches));
+        }
         // Jeden limit dla wszystkich instancji, także przy jednoczesnym imporcie pełnej oferty.
         offers.lockIdentity();
         int remaining = 10 - db.queryForObject("""
                 SELECT count(*) FROM gmail_notification g JOIN notification_outbox n ON n.id=g.notification_id
                 WHERE n.created_at>now()-interval '24 hours'
                 """, Integer.class);
-        for (var lead : recent) {
-            if (remaining <= 0) break;
+        if (remaining <= 0) return;
+        // Obie kolejki zachowują kolejność odbioru. Pominięcie nie zużywa miejsca ani kolejki profilu.
+        boolean preferMain = true;
+        while (remaining > 0 && (!main.isEmpty() || !other.isEmpty())) {
+            boolean takeMain = other.isEmpty() || preferMain && !main.isEmpty();
+            var match = (takeMain ? main : other).removeFirst();
+            var lead = match.lead();
+            var matches = match.profiles();
             var identity = lead.identity();
-            if (!sources.contains(identity.namespace())) continue;
-            var matches = LeadProfilePreview.interested(lead.title(), profiles);
             var url = OfferContentBuilder.link(identity.canonicalUrl());
             var title = field(lead.title(), 150);
-            if (matches.isEmpty() || title.isBlank() || url.isBlank() || existing(identity)) continue;
+            if (title.isBlank() || url.isBlank() || existing(identity)) continue;
             var text = "**Gmail - do sprawdzenia**\n" + title + " | " + fallback(lead.company(), "brak firmy")
                     + " | " + fallback(lead.location(), "brak lokalizacji") + "\nŹródło: " + identity.namespace()
                     + " | Profil: " + matches.stream().map(Enum::name).collect(Collectors.joining(", "))
@@ -105,6 +123,7 @@ public class GmailNotifications {
             db.update("INSERT INTO gmail_notification VALUES (?,?,?,?,?)", identity.namespace(), identity.externalId(),
                     ids.getFirst(), lead.received(), text);
             remaining--;
+            preferMain = !takeMain;
         }
     }
 

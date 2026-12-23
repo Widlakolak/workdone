@@ -6,7 +6,10 @@ i DIGEST. Wiadomość pokazuje wynik, warunki, potwierdzone dopasowania, braki
 i propozycję istniejącego CV. Wybór zapisuje się przy rezerwacji wysyłki.
 Brak CV nie blokuje oferty. Dokumenty pozostają lokalnie.
 
-- **Otwórz ofertę** prowadzi do ogłoszenia. **Aplikowano** i **Odrzuć**
+- Przycisk **Otwórz ofertę** w wiadomości bota prowadzi do ogłoszenia.
+  Webhook przekazuje link w treści. Gdy URL nie przechodzi walidacji lub
+  nie mieści się w wiadomości bez przycisku, pojawia się informacja o braku dostępu.
+  **Aplikowano** i **Odrzuć**
   zapisują decyzję dla wskazanej rewizji. W DIGEST numery przycisków
   odpowiadają pozycjom na liście. Aplikację wysyłam samodzielnie.
 - **Gmail - do sprawdzenia** to osobna, domyślnie wyłączona dostawa.

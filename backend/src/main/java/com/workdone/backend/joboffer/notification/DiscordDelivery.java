@@ -105,6 +105,7 @@ class DiscordDelivery {
                    Key profile, boolean legacyButtons, String lead) {
         var endpoint = destinations.endpoint(route, profileChannel(target));
         var payload = new HashMap<String, Object>();
+        boolean bot = endpoint.transport() == Transport.BOT;
         if (lead != null) {
             payload.put("content", lead);
         } else if (route == DIGEST) {
@@ -114,25 +115,26 @@ class DiscordDelivery {
             for (var item : items) {
                 String prefix = items.size() <= 5 ? (rows.size() + 1) + ". " : "";
                 text.append(prefix).append(content.render(OfferNotifications.digestEntry(item), header + prefix,
-                        item.cv(), item.evidence(), true));
+                        item.cv(), item.evidence(), true, bot && !prefix.isEmpty()));
                 if (!prefix.isEmpty()) rows.add(actions(item, prefix));
             }
-            if (!rows.isEmpty()) payload.put("components", rows);
+            if (bot && !rows.isEmpty()) payload.put("components", rows);
             payload.put("content", text.toString());
         } else {
             var item = items.getFirst();
             var offer = item.offer();
             String heading = route == LEGACY_FALLBACK ? "**Rekomendacja awaryjna z podsumowania**\n" : "";
             String prefix = OfferNotifications.profileLabel(profile) + heading;
-            String body = prefix + content.render(OfferNotifications.digestEntry(item), prefix, item.cv(), item.evidence(), false);
+            String body = prefix + content.render(OfferNotifications.digestEntry(item), prefix, item.cv(), item.evidence(), false,
+                    bot && !legacyButtons);
             payload.put("content", body);
             if (legacyButtons) {
-                String url = offer.sourceUrl();
-                String legacyTarget = url != null && url.length() <= 92 ? url : "id:" + offer.id();
+                String url = OfferContentBuilder.link(offer.sourceUrl());
+                String legacyTarget = !url.isEmpty() && url.length() <= 92 ? url : "id:" + offer.id();
                 payload.put("components", List.of(Map.of("type", 1, "components", List.of(
                         Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + legacyTarget),
                         Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + legacyTarget)))));
-            } else {
+            } else if (bot) {
                 payload.put("components", List.of(actions(item, "")));
             }
         }

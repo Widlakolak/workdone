@@ -304,7 +304,7 @@ class NotificationPostgresTest {
 
     @Test
     void sendsOnlyRecentIncompleteInterestOnceAcrossRestartAndRetry() {
-        activate(Map.of(FULL_STACK, instant("111", 20)), JAVA_BACKEND);
+        activate(Map.of(FULL_STACK, instant("111", 20), QA_TESTING, instant("222", 20)), JAVA_BACKEND, JAVA_BACKEND);
         DB.update("""
                 INSERT INTO email_alert_lead(provider_namespace,external_id,canonical_url,title)
                 SELECT 'linkedin', i::text,'https://www.linkedin.com/jobs/view/'||i, 'Java Backend Developer'
@@ -351,6 +351,37 @@ class NotificationPostgresTest {
         assertThat(queue.begin(pending)).isNull();
         assertThat(DB.queryForObject("SELECT state FROM notification_outbox WHERE id=?", String.class, pending.id()))
                 .isEqualTo("CANCELLED");
+
+        // Dwie rezerwacje już zużyły limit. Dwanaście nowszych pozycji QA nie może wyprzeć MAIN.
+        DB.update("""
+                INSERT INTO email_alert_lead(provider_namespace,external_id,canonical_url,title)
+                SELECT 'linkedin', i::text,'https://www.linkedin.com/jobs/view/'||i,
+                    CASE WHEN i<8203 THEN 'Java Backend Developer' ELSE 'QA Engineer' END
+                FROM generate_series(8201,8214) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_message(mailbox_key,message_id_sha256,parser_version,provider_namespace,
+                    outcome,lead_count,inserted_count,duplicate_count,existing_offer_count,conflict_count,received_at)
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin','PARSED',1,1,0,0,0,
+                    now()-(8215-i)*interval '1 minute' FROM generate_series(8201,8214) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_observation
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin',i::text FROM generate_series(8201,8214) i
+                """);
+        // Ten sam URL i sprzeczne ID dostawcy nie potwierdzają wspólnej tożsamości.
+        offers.observe(JobOfferRecord.builder().sourceUrl("https://www.linkedin.com/jobs/view/8202")
+                .externalId("different").sourcePlatform("linkedin").title("Unrelated")
+                .rawDescription("Full description").companyName("Example").build());
+        var active = context.getBean(GmailNotifications.class);
+        active.enqueue();
+        active.enqueue();
+        assertThat(DB.queryForList("SELECT external_id FROM gmail_notification ORDER BY notification_id", String.class))
+                .containsExactly("8101", "8102", "8202", "8214", "8201", "8213", "8212", "8211", "8210", "8209");
+        assertThat(DB.queryForObject("SELECT count(*) FROM offer_provider_identity WHERE external_id='8202'",
+                Integer.class)).isZero();
+        assertThat(queue.begin(queue.claim()).payload().get("content").toString())
+                .contains("Gmail - do sprawdzenia", "8202").doesNotContain("Unrelated");
     }
 
     @Test
@@ -618,6 +649,11 @@ class NotificationPostgresTest {
     }
 
     private ConfigurationStore.Active activate(Map<SearchProfile.Key, NotificationSettings> overrides, SearchProfile.Key inherited) {
+        return activate(overrides, inherited, null);
+    }
+
+    private ConfigurationStore.Active activate(Map<SearchProfile.Key, NotificationSettings> overrides,
+                                                SearchProfile.Key inherited, SearchProfile.Key main) {
         var previous = configurations.active();
         var draft = previous.revision().configuration();
         var profiles = new EnumMap<SearchProfile.Key, Integer>(SearchProfile.Key.class);
@@ -626,7 +662,9 @@ class NotificationPostgresTest {
             if (profile.key() != inherited && !overrides.containsKey(profile.key())) continue;
             var settings = profile.settings();
             var updated = configurations.createProfile(profile.key(), new SearchProfile.NewRevision(profile.revision(),
-                    new SearchProfile.Settings(1, settings.displayName(), true, settings.priority(), settings.roles(),
+                    new SearchProfile.Settings(1, settings.displayName(), true,
+                            profile.key() == main ? com.workdone.backend.configuration.Preferences.Priority.MAIN
+                                    : settings.priority(), settings.roles(),
                             settings.criteria(), settings.preferences(), overrides.get(profile.key()))));
             profiles.put(profile.key(), updated.revision());
         }
@@ -698,7 +736,7 @@ class NotificationPostgresTest {
         statuses.add(200);
         dispatcher.dispatch();
         dispatcher.dispatch();
-        assertThat(requests).singleElement().asString().contains("wait=true", "applied|", "reject|");
+        assertThat(requests).singleElement().asString().contains("wait=true", claim.offer().sourceUrl()).doesNotContain("components");
         assertThat(state(id(claim))).isEqualTo("SENT");
         assertThat(DB.queryForObject("SELECT message_id FROM notification_outbox WHERE id=?", String.class, id(claim))).isEqualTo("1234567");
         assertThat(DB.queryForObject("SELECT notification_state FROM offer_lifecycle WHERE offer_id=?", String.class, claim.offerId()))

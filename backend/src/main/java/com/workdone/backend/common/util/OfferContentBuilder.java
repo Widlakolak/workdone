@@ -173,10 +173,16 @@ public class OfferContentBuilder {
     }
 
     public String render(JobOfferRecord offer, String header, String cv, String evidence, boolean digest) {
+        return render(offer, header, cv, evidence, digest, false);
+    }
+
+    public String render(JobOfferRecord offer, String header, String cv, String evidence, boolean digest,
+                         boolean linkButton) {
         String url = link(offer.sourceUrl());
-        String tail = url.isEmpty() ? "" : digest ? "\n<" + url + ">" : "\nLink: " + url;
+        String tail = url.isEmpty() ? "\nBrak bezpiecznego linku" : digest ? "\n<" + url + ">" : "\nLink: " + url;
         int available = MESSAGE_LIMIT - header.length() - (digest ? 1 : 0);
-        if (tail.length() > available - 40) tail = "\nLink w przycisku";
+        if (tail.length() > available - 40) tail = linkButton
+                ? "\nLink w przycisku" : "\nNie można otworzyć oferty - za długi link";
         String scores = join(offer.matchingScore() == null ? "" : "Dopasowanie " + formatScore(offer.matchingScore()),
                 offer.priorityScore() == null ? "" : "Priorytet " + formatScore(offer.priorityScore()));
         String body = join(field(offer.title(), digest && cv.isBlank() ? MESSAGE_LIMIT : 180), field(offer.companyName(), 90)) + "\n" + scores

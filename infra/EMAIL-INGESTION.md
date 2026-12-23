@@ -192,6 +192,9 @@ tej daty z czasu importu. Data publikacji ogłoszenia pozostaje nieznana.
 Dobór korzysta z tych samych efektywnych profili i wykluczeń tytułu co
 `gmailLeadPreview`. Pomija profile z wyłączonymi powiadomieniami lub
 bez dozwolonej trasy PENDING. Jedna wiadomość wymienia pasujące profile.
+Backend wybiera naprzemiennie leady MAIN i pozostałe, zaczynając od MAIN.
+W każdej grupie pierwszeństwo mają najnowsze wiadomości. Wystarczy jeden
+pasujący profil MAIN, żeby lead trafił do tej grupy.
 Limit wynosi 10 rezerwacji na ostatnie 24 godziny. Wspólny outbox wysyła
 je trasą PENDING na globalny kanał INSTANT, bez przycisków decyzji.
 
