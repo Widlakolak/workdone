@@ -17,6 +17,7 @@ import com.workdone.backend.configuration.SettingsSnapshot;
 import com.workdone.backend.joboffer.analysis.OfferFingerprintFactory;
 import com.workdone.backend.joboffer.analysis.TechStackExtractor;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
+import com.workdone.backend.joboffer.ingestion.rss.WwrMapper;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
@@ -914,6 +915,65 @@ class NotificationPostgresTest {
                 .isEqualTo("DELIVERED");
         assertThat(DB.queryForList("SELECT action FROM notification_recovery WHERE notification_id=? ORDER BY generation", String.class, id))
                 .containsExactly("RETRY", "CONFIRM_SENT");
+    }
+
+    @Test
+    void wwrNormalizationPreservesIdentityHistoryAndNotificationGuards() {
+        var enricher = context.getBean(OfferEnricher.class);
+        var legacy = enricher.withSimilarityHint(JobOfferRecord.builder().sourcePlatform("WeWorkRemotely")
+                .sourceUrl("https://jobs.test/remote-jobs/example").externalId("wwr-18")
+                .ingestionProvider("RSS_AGGREGATOR").title("Example: Engineer").techStack(List.of())
+                .rawDescription("<b>Headquarters:</b> USA<br>Java")
+                .sourceMetadata(SourceMetadata.reported(null, "REMOTE", null, null, null)).build());
+        var first = offers.observe(legacy);
+        var id = first.offerId();
+        var initial = offers.claimPending().stream().filter(c -> id.equals(c.offerId())).findFirst().orElseThrow();
+        finish(initial, INSTANT, 90);
+        long notification = id(initial);
+        var normalized = enricher.withSimilarityHint(WwrMapper.normalize(legacy, "backend"));
+        assertThat(normalized.fingerprint()).isNotEqualTo(legacy.fingerprint());
+        var changed = offers.observe(normalized);
+        assertThat(changed.state()).isEqualTo(OfferStore.ObservationState.UPDATED);
+        assertThat(changed.offerId()).isEqualTo(id);
+        assertThat(offers.findRevision(id, first.revisionId()).orElseThrow().title()).isEqualTo(legacy.title());
+        assertThat(offers.observe(normalized).state()).isEqualTo(OfferStore.ObservationState.UNCHANGED);
+        var claim = offers.claimPending().stream().filter(c -> id.equals(c.offerId())).findFirst().orElseThrow();
+        assertThat(claim.offer().externalId()).isEqualTo("wwr-18");
+        assertThat(claim.offer().sourceUrl()).isEqualTo(legacy.sourceUrl());
+        var metadata = normalized.withSourceMetadata(legacy.sourceMetadata());
+        assertThat(offers.observe(metadata).revisionId()).isEqualTo(changed.revisionId());
+        assertThat(offers.finish(claim, result(INSTANT, 90))).isEqualTo(OfferStore.Completion.STORED);
+        assertThat(offers.decideById(id, OfferStore.Decision.APPLIED)).isTrue();
+        var updated = offers.observe(metadata);
+        assertThat(updated.state()).isEqualTo(OfferStore.ObservationState.UPDATED);
+        assertThat(offers.observe(metadata.withExternalId("other")).state()).isEqualTo(OfferStore.ObservationState.CONFLICT);
+        assertThat(DB.queryForMap("SELECT user_decision, processing_state, notifications_allowed FROM offer_lifecycle WHERE offer_id=?", id))
+                .containsEntry("user_decision", "APPLIED").containsEntry("processing_state", "PROCESSED")
+                .containsEntry("notifications_allowed", false);
+        assertThat(DB.queryForList("SELECT notification_id FROM notification_item WHERE offer_id=?", Long.class, id))
+                .containsExactly(notification);
+        assertThat(DB.queryForObject("SELECT count(*) FROM offer_content_revision WHERE offer_id=?", Integer.class, id))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void wwrWithoutGuidKeepsDecisionAndInvalidatesClaimOnMaterialChange() {
+        var old = JobOfferRecord.builder().sourcePlatform("WeWorkRemotely").ingestionProvider("RSS_AGGREGATOR")
+                .sourceUrl("https://jobs.test/remote-jobs/no-guid").title("Example: Backend Engineer")
+                .sourceMetadata(SourceMetadata.reported(null, "REMOTE", null, null, null))
+                .rawDescription("").techStack(List.of()).build();
+        var first = offers.observe(old);
+        var id = first.offerId();
+        assertThat(offers.decideById(id, OfferStore.Decision.REJECTED)).isTrue();
+        var claim = offers.claimPending().stream().filter(c -> id.equals(c.offerId())).findFirst().orElseThrow();
+        var normalized = WwrMapper.normalize(old, "backend");
+        var update = offers.observe(normalized);
+        assertThat(update.offerId()).isEqualTo(id);
+        assertThat(update.state()).isEqualTo(OfferStore.ObservationState.UPDATED);
+        assertThat(offers.finish(claim, result(INSTANT, 90))).isEqualTo(OfferStore.Completion.STALE);
+        assertThat(offers.observe(normalized).revisionId()).isEqualTo(update.revisionId());
+        assertThat(DB.queryForMap("SELECT user_decision, notifications_allowed FROM offer_lifecycle WHERE offer_id=?", id))
+                .containsEntry("user_decision", "REJECTED").containsEntry("notifications_allowed", false);
     }
 
     private OfferStore.Claim observe(String title) {

@@ -9,6 +9,7 @@ import com.workdone.backend.common.util.ProviderCallExecutor;
 import com.workdone.backend.common.util.ProviderCallExecutor.RequestFailure;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.common.util.ProviderRunMetrics.Row;
+import com.workdone.backend.joboffer.eligibility.Geography;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -60,7 +61,10 @@ public class RssJobProvider implements JobProvider {
     @Override public String sourceName() { return PROVIDER; }
     @Override public Scope scope() { return Scope.GLOBAL; }
     @Override public String requestKey(SearchContext context) { return PROVIDER; }
-    @Override public String sourceOf(JobOfferRecord offer) { return offer.sourcePlatform(); }
+    @Override public String sourceOf(JobOfferRecord offer) {
+        var metadata = offer.sourceMetadata();
+        return metadata != null && metadata.wwr() != null ? metadata.wwr().feed() : offer.sourcePlatform();
+    }
 
     @Override
     public List<JobOfferRecord> fetchOffers(SearchContext context, ProviderRunMetrics metrics) {
@@ -129,7 +133,22 @@ public class RssJobProvider implements JobProvider {
             int duplicates = entries.size() - unique.size();
             row.add(RECEIVED_OFFERS, duplicates);
             row.add(OFFERS_OMITTED, duplicates);
-            return JobProvider.collectOffers(unique, entry -> toRecord(entry, source.name(), uri), limit, row);
+            row.add(DUPLICATES, duplicates);
+            var offers = JobProvider.collectOffers(unique, entry -> toRecord(entry, source.name(), uri), limit, row);
+            var now = java.time.Instant.now();
+            for (var offer : offers) {
+                if (offer.companyName() != null) row.covered("company");
+                var meta = offer.sourceMetadata();
+                if (meta != null && meta.employerLocation() != null) row.covered("headquarters");
+                if (Geography.hasCandidateScope(offer)) row.covered("candidateScope");
+                if (offer.publishedAt() != null) {
+                    row.covered("published");
+                    var age = java.time.Duration.between(offer.publishedAt(), now);
+                    row.covered(age.isNegative() ? "future" : age.toHours() < 24 ? "last24h"
+                            : age.toDays() < 7 ? "oneToSevenDays" : "sevenDaysOrOlder");
+                }
+            }
+            return offers;
         } catch (RuntimeException e) {
             executor.recordError(identity, row, OTHER);
             return List.of();
@@ -214,7 +233,7 @@ public class RssJobProvider implements JobProvider {
         String remote = isWwr(feed) || remoteOk ? "REMOTE" : null;
         String uri = entry.getUri();
         String id = uri != null && !uri.equals(entry.getLink()) && uri.length() <= 255 ? uri : null;
-        return JobOfferRecord.builder()
+        var offer = JobOfferRecord.builder()
                 .externalId(id)
                 .title(entry.getTitle())
                 .sourceUrl(entry.getLink())
@@ -225,6 +244,7 @@ public class RssJobProvider implements JobProvider {
                         : entry.getPublishedDate().toInstant())
                 .sourcePlatform(source)
                 .build();
+        return isWwr(feed) ? WwrMapper.normalize(offer, platform) : offer;
     }
 
     private static URI httpUri(String value) {
