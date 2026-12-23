@@ -180,6 +180,27 @@ do istniejących ofert oraz konflikty. Sprzeczne obserwacje nie nadpisują
 wcześniejszych, a pełne oferty zachowują swoje rewizje. Sonda
 `PostgresEmailAlertProbe` korzysta z syntetycznych danych w `postgresFixtures`.
 
+## Leady Gmail na Discordzie
+
+Włącz `WORKDONE_GMAIL_LEADS_ENABLED=true` w konfiguracji Gmail dopiero po
+sprawdzeniu importu. Wymaga działającego importu, dispatchera i globalnego
+INSTANT. Co 5 minut backend sprawdza do 500 najnowszych leadów bez rezerwacji
+z wybranej skrzynki i aktywnych źródeł. Uwzględnia wiadomości bez konfliktów
+odebrane w ostatnich 48 godzinach według `internalDate` Gmail. Nie odtwarza
+tej daty z czasu importu. Data publikacji ogłoszenia pozostaje nieznana.
+
+Dobór korzysta z tych samych efektywnych profili i wykluczeń tytułu co
+`gmailLeadPreview`. Pomija profile z wyłączonymi powiadomieniami lub
+bez dozwolonej trasy PENDING. Jedna wiadomość wymienia pasujące profile.
+Limit wynosi 10 rezerwacji na ostatnie 24 godziny. Wspólny outbox wysyła
+je trasą PENDING na globalny kanał INSTANT, bez przycisków decyzji.
+
+Klucz w `gmail_notification` to namespace i zewnętrzne ID. Retry korzysta
+z zapisanej treści. Przed wysyłką backend sprawdza ponownie wiek, konfigurację,
+źródło i tożsamość pełnej oferty. Potwierdzona pełna oferta blokuje lead.
+Anulowanie nie zwalnia klucza. Zmiana flagi nie odtwarza anulowanych wpisów.
+Ręczne przekazanie pełnej treści NFJ działa niezależnie.
+
 ## C11B - statystyki importu Gmail (V30)
 
 Przed importem i po nim wykonaj na tej samej bazie
@@ -286,7 +307,7 @@ sondą odczytu Indeed.
 
 Uruchom osobny kontener PostgreSQL 17 z pgvector. Import łączy się wyłącznie
 z bazą `workdone_gmail_import` pod `127.0.0.1` i stosuje istniejące migracje
-do V30 na pustej bazie. Lokalną bazę w wersji V25-V29 aktualizuje do V30.
+do V33 na pustej bazie. Lokalną bazę w wersji V25-V32 aktualizuje do V33.
 Przed importem sprawdza historię migracji.
 Hasło `fixture` w przykładzie dotyczy lokalnej bazy z portem na loopback.
 
