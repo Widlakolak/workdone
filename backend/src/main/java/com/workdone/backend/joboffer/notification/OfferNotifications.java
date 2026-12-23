@@ -63,8 +63,10 @@ public class OfferNotifications {
         String header = digestHeader(items.getFirst().profile());
         int length = header.length();
         for (var candidate : items) {
-            int size = content.digestLine(digestEntry(candidate), header).length();
-            if (parts.isEmpty() || length + size > OfferContentBuilder.MESSAGE_LIMIT) {
+            int size = Math.min(OfferContentBuilder.MESSAGE_LIMIT - header.length(), 3 +
+                    content.digestLine(digestEntry(candidate), header).length()
+                            + (candidate.profile() == null ? 0 : OfferContentBuilder.DIGEST_DETAILS));
+            if (parts.isEmpty() || parts.getLast().size() == 5 || length + size > OfferContentBuilder.MESSAGE_LIMIT) {
                 parts.add(new ArrayList<>());
                 length = header.length();
             }

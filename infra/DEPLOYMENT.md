@@ -9,6 +9,77 @@ wyłącznie backend do istniejącej sieci reverse proxy i nadaje mu alias
 osobnym oknie. Kafka została usunięta, ponieważ aplikacja nie ma producenta,
 konsumenta ani listenera Kafka.
 
+## WorkDone 1.0 z V28 do V33
+
+To instrukcja na okno wdrożeniowe. Testy lokalne na PG17 nie obejmują
+skrzynki produkcyjnej ani rzeczywistej dostawy na Discord.
+
+1. Zapisz digest działającego obrazu, kopię Compose i prywatną kopię
+   `.env`. Sprawdź stan outboxu w `GET /api/admin/notifications`.
+   Rozlicz próby UNKNOWN przed zmianą formatu wiadomości. Wstrzymaj
+   harmonogramy, poczekaj na koniec importu i wysyłek, zatrzymaj backend.
+   Wykonaj [backup i próbne odtworzenie](#kopia-zapasowa-przed-zmianą-usług).
+   Skopiuj też katalog CV i cały `WORKDONE_GMAIL_HOST_CURSOR_DIR`.
+   Zachowaj osobno token Gmail i dotychczasowy alias skrzynki.
+2. Ustaw `WORKDONE_BACKEND_IMAGE` na opublikowany obraz z wybranego SHA.
+   Zachowaj PGDATA, wersję PostgreSQL, ustawienia proxy i aktywne źródła.
+   Na pierwszy start ustaw `WORKDONE_DISCORD_DISPATCHER_ENABLED=false`
+   i `WORKDONE_GMAIL_LEADS_ENABLED=false`. Na czas kontroli można ustawić
+   `WORKDONE_INGESTION_CRON`, `WORKDONE_DIGEST_CRON` i `WORKDONE_GMAIL_CRON`
+   na `-`. Włączone trasy mogą nadal rezerwować wiadomości.
+3. Dla Gmail zachowaj `WORKDONE_GMAIL_SOURCES`, `WORKDONE_GMAIL_MAILBOX_KEY`,
+   `WORKDONE_GMAIL_HOST_TOKEN_FILE` i zapisywalny katalog kursorów.
+   Ustaw w powłoce `export WORKDONE_USE_GMAIL=true` przed każdym wywołaniem
+   skryptu. Zachowaj `WORKDONE_USE_PROXY=true`, jeśli instalacja używa proxy.
+   Uruchom `sh infra/deploy.sh --check`, a po poprawnej kontroli
+   `sh infra/deploy.sh --backend-only`. Uruchom tylko jeden backend.
+4. Sprawdź health i historię Flyway. Oczekiwane kolejne migracje to V29
+   (obserwacje), V30 (statystyki Gmail), V31 (wybór CV), V32 (data odbioru
+   i dostawa leada) i V33 (decyzje Discord). Porównaj liczbę ofert, decyzje,
+   aktywną konfigurację STRUCTURED_V1 i zatwierdzoną wersję kandydata z kopią.
+   Sprawdź klasyfikację dokumentów w `GET /api/profile/documents/application`.
+   Numer CV liczy pozycje tej listy od 1 w chwili wyboru. Po zmianie plików
+   sprawdź rewizję w `cv_snapshot` przez `GET /api/admin/notifications/{id}`.
+   Admin API wymaga `X-WorkDone-Owner-Token`.
+5. Przywróć harmonogramy. Sprawdź dozwolone trasy profili, kanały i limity.
+   Dla przycisków skonfiguruj bota, `DISCORD_TOKEN`, `DISCORD_CHANNEL_ID`,
+   `DISCORD_PUBLIC_KEY`, `DISCORD_OWNER_ID`, `DISCORD_GUILD_ID`,
+   `DISCORD_INTERACTION_CHANNEL_ID` i podpisany callback
+   `POST /api/discord/interactions`. Włącz `DISCORD_INSTANT_ENABLED=true`
+   i `DISCORD_DIGEST_ENABLED=true`. Sprawdź kolejkę przed włączeniem
+   `WORKDONE_DISCORD_DISPATCHER_ENABLED=true`. Zmiany środowiska zastosuj
+   ponownie przez `--check` i `--backend-only`.
+6. Porównaj przyrosty `gmail_import_stats` z raportami importu. Sprawdź
+   wznowienie każdego źródła po restarcie. Nie kasuj kursorów. Zakończony
+   skan usuwa plik kursora, a zgodny starszy format obsługuje importer.
+   Po potwierdzeniu importu włącz `WORKDONE_GMAIL_LEADS_ENABLED=true`
+   i ponownie odtwórz backend. [Zasady selekcji](EMAIL-INGESTION.md#leady-gmail-na-discordzie).
+7. Odbierz rzeczywiste INSTANT, DIGEST i osobny lead. Sprawdź link, CV,
+   braki i numerację. Dla różnych ofert zapisz Aplikowano i Odrzuć.
+   Po restarcie i kolejnym imporcie sprawdź SENT, brak duplikatów
+   i zachowanie decyzji. Brak kwalifikującej się oferty pozostawia odbiór
+   danej trasy otwarty. Nie obniżaj progów na potrzeby odbioru.
+
+**Rollback.** Zatrzymaj backend i zabezpiecz bieżącą bazę oraz kursory.
+Po migracji odtwórz V28 w osobnej bazie, przywróć zgodny obraz, konfigurację
+i kursory z tej samej kopii. Nie cofaj wpisów Flyway ręcznie. Przed ponowną
+aktywacją uzgodnij późniejsze decyzje i dostawy, także UNKNOWN. Kopia V28
+nie zawiera zapisów po przełączeniu. Gdy nie można ich bezpiecznie uzgodnić,
+pozostaw dispatcher wyłączony i przygotuj poprawkę na aktualnym schemacie.
+
+### Ręczna ponowna ocena
+
+- `GET /api/admin/assessments/review?limit=10` zwraca MISSING i STALE
+  dla bieżących rewizji z opisem, bez decyzji i bez trwającego przetwarzania.
+  Dodaj `includeCurrent=true`, żeby zobaczyć też CURRENT. Limit wynosi 1-20.
+  Następna strona używa `before` z ostatnim numerem rewizji.
+- `POST /api/admin/assessments/{offerId}/revisions/{offerRevision}/reassess`
+  zapisuje jedną ocenę MANUAL na aktywnych wersjach. Zmiana rewizji,
+  aktywacji lub gotowa aktualna ocena blokuje zapis (409).
+  Wynik jest w historii i podglądzie. Wskaźnik oceny automatycznej,
+  decyzja, blokady oraz outbox pozostają bez zmian. Nie trzeba wywoływać
+  `requeue`. Podgląd nie sprawdza dostępności ogłoszenia na portalu.
+
 ## Przygotowanie i kontrola zgodności
 
 1. Zweryfikuj Docker Compose v2 z obsługą `config --environment` i

@@ -1,11 +1,27 @@
-# 🚀 WorkDone – AI Agent Rekrutacyjny (Backend)
+# WorkDone 1.0
 
-WorkDone to backendowy agent rekrutacyjny działający cyklicznie. Zbiera oferty pracy z wielu źródeł, filtruje je regułami i scoringiem semantycznym, a następnie wysyła powiadomienia na Discord.
+WorkDone cyklicznie pobiera oferty z włączonych źródeł i ocenia je lokalnie
+w trybie `STRUCTURED_V1`. Na Discord trafiają zakwalifikowane oferty INSTANT
+i DIGEST. Wiadomość pokazuje wynik, warunki, potwierdzone dopasowania, braki
+i propozycję istniejącego CV. Wybór zapisuje się przy rezerwacji wysyłki.
+Brak CV nie blokuje oferty. Dokumenty pozostają lokalnie.
 
+- Przycisk **Otwórz ofertę** w wiadomości bota prowadzi do ogłoszenia.
+  Webhook przekazuje link w treści. Gdy URL nie przechodzi walidacji lub
+  nie mieści się w wiadomości bez przycisku, pojawia się informacja o braku dostępu.
+  **Aplikowano** i **Odrzuć**
+  zapisują decyzję dla wskazanej rewizji. W DIGEST numery przycisków
+  odpowiadają pozycjom na liście. Aplikację wysyłam samodzielnie.
+- **Gmail - do sprawdzenia** to osobna, domyślnie wyłączona dostawa.
+  Tytuł wskazuje pasujące profile. Lead nie dostaje punktów ani CV.
+  [Selekcja alertów Gmail](infra/EMAIL-INGESTION.md#leady-gmail-na-discordzie).
+- [Uruchomienie na QNAP z V28, odbiór i rollback](infra/DEPLOYMENT.md#workdone-10-z-v28-do-v33)
+  obejmuje też ręczną ponowną ocenę. Implementacja została sprawdzona
+  lokalnie. Odbiór produkcyjny pozostaje otwarty.
 
 ## Produkcja
 
-WorkDone działa na QNAP TS-451 z PostgreSQL 17.10, pgvector 0.8.2 i Flyway V28.
+Ostatni opisany stan QNAP TS-451 obejmuje PostgreSQL 17.10, pgvector 0.8.2 i Flyway V28.
 Backend po PR #73 działa od 17.12.2026. Aktywny tryb produkcyjny to
 `STRUCTURED_V1` (revision 4 / activation 5), z profilem kandydata
 version 2 / activation 2. Wcześniejszy odbiór z 18.12.2026 potwierdził automatyczny

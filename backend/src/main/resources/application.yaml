@@ -168,6 +168,7 @@ workdone:
     semantic-threshold: 70.0
     must-have-keywords: [ "java", "spring boot", "sql" ]
   gmail:
+    leads-enabled: ${WORKDONE_GMAIL_LEADS_ENABLED:false}
     enabled: ${WORKDONE_GMAIL_ENABLED:false}
     sources: "${WORKDONE_GMAIL_SOURCES:}"
     mailbox-key: "${WORKDONE_GMAIL_MAILBOX_KEY:}"

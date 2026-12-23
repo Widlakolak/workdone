@@ -6,6 +6,8 @@ import com.workdone.backend.joboffer.notification.DiscordDestination.Target;
 import com.workdone.backend.joboffer.notification.DiscordDelivery.Message;
 import com.workdone.backend.joboffer.notification.DiscordDelivery.Outcome;
 import com.workdone.backend.joboffer.storage.OfferStore;
+import com.workdone.backend.joboffer.storage.GmailNotifications;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationCandidate;
 import com.workdone.backend.joboffer.storage.OfferStore.NotificationRoute;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,8 @@ class NotificationOutbox {
     private final OfferStore offers;
     private final DiscordDelivery discord;
     private final Clock clock;
+    @Autowired(required = false)
+    private GmailNotifications gmail;
 
     @Transactional
     public Lease claim() {
@@ -87,16 +91,24 @@ class NotificationOutbox {
                     AND lease_until>clock_timestamp() FOR UPDATE
                 """, Long.class, lease.id(), lease.token());
         if (locked.isEmpty()) return null;
-        var valid = offers.lockForDelivery(lease.id(), lease.route()).stream().filter(this::current).toList();
-        if (valid.isEmpty() || !discord.enabled(lease.route(), lease.target())) {
-            stopBeforeHttp(lease, valid.isEmpty() ? "INELIGIBLE" : "ROUTE_DISABLED", "CANCELLED");
+        boolean lead = db.queryForObject("SELECT EXISTS (SELECT FROM gmail_notification WHERE notification_id=?)",
+                Boolean.class, lease.id());
+        String content = lead && gmail != null ? gmail.current(lease.id()) : null;
+        var valid = lead ? java.util.List.<NotificationCandidate>of() : offers.lockForDelivery(lease.id(), lease.route()).stream().filter(this::current).toList();
+        boolean ineligible = valid.isEmpty() && content == null;
+        if (ineligible || !discord.enabled(lease.route(), lease.target())) {
+            stopBeforeHttp(lease, ineligible ? "INELIGIBLE" : "ROUTE_DISABLED", "CANCELLED");
             return null;
         }
         if (!discord.matches(lease.route(), lease.target())) {
             stopBeforeHttp(lease, "DESTINATION_CHANGED", "DEAD_LETTER");
             return null;
         }
-        var message = discord.render(lease.route(), lease.nonce(), valid, lease.target(), lease.profile());
+        var message = discord.render(lease.route(), lease.nonce(), valid, lease.target(), lease.profile(), false, content);
+        if (message.payload().get("content").toString().length() > 2000) {
+            stopBeforeHttp(lease, "PAYLOAD_TOO_LONG", "DEAD_LETTER");
+            return null;
+        }
         if (lease.transport() != null && !message.transport().name().equals(lease.transport())) {
             stopBeforeHttp(lease, "TRANSPORT_CHANGED", "DEAD_LETTER");
             return null;
@@ -104,7 +116,7 @@ class NotificationOutbox {
         var included = valid.stream().map(item -> UUID.fromString(item.offer().id())).toList();
         String payloadHash = discord.fingerprint(message, valid);
         UUID nonce = lease.nonce();
-        if (lease.payloadHash() != null && !payloadHash.equals(lease.payloadHash()) && lease.route() != NotificationRoute.DIGEST) {
+        if (lease.payloadHash() != null && !payloadHash.equals(lease.payloadHash()) && !lead && lease.route() != NotificationRoute.DIGEST) {
             // Preserve a previously fingerprinted payload when retrying across the button-format upgrade.
             var legacy = discord.render(lease.route(), nonce, valid, lease.target(), lease.profile(), true);
             if (lease.payloadHash().equals(discord.fingerprint(legacy, valid))) {
@@ -120,7 +132,7 @@ class NotificationOutbox {
             }
             if (lease.payloadHash() != null) {
                 nonce = UUID.randomUUID();
-                message = discord.render(lease.route(), nonce, valid, lease.target(), lease.profile());
+                message = discord.render(lease.route(), nonce, valid, lease.target(), lease.profile(), false, content);
                 payloadHash = discord.fingerprint(message, valid);
             }
         }

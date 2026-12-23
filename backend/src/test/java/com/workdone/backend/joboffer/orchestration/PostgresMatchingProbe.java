@@ -137,11 +137,11 @@ public final class PostgresMatchingProbe {
     private void legacyCache(boolean localInference) {
         check(jdbc.queryForObject("""
                 SELECT current_setting('server_version_num')::int / 10000 = 17
-                   AND (SELECT max(version::int) FROM flyway_schema_history WHERE success) BETWEEN 24 AND 30
+                   AND (SELECT max(version::int) FROM flyway_schema_history WHERE success) BETWEEN 24 AND 33
                    AND NOT EXISTS (SELECT FROM offer_lifecycle)
                    AND NOT EXISTS (SELECT FROM active_candidate_profile)
                    AND NOT EXISTS (SELECT FROM embedding_cache)
-                """, Boolean.class), "LEGACY cache probe requires a clean PG17 fixture with Flyway V24 through V30");
+                """, Boolean.class), "LEGACY cache probe requires a clean PG17 fixture with Flyway V24 through V33");
 
         var defaults = configs.active().revision().configuration();
         var legacy = defaults.settings().legacy().withMustHaveKeywords(List.of())

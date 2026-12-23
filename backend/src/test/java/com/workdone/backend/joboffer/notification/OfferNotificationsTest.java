@@ -64,6 +64,10 @@ class OfferNotificationsTest {
                 new NotificationCandidate(31, candidate("review", 31).offer(), Eligibility.Outcome.REVIEW_REQUIRED),
                 new NotificationCandidate(32, candidate("emergency", 32).offer(), Eligibility.Outcome.EMERGENCY_ONLY)));
         assertThat(message.payload()).doesNotContainKeys("nonce", "enforce_nonce");
+        assertThat(message.payload()).doesNotContainKey("components");
+        var bot = discord.render(DIGEST, UUID.randomUUID(), List.of(candidate("review", 31), candidate("other", 32)));
+        assertThat(bot.payload().get("components").toString()).contains("1. Aplikowano", "2. Odrzuć",
+                "2. Otwórz ofertę", "url=https://jobs.test/32", ":32");
         assertThat(message.payload().get("content").toString()).contains("[Do weryfikacji] review", "[Tryb awaryjny] emergency");
         when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
             ClassicHttpRequest request = call.getArgument(0);
@@ -72,6 +76,41 @@ class OfferNotificationsTest {
         });
         assertThat(webhook.send(message, DiscordDelivery.deadline(), () -> true).messageId()).isEqualTo("123");
         verify(http).execute(any(ClassicHttpRequest.class), anyHandler());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void sendsOnlyUsableLinkHintsForBothRoutes(boolean bot) throws Exception {
+        var delivery = new DiscordDelivery(new DiscordDestination(properties(bot ? "bot" : null)), content,
+                new ObjectMapper(), http);
+        String normal = "https://jobs.test/post";
+        String longUrl = normal + "a".repeat(2000 - normal.length());
+        for (var route : List.of(INSTANT, DIGEST)) {
+            for (String url : List.of(normal, longUrl, normal + "?token=private")) {
+                var item = new NotificationCandidate(1, candidate("Java", 1).offer().withSourceUrl(url));
+                var message = delivery.render(route, UUID.randomUUID(), List.of(item));
+                when(http.execute(any(ClassicHttpRequest.class), anyHandler())).thenAnswer(call -> {
+                    ClassicHttpRequest request = call.getArgument(0);
+                    var payload = new ObjectMapper().readTree(EntityUtils.toString(request.getEntity()));
+                    String text = payload.path("content").asText();
+                    assertThat(text).hasSizeLessThanOrEqualTo(2000);
+                    assertThat(payload.toString()).doesNotContain("private");
+                    assertThat(payload.has("components")).isEqualTo(bot);
+                    if (url.equals(normal)) assertThat(text).contains(url);
+                    else if (url.equals(longUrl)) {
+                        if (bot) {
+                            assertThat(text).contains("Link w przycisku");
+                            assertThat(payload.at("/components/0/components/2/url").asText()).isEqualTo(url);
+                        } else assertThat(text).contains("za długi link").doesNotContain("przycisku", normal);
+                    } else {
+                        assertThat(text).contains("Brak bezpiecznego linku").doesNotContain("przycisku");
+                        assertThat(payload.findValues("url")).isEmpty();
+                    }
+                    return reply(call.getArgument(1), 200, "{\"id\":\"123\"}");
+                });
+                assertThat(delivery.send(message, DiscordDelivery.deadline(), () -> true).state()).isEqualTo(SENT);
+            }
+        }
     }
 
     @Test

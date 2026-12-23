@@ -9,13 +9,29 @@ import java.util.Map;
 
 import static com.workdone.backend.joboffer.matching.MatchingVocabulary.Role.SOFTWARE_DEVELOPER;
 
-final class LeadProfilePreview {
+public final class LeadProfilePreview {
     private LeadProfilePreview() {}
 
     enum Group { PRELIMINARY_INTEREST, OTHER, NEEDS_INFORMATION }
     enum Reason { TITLE_SIGNAL, NO_ENABLED_PROFILE, TITLE_EXCLUDED, DIFFERENT_ROLE, INSUFFICIENT_TITLE_EVIDENCE }
 
     record Result(Group group, Reason reason, List<MatchingVocabulary.Role> roles, List<SearchProfile.Key> profiles) {}
+
+    public static Map<SearchProfile.Key, SearchProfile.Settings> active(
+            com.workdone.backend.configuration.ConfigurationStore store,
+            com.workdone.backend.configuration.ConfigurationStore.Revision revision) {
+        var profiles = new java.util.EnumMap<SearchProfile.Key, SearchProfile.Settings>(SearchProfile.Key.class);
+        var selection = revision.configuration();
+        selection.profiles().forEach((key, number) -> {
+            var profile = store.profile(key, number);
+            if (profile.settings().enabled()) profiles.put(key, profile.effective(selection.settings()));
+        });
+        return profiles;
+    }
+
+    public static List<SearchProfile.Key> interested(String title, Map<SearchProfile.Key, SearchProfile.Settings> profiles) {
+        return review(title, profiles).profiles();
+    }
 
     static Result review(String title, Map<SearchProfile.Key, SearchProfile.Settings> profiles) {
         var recognition = RoleRecognition.recognizeTitle(title);

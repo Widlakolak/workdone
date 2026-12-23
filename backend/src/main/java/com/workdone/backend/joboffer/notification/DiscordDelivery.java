@@ -98,26 +98,44 @@ class DiscordDelivery {
 
     Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target,
                    Key profile, boolean legacyButtons) {
+        return render(route, nonce, items, target, profile, legacyButtons, null);
+    }
+
+    Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target,
+                   Key profile, boolean legacyButtons, String lead) {
         var endpoint = destinations.endpoint(route, profileChannel(target));
         var payload = new HashMap<String, Object>();
-        if (route == DIGEST) {
-            payload.put("content", content.buildDigestMessage(items.stream().map(OfferNotifications::digestEntry).toList(),
-                    OfferNotifications.digestHeader(profile)));
+        boolean bot = endpoint.transport() == Transport.BOT;
+        if (lead != null) {
+            payload.put("content", lead);
+        } else if (route == DIGEST) {
+            String header = OfferNotifications.digestHeader(profile);
+            var text = new StringBuilder(header);
+            var rows = new java.util.ArrayList<Map<String, Object>>();
+            for (var item : items) {
+                String prefix = items.size() <= 5 ? (rows.size() + 1) + ". " : "";
+                text.append(prefix).append(content.render(OfferNotifications.digestEntry(item), header + prefix,
+                        item.cv(), item.evidence(), true, bot && !prefix.isEmpty()));
+                if (!prefix.isEmpty()) rows.add(actions(item, prefix));
+            }
+            if (bot && !rows.isEmpty()) payload.put("components", rows);
+            payload.put("content", text.toString());
         } else {
             var item = items.getFirst();
             var offer = item.offer();
             String heading = route == LEGACY_FALLBACK ? "**Rekomendacja awaryjna z podsumowania**\n" : "";
-            String body = OfferContentBuilder.shorten(OfferNotifications.profileLabel(profile) + heading
-                    + content.buildInstantMessage(offer), OfferContentBuilder.MESSAGE_LIMIT);
+            String prefix = OfferNotifications.profileLabel(profile) + heading;
+            String body = prefix + content.render(OfferNotifications.digestEntry(item), prefix, item.cv(), item.evidence(), false,
+                    bot && !legacyButtons);
             payload.put("content", body);
             if (legacyButtons) {
-                String url = offer.sourceUrl();
-                String legacyTarget = url != null && url.length() <= 92 ? url : "id:" + offer.id();
+                String url = OfferContentBuilder.link(offer.sourceUrl());
+                String legacyTarget = !url.isEmpty() && url.length() <= 92 ? url : "id:" + offer.id();
                 payload.put("components", List.of(Map.of("type", 1, "components", List.of(
                         Map.of("type", 2, "style", 3, "label", "Aplikowano", "custom_id", "applied|" + legacyTarget),
                         Map.of("type", 2, "style", 4, "label", "Odrzuć", "custom_id", "reject|" + legacyTarget)))));
-            } else {
-                payload.put("components", DiscordOfferButtons.decisions(UUID.fromString(offer.id()), item.revisionId()));
+            } else if (bot) {
+                payload.put("components", List.of(actions(item, "")));
             }
         }
         payload.put("allowed_mentions", Map.of("parse", List.of()));
@@ -127,6 +145,11 @@ class DiscordDelivery {
             payload.put("enforce_nonce", true);
         }
         return new Message(endpoint, payload);
+    }
+
+    private static Map<String, Object> actions(NotificationCandidate item, String prefix) {
+        return DiscordOfferButtons.actions(UUID.fromString(item.offer().id()), item.revisionId(),
+                OfferContentBuilder.link(item.offer().sourceUrl()), prefix);
     }
 
     String fingerprint(Message message, List<NotificationCandidate> items) {

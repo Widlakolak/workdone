@@ -50,8 +50,10 @@ class NotificationAdmin {
         var items = db.queryForList("""
                 SELECT n.route,n.state,n.generation,n.attempts,n.transport,n.last_error,n.message_id,n.sent_at,
                     p.profile_key,n.search_profile_revision,n.configuration_revision,n.configuration_activation_version,
-                    n.delivery_target,n.discord_channel_id,n.cycle_date,i.offer_id,i.revision_id,i.position,i.cancelled
-                FROM notification_outbox n JOIN notification_item i ON i.notification_id=n.id
+                    n.delivery_target,n.discord_channel_id,n.cycle_date,i.offer_id,i.revision_id,i.position,i.cancelled,
+                    i.assessment_id,i.recommendation::text AS cv_snapshot,
+                    EXISTS (SELECT FROM gmail_notification g WHERE g.notification_id=n.id) AS gmail_lead
+                FROM notification_outbox n LEFT JOIN notification_item i ON i.notification_id=n.id
                 LEFT JOIN search_profile p ON p.id=n.search_profile_id
                 WHERE n.id=? ORDER BY i.position
                 """, id);

@@ -21,6 +21,15 @@ import com.workdone.backend.joboffer.ingestion.rss.WwrMapper;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.NotificationRecommendation;
+import com.workdone.backend.joboffer.matching.AssessmentController;
+import com.workdone.backend.joboffer.matching.StructuredMatching;
+import com.workdone.backend.joboffer.matching.semantic.SemanticService;
+import com.workdone.backend.joboffer.storage.AssessmentHistory;
+import com.workdone.backend.joboffer.storage.GmailNotifications;
+import com.workdone.backend.profile.storage.CandidateStore;
+import com.workdone.backend.profile.domain.CandidateDocuments.*;
+import com.workdone.backend.joboffer.matching.MatchingVocabulary.Role;
 import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
@@ -111,7 +120,7 @@ class NotificationPostgresTest {
                 INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
                 VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
                 """);
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(8);
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(11);
         assertThat(DB.queryForMap("""
                 SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
                 AND delivery_target IS NULL AND transport='BOT' AND attempts=1
@@ -170,7 +179,9 @@ class NotificationPostgresTest {
         context = new AnnotationConfigApplicationContext();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("fixture", Map.of(
                 "workdone.discord.instant.enabled", globalEnabled, "workdone.discord.digest.enabled", globalEnabled,
-                "workdone.discord.dispatcher-enabled", "true")));
+                "workdone.discord.dispatcher-enabled", "true", "workdone.gmail.enabled", "true",
+                "workdone.gmail.leads-enabled", "true", "workdone.gmail.sources", "linkedin",
+                "workdone.gmail.mailbox-key", "fixture")));
         var webhook = new WorkDoneProperties.Webhook(globalEnabled, "http://127.0.0.1:" + server.getAddress().getPort() + webhookPath);
         context.registerBean(WorkDoneProperties.class, () -> new WorkDoneProperties(null, null, null,
                 new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null));
@@ -178,7 +189,8 @@ class NotificationPostgresTest {
         context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(DB.getDataSource()));
         context.registerBean(Clock.class, Clock::systemUTC);
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules());
-        context.register(Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
+        context.registerBean(CandidateStore.class, () -> mock(CandidateStore.class));
+        context.register(GmailNotifications.class, NotificationRecommendation.class, AssessmentHistory.class, Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
                 DiscordDestination.class, ConfigurationJson.class, JdbcConfigurationStore.class,
                 NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
                 DiscordDelivery.class, OfferNotifications.class, NotificationReporting.class,
@@ -252,10 +264,155 @@ class NotificationPostgresTest {
     }
 
     @Test
+    void reviewUsesActiveVersionsWithoutChangingDeliveryOrRequeueing() throws Exception {
+        activate(Map.of(), JAVA_BACKEND);
+        var candidates = context.getBean(CandidateStore.class);
+        long activation = DB.queryForObject("SELECT activation_version FROM active_candidate_profile", Long.class);
+        when(candidates.active()).thenReturn(Optional.of(new CandidateStore.Pointer(1, activation)));
+        when(candidates.version(1)).thenReturn(new CandidateStore.Version(1, 1, 1, Instant.EPOCH, List.of()));
+        var matching = new StructuredMatching(configurations, candidates, Clock.systemUTC(), mock(SemanticService.class));
+        var history = context.getBean(AssessmentHistory.class);
+        var api = new AssessmentController(offers, matching, history, candidates);
+        var item = observe("Java Backend Developer");
+        finish(item, DIGEST, 80);
+        var id = item.offerId();
+        var before = DB.queryForMap("SELECT * FROM offer_lifecycle WHERE offer_id=?", id);
+        assertThat(api.review(null, 10, false)).anyMatch(r -> id.equals(r.offerId()) && r.state().equals("MISSING"));
+        assertThat(history.history(id, item.revisionId(), Long.MAX_VALUE, 5)).isEmpty();
+        var result = api.reassess(id, item.revisionId());
+        assertThat(api.review(null, 10, true)).anyMatch(r -> id.equals(r.offerId()) && r.state().equals("CURRENT")
+                && result.savedId().equals(r.assessmentId()));
+        assertThat(api.review(null, 10, false)).noneMatch(r -> id.equals(r.offerId()));
+        assertThat(history.saveReview(id, item.revisionId(), result.assessment())).isEmpty();
+        activate(Map.of(), JAVA_BACKEND);
+        assertThat(api.review(null, 10, false)).anyMatch(r -> id.equals(r.offerId()) && r.state().equals("STALE"));
+        assertThat(history.saveReview(id, item.revisionId(), result.assessment())).isEmpty();
+        var next = matching.reassess(item.offer()).orElseThrow();
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = workers.submit(() -> history.saveReview(id, item.revisionId(), next));
+            var b = workers.submit(() -> history.saveReview(id, item.revisionId(), next));
+            assertThat(List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)))
+                    .filteredOn(Optional::isPresent).hasSize(1);
+        }
+        assertThat(history.history(id, item.revisionId(), Long.MAX_VALUE, 5)).hasSize(2)
+                .allMatch(ref -> "MANUAL".equals(ref.source()));
+        assertThat(DB.queryForMap("SELECT * FROM offer_lifecycle WHERE offer_id=?", id)).isEqualTo(before);
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id=?", Integer.class, id)).isZero();
+        offers.decideById(id, OfferStore.Decision.REJECTED);
+        assertThat(api.review(null, 10, true)).noneMatch(r -> id.equals(r.offerId()));
+    }
+
+    @Test
+    void sendsOnlyRecentIncompleteInterestOnceAcrossRestartAndRetry() {
+        activate(Map.of(FULL_STACK, instant("111", 20), QA_TESTING, instant("222", 20)), JAVA_BACKEND, JAVA_BACKEND);
+        DB.update("""
+                INSERT INTO email_alert_lead(provider_namespace,external_id,canonical_url,title)
+                SELECT 'linkedin', i::text,'https://www.linkedin.com/jobs/view/'||i, 'Java Backend Developer'
+                FROM generate_series(8101,8103) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_message(mailbox_key,message_id_sha256,parser_version,provider_namespace,
+                    outcome,lead_count,inserted_count,duplicate_count,existing_offer_count,conflict_count,received_at)
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin','PARSED',1,1,0,0,0,
+                    CASE i WHEN 8101 THEN now() WHEN 8102 THEN now()-interval '10 days' END
+                FROM generate_series(8101,8103) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_observation
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin',i::text FROM generate_series(8101,8103) i
+                """);
+        var gmail = context.getBean(GmailNotifications.class);
+        gmail.enqueue();
+        gmail.enqueue();
+        assertThat(DB.queryForList("SELECT external_id FROM gmail_notification", String.class)).containsExactly("8101");
+        var lease = queue.claim();
+        var message = queue.begin(lease);
+        assertThat(message.payload()).doesNotContainKey("components");
+        assertThat(message.payload().toString()).contains("Gmail - do sprawdzenia", "JAVA_BACKEND", "brak firmy",
+                "brak lokalizacji", "https://www.linkedin.com/jobs/view/8101", "allowed_mentions")
+                .doesNotContain("pkt", "CV:", "8102", "8103");
+        queue.settle(lease, DiscordDelivery.Outcome.failure(DiscordDelivery.State.RETRY_WAIT, "HTTP_429"));
+        restart();
+        DB.update("UPDATE notification_outbox SET due_at=now() WHERE id=?", lease.id());
+        var retry = queue.claim();
+        assertThat(queue.begin(retry).payload()).isEqualTo(message.payload());
+        queue.settle(retry, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "98765", 0));
+        context.getBean(GmailNotifications.class).enqueue();
+        assertThat(queue.claim()).isNull();
+
+        // Pełna oferta pojawiła się już po rezerwacji leada.
+        DB.update("UPDATE email_alert_message SET received_at=now() WHERE message_id_sha256=repeat('8102',16)");
+        context.getBean(GmailNotifications.class).enqueue();
+        var pending = queue.claim();
+        assertThat(pending).isNotNull();
+        offers.observe(JobOfferRecord.builder().sourceUrl("https://www.linkedin.com/jobs/view/8102")
+                .externalId("8102").sourcePlatform("linkedin").title("Java Backend Developer")
+                .rawDescription("Full description").companyName("Example").build());
+        assertThat(queue.begin(pending)).isNull();
+        assertThat(DB.queryForObject("SELECT state FROM notification_outbox WHERE id=?", String.class, pending.id()))
+                .isEqualTo("CANCELLED");
+
+        // Dwie rezerwacje już zużyły limit. Dwanaście nowszych pozycji QA nie może wyprzeć MAIN.
+        DB.update("""
+                INSERT INTO email_alert_lead(provider_namespace,external_id,canonical_url,title)
+                SELECT 'linkedin', i::text,'https://www.linkedin.com/jobs/view/'||i,
+                    CASE WHEN i<8203 THEN 'Java Backend Developer' ELSE 'QA Engineer' END
+                FROM generate_series(8201,8214) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_message(mailbox_key,message_id_sha256,parser_version,provider_namespace,
+                    outcome,lead_count,inserted_count,duplicate_count,existing_offer_count,conflict_count,received_at)
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin','PARSED',1,1,0,0,0,
+                    now()-(8215-i)*interval '1 minute' FROM generate_series(8201,8214) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_observation
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin',i::text FROM generate_series(8201,8214) i
+                """);
+        // Ten sam URL i sprzeczne ID dostawcy nie potwierdzają wspólnej tożsamości.
+        offers.observe(JobOfferRecord.builder().sourceUrl("https://www.linkedin.com/jobs/view/8202")
+                .externalId("different").sourcePlatform("linkedin").title("Unrelated")
+                .rawDescription("Full description").companyName("Example").build());
+        var active = context.getBean(GmailNotifications.class);
+        active.enqueue();
+        active.enqueue();
+        assertThat(DB.queryForList("SELECT external_id FROM gmail_notification ORDER BY notification_id", String.class))
+                .containsExactly("8101", "8102", "8202", "8214", "8201", "8213", "8212", "8211", "8210", "8209");
+        assertThat(DB.queryForObject("SELECT count(*) FROM offer_provider_identity WHERE external_id='8202'",
+                Integer.class)).isZero();
+        assertThat(queue.begin(queue.claim()).payload().get("content").toString())
+                .contains("Gmail - do sprawdzenia", "8202").doesNotContain("Unrelated");
+    }
+
+    @Test
+    void pinsCvBeforeDeliveryAndRetainsItAfterRestart() {
+        var active = activate(Map.of(), JAVA_BACKEND);
+        var candidates = context.getBean(CandidateStore.class);
+        var revision = new Revision(UUID.randomUUID(), UUID.randomUUID(), "x", 1, Instant.EPOCH, Format.PDF,
+                DocumentType.CV, ExtractionState.EXTRACTED, 3, "private.pdf");
+        when(candidates.applicationDocuments()).thenReturn(List.of(new ApplicationDocument("private.pdf", revision,
+                new ApplicationMetadata(TextLanguage.PL, List.of(Role.BACKEND_DEVELOPER)), null, List.of())));
+        when(candidates.version(1)).thenReturn(mock(CandidateStore.Version.class));
+        var claim = observe("Backend Developer");
+        finishStructured(claim, active, INSTANT, JAVA_BACKEND);
+        notifications.pending();
+        assertThat(DB.queryForObject("SELECT recommendation::text FROM notification_item WHERE offer_id=?",
+                String.class, claim.offerId())).contains(revision.id().toString(), "RECOMMENDED", "parserVersion")
+                .doesNotContain("private.pdf");
+        restart();
+        var message = queue.begin(queue.claim());
+        assertThat(message.payload().toString()).contains("CV: nr 1 PL").doesNotContain("private.pdf", revision.id().toString());
+    }
+
+    @Test
     void routesOnlyToThePrimaryProfileAndSupportsSharedChannelsAndTheGlobalDefault() {
         var active = activate(Map.of(JAVA_BACKEND, instant("111", 20), FULL_STACK, instant("222", 20),
                 QA_TESTING, instant("111", 20), DATA_ANALYST, new NotificationSettings(false, null, null, null, null)),
                 TECHNICAL_SUPPORT);
+        when(context.getBean(CandidateStore.class).applicationDocuments()).thenAnswer(call -> {
+            DB.execute("SELECT 1 / 0 AS private");
+            return List.of();
+        });
         var java = observe("java-profile");
         var fullStack = observe("full-stack-profile");
         var qa = observe("qa-profile");
@@ -285,7 +442,7 @@ class NotificationPostgresTest {
         var message = queue.begin(lease);
         assertThat(message.endpoint().address()).isEqualTo("111");
         assertThat(message.payload()).containsEntry("enforce_nonce", true);
-        assertThat(message.payload().get("content").toString()).contains("Profil: JAVA_BACKEND");
+        assertThat(message.payload().get("content").toString()).contains("Profil: JAVA_BACKEND", "CV: dobór niedostępny").doesNotContain("private");
         assertThat(requests).isEmpty();
     }
 
@@ -310,6 +467,13 @@ class NotificationPostgresTest {
                 .isEqualTo(JdbcOfferStore.DiscordDecisionResult.STALE);
         assertThat(store.decideFromDiscord(item.offerId(), null, null, applied, "67890", "111"))
                 .isEqualTo(JdbcOfferStore.DiscordDecisionResult.SAVED);
+        restart();
+        assertThat(context.getBean(JdbcOfferStore.class).decideFromDiscord(item.offerId(), null, item.revisionId(),
+                applied, "67890", "111")).isEqualTo(JdbcOfferStore.DiscordDecisionResult.ALREADY_SAVED);
+        assertThat(DB.queryForObject("""
+                SELECT count(*) FROM discord_offer_decision d JOIN notification_item i USING(offer_id,revision_id,assessment_id)
+                WHERE d.offer_id=? AND decision='APPLIED' AND decided_at IS NOT NULL
+                """, Integer.class, item.offerId())).isOne();
         assertThat(requests).isEmpty();
     }
 
@@ -485,6 +649,11 @@ class NotificationPostgresTest {
     }
 
     private ConfigurationStore.Active activate(Map<SearchProfile.Key, NotificationSettings> overrides, SearchProfile.Key inherited) {
+        return activate(overrides, inherited, null);
+    }
+
+    private ConfigurationStore.Active activate(Map<SearchProfile.Key, NotificationSettings> overrides,
+                                                SearchProfile.Key inherited, SearchProfile.Key main) {
         var previous = configurations.active();
         var draft = previous.revision().configuration();
         var profiles = new EnumMap<SearchProfile.Key, Integer>(SearchProfile.Key.class);
@@ -493,7 +662,9 @@ class NotificationPostgresTest {
             if (profile.key() != inherited && !overrides.containsKey(profile.key())) continue;
             var settings = profile.settings();
             var updated = configurations.createProfile(profile.key(), new SearchProfile.NewRevision(profile.revision(),
-                    new SearchProfile.Settings(1, settings.displayName(), true, settings.priority(), settings.roles(),
+                    new SearchProfile.Settings(1, settings.displayName(), true,
+                            profile.key() == main ? com.workdone.backend.configuration.Preferences.Priority.MAIN
+                                    : settings.priority(), settings.roles(),
                             settings.criteria(), settings.preferences(), overrides.get(profile.key()))));
             profiles.put(profile.key(), updated.revision());
         }
@@ -565,7 +736,7 @@ class NotificationPostgresTest {
         statuses.add(200);
         dispatcher.dispatch();
         dispatcher.dispatch();
-        assertThat(requests).singleElement().asString().contains("wait=true", "applied|", "reject|");
+        assertThat(requests).singleElement().asString().contains("wait=true", claim.offer().sourceUrl()).doesNotContain("components");
         assertThat(state(id(claim))).isEqualTo("SENT");
         assertThat(DB.queryForObject("SELECT message_id FROM notification_outbox WHERE id=?", String.class, id(claim))).isEqualTo("1234567");
         assertThat(DB.queryForObject("SELECT notification_state FROM offer_lifecycle WHERE offer_id=?", String.class, claim.offerId()))

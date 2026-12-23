@@ -72,6 +72,14 @@ public class StructuredMatching {
         return engine.evaluate(offer, previewContext(configurationRevision, candidateVersion));
     }
 
+    public Optional<AssessmentBatch> reassess(JobOfferRecord offer) {
+        var active = configurations.active();
+        var revision = active.revision();
+        return candidates.active().map(candidate -> engine.evaluate(offer, new AssessmentEngine.Context(
+                revision.revision(), active.activationVersion(), candidates.version(candidate.version()),
+                candidate.activationVersion(), clock.instant(), profiles(revision), null)));
+    }
+
     public Optional<AssessmentBatch> previewWithActiveProfile(JobOfferRecord offer) {
         var active = configurations.active();
         return candidates.active().map(candidate -> preview(offer, active.revision().revision(), candidate.version()));

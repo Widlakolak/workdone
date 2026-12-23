@@ -81,7 +81,12 @@ public interface OfferStore {
     record DigestCycle(UUID profileId, long activationVersion, LocalDate date, Instant dueAt) {}
 
     record NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility,
-                                 SearchProfile.Key profile) {
+                                 SearchProfile.Key profile, String cv, String evidence) {
+        public NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility,
+                                     SearchProfile.Key profile) {
+            this(revisionId, offer, eligibility, profile, "", "");
+        }
+
         public NotificationCandidate(long revisionId, JobOfferRecord offer, Eligibility.Outcome eligibility) {
             this(revisionId, offer, eligibility, null);
         }

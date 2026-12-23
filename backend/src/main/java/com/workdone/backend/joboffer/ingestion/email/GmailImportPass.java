@@ -16,7 +16,7 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.WRITE;
 
-final class GmailImportPass {
+public final class GmailImportPass {
     private static final String CURSOR_VERSION = "v2\n";
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(GmailImportPass.class);
     private record Checkpoint(Cursor cursor, long startMs) {
@@ -26,6 +26,8 @@ final class GmailImportPass {
     private static final int MAX_CURSOR_BYTES = 21 + CURSOR_VERSION.length() + 2048 + 1 + GmailAlertImporter.PAGE_SIZE * 65;
 
     private GmailImportPass() {}
+
+    public static String namespace(String source) { return parser(source).providerNamespace(); }
 
     static EmailAlertParser parser(String source) {
         return switch (source) {

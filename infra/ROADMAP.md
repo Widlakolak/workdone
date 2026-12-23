@@ -7,34 +7,24 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
 ## WorkDone 1.0
 
-Po scaleniu PR #100 obowiązuje poniższa kolejność. C11B (GM-04, GM-05,
-V30) jest w main. Wdrożenie wymaga osobnego potwierdzenia. Odbiór
-produkcyjny importu Gmail pozostaje otwarty.
+Po #104 zakres 1.0 obejmuje jeden wspólny PR. Poniższe ustalenia
+zastępują wcześniejszą kolejność pakietów. Zachowuję historię audytów.
 
-### Kolejność realizacji 1.0
+### Implementacja sprawdzona lokalnie
 
-1. **Dostawcy** - C05 Jooble po C04 i potwierdzeniu kontraktu, C17
-   Jobicy, C18 WWR, C03 i dopiero potem C19 Remotive. Zachować limity
-   dostawców. Otwarte warunki jednego źródła nie wstrzymują pozostałych.
-2. **C12-Lite** - z HAND-01 i QUE-01 wykorzystać odczyt spójnej migawki
-   i ustalenie tożsamości leada. Zastosować QUE-03 i istniejący
-   `LeadProfilePreview` dla aktywnych profili. Pokazać sygnał z tytułu
-   i braki danych. Bez scrapowania, automatycznego pobierania opisów
-   i wyliczania oceny dopasowania z fragmentu oferty. Ręczny
-   `NfjLeadHandoff` dla pełnego opisu NFJ pozostaje bez zmian.
-3. **C20** - po C06-C10 wykonać REASSESS01-06 dla aktualnych pełnych
-   ofert. Najpierw podgląd bez zapisu, potem ograniczona ponowna ocena.
-4. **C21** - porównać dopasowanie do profilu i ranking z wynikiem
-   bazowym na niezależnie oznaczonej próbce (10A i 10C).
-5. **C22** - wykorzystać dobór CV z 11C.1 i zapisać rekomendację
-   dla konkretnej oceny zgodnie z 11C.2.
-6. **C23** - Discord INSTANT i DIGEST, osobna prezentacja leadów
-   do sprawdzenia, istniejące decyzje użytkownika i odbiór outbox.
-7. **Odbiór produkcyjny** - sprawdzić wdrożoną wersję na QNAP
-   według kryteriów poniżej. Zapisać wersję, okres obserwacji, wyniki
-   i ograniczenia źródeł.
+- C22 i C23 - zapis wyboru CV z 11C.1 przy rezerwacji, INSTANT i DIGEST,
+  decyzje powiązane z rewizją oraz czasem kliknięcia. Brak dokumentu
+  lub błąd doboru nie wstrzymuje dostawy.
+- C12-Lite - osobne leady z aktywnych źródeł Gmail, bez pełnego opisu,
+  scoringu i CV. Ręczne przekazanie NFJ pozostaje dostępne.
+- C20 - podgląd zaległości i jawny zapis oceny jednej aktualnej rewizji.
+  Ocena nie zmienia stanu dostawy. Nie ma zbiorczego requeue.
+- C06-C10 - regresje offline bez zmian wag, progów i preferencji.
+  W syntetycznej próbce 22 przypadków STRUCTURED_V1 ma 0 błędnych
+  twardych wykluczeń na 15 sprawdzonych. Do pierwszej piątki nie weszło
+  7 z 11 trafnych ofert, w tym 3 przez limit raportu. To nie jest odbiór C21.
 
-### Kryteria ukończenia 1.0
+### Odbiór produkcyjny 1.0
 
 - [ ] Kolejne automatyczne cykle pobierają aktualne oferty z dostępnych,
   dozwolonych źródeł. W 08B widać nowe oferty, rewizje, duplikaty,
@@ -47,11 +37,9 @@ produkcyjny importu Gmail pozostaje otwarty.
   sprawdzenia i oznaczenie niepełnych danych. Lead nie trafia do
   rankingu pełnych ofert i nie dostaje rekomendacji CV.
 - [ ] Podgląd C20 nie zmienia danych. Ponowna ocena zachowuje decyzje
-  użytkownika. Wyniki dla pełnych ofert spełniają kryteria 10A/10C,
-  a porównanie z wynikiem bazowym obejmuje też pominięte oferty.
-- [ ] Dla rekomendowanej oferty Discord wskazuje rewizję istniejącego
-  CV i uzasadnienie wyboru albo potrzebę aktualizacji CV. Dane zgadzają
-  się z zapisaną rekomendacją.
+  użytkownika i nie odblokowuje powiadomień.
+- [ ] Numer i opis CV na Discordzie zgadzają się z rewizją dokumentu
+  zapisaną w outboxie. Sprawdzono też dostawę bez dostępnego CV.
 - [ ] Potwierdzono dostawę INSTANT i DIGEST na Discordzie oraz stan
   outbox po dostawie i ponowieniu po błędzie. Odrzuć i Aplikowano
   zapisują decyzję dla aktualnej rewizji. Stary przycisk nie zmienia
@@ -63,6 +51,13 @@ produkcyjny importu Gmail pozostaje otwarty.
   pobranie, dopasowanie, dostawę i zapis decyzji.
 
 ### Po 1.0
+
+- C21 pozostaje otwarte. Pełna kalibracja rankingu wymaga rzeczywistych ofert,
+  niezależnych etykiet i porównania z wynikiem bazowym, także dla pominięć.
+- Zablokowane kontrakty, rozszerzenia dostawców i nowe źródła wracają
+  po potwierdzeniu zasad dostępu i jakości danych.
+- Dodatkowe AI, ML, embeddingi, frontend i kolejne serwisy infrastrukturalne
+  pozostają poza zakresem 1.0.
 
 W 11B rozszerzyć zapisane decyzje o powody podane przez użytkownika.
 Prowadzić historię rekrutacji i mierzyć skuteczność aplikacji oraz poszczególnych CV.
@@ -2699,8 +2694,8 @@ wymagają osobnej zgody.
 | C18 | RSS-01-04 i RSS-06 - normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
 | C19 | REM02-REM08 obserwowalność i selekcja Remotive | Testy offline zaliczone. Odbiór produkcyjny otwarty | Średni |
 | C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
-| C21 | 10A/C jakość i ranking | C20 i pełne oferty z dostępnych źródeł, niezależne etykiety, porównanie baseline | Wysoki |
-| C22 | 11C.2 CV i snapshot rekomendacji | C21; dowody konkretnego CV, luki, brak fikcyjnych faktów | Wysoki |
+| C21 | 10A/C jakość i ranking | Po 1.0. Pełne oferty, niezależne etykiety i porównanie z wynikiem bazowym | Wysoki |
+| C22 | 11C.2 CV i snapshot rekomendacji | W 1.0 niezależnie od C21. Dowody konkretnego CV i luki | Wysoki |
 | C23 | 11C.2 Discord INSTANT i DIGEST, leady do sprawdzenia, decyzje i odbiór outbox | C22, C12-Lite, limit 2000, URL, retry, prywatność, PG17 | Średni |
 
 Bramki przekrojowe PERF/SEC/AI z 15F.9-11 obowiązują każdy

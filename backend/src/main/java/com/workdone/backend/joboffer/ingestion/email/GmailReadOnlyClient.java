@@ -182,7 +182,7 @@ public final class GmailReadOnlyClient {
 
         Optional<CompletedAlert> readAlert(String id) {
             if (!ID.matcher(id).matches()) throw new Failure("INVALID_ID");
-            String fields = "id%2ClabelIds%2Cpayload" + (parser.maxAgeDays() > 0 ? "%2CinternalDate" : "");
+            String fields = "id%2ClabelIds%2Cpayload%2CinternalDate";
             JsonNode message = get(access, BASE + "/messages/" + id + "?format=full&fields=" + fields,
                     MAX_MESSAGE_RESPONSE, "MESSAGE");
             if (parser.maxAgeDays() > 0) {
@@ -202,7 +202,10 @@ public final class GmailReadOnlyClient {
             }
             var html = new ArrayList<String>();
             collectHtml(payload, html, 0);
-            return parser.parseCompleted(sender, html.size() == 1 ? html.getFirst() : null);
+            var result = parser.parseCompleted(sender, html.size() == 1 ? html.getFirst() : null);
+            String date = message.path("internalDate").asText();
+            if (!date.matches("[0-9]{1,14}") || Long.parseLong(date) > clock.millis()) return result;
+            return result.map(alert -> alert.received(java.time.Instant.ofEpochMilli(Long.parseLong(date))));
         }
     }
 

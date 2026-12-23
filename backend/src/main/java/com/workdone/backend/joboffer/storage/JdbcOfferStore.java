@@ -9,9 +9,13 @@ import com.workdone.backend.common.model.SourceMetadata;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
 import com.workdone.backend.joboffer.eligibility.Eligibility;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.NotificationRecommendation;
+import com.workdone.backend.common.util.OfferContentBuilder;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.notification.DiscordDestination;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +71,8 @@ public class JdbcOfferStore implements OfferStore {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final DiscordDestination discord;
+    @Autowired(required = false)
+    private NotificationRecommendation recommendations;
 
     public JdbcOfferStore(JdbcTemplate jdbc, ObjectMapper json, DiscordDestination discord) {
         this.jdbc = jdbc;
@@ -489,7 +495,7 @@ public class JdbcOfferStore implements OfferStore {
         if (row == null) return profileChannel == null ? DiscordDecisionResult.MISSING : DiscordDecisionResult.FORBIDDEN;
         Long delivered = messageId == null ? null : jdbc.query("""
                 SELECT i.revision_id FROM notification_item i JOIN notification_outbox n ON n.id=i.notification_id
-                WHERE i.offer_id=? AND NOT i.cancelled AND n.state='SENT' AND n.route<>'DIGEST' AND n.message_id=?
+                WHERE i.offer_id=? AND NOT i.cancelled AND n.state='SENT' AND n.message_id=?
                     AND (? = '' OR n.discord_channel_id=?)
                 """, (rs, index) -> rs.getLong(1), row.offerId(), messageId,
                 profileChannel == null ? "" : profileChannel, profileChannel).stream().findFirst().orElse(null);
@@ -508,6 +514,13 @@ public class JdbcOfferStore implements OfferStore {
             return DiscordDecisionResult.ALREADY_DECIDED;
         }
         decideById(row.offerId(), decision);
+        jdbc.update("""
+                INSERT INTO discord_offer_decision(offer_id,revision_id,assessment_id,decision)
+                SELECT l.offer_id,l.current_revision_id,b.id,l.user_decision
+                FROM offer_lifecycle l LEFT JOIN offer_assessment_batch b
+                    ON b.id=l.current_assessment_batch_id AND b.offer_revision_id=l.current_revision_id
+                WHERE l.offer_id=?
+                """, row.offerId());
         return DiscordDecisionResult.SAVED;
     }
 
@@ -533,6 +546,10 @@ public class JdbcOfferStore implements OfferStore {
             """;
     private static final String CANDIDATE = """
             SELECT r.*, l.actionable_url, l.matching_score, l.priority_score, p.external_id, sp.profile_key,
+                (SELECT to_jsonb(ni)->'recommendation' FROM notification_item ni WHERE ni.offer_id=l.offer_id) AS snapshot,
+                (SELECT a.evidence FROM offer_assessment a
+                    WHERE a.batch_id=batch.id AND a.search_profile_id=sp.id) AS evidence,
+                batch.summary->'requirements' AS requirements,
                 (SELECT a.evidence->>'eligibility' FROM offer_assessment a
                     WHERE a.batch_id=batch.id AND a.search_profile_id=sp.id) AS eligibility
             FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
@@ -582,7 +599,10 @@ public class JdbcOfferStore implements OfferStore {
         var profile = rs.getString("profile_key");
         return new NotificationCandidate(rs.getLong("id"), readOffer(rs),
                 eligibility == null ? null : Eligibility.Outcome.valueOf(eligibility),
-                profile == null ? null : SearchProfile.Key.valueOf(profile));
+                profile == null ? null : SearchProfile.Key.valueOf(profile),
+                OfferContentBuilder.cv(decode(rs.getString("snapshot"), new TypeReference<>() {})),
+                OfferContentBuilder.evidence(decode(rs.getString("evidence"), new TypeReference<>() {}),
+                        decode(rs.getString("requirements"), new TypeReference<>() {})));
     }
 
     @Override
@@ -683,8 +703,35 @@ public class JdbcOfferStore implements OfferStore {
                 route.name(), route.name(), offer, revision).stream().findFirst().orElse(null);
     }
 
+    private String snapshot(UUID offer) {
+        var ids = jdbc.queryForMap("""
+                SELECT l.current_revision_id, l.current_assessment_batch_id, b.candidate_profile_version,
+                    statement_timestamp() AS selected_at
+                FROM offer_lifecycle l JOIN offer_assessment_batch b ON b.id=l.current_assessment_batch_id
+                WHERE l.offer_id=?
+                """, offer);
+        long revision = (Long) ids.get("current_revision_id");
+        String fallback = encode(Map.of("status", "UNAVAILABLE", "label", "dobór niedostępny",
+                "candidateVersion", ids.get("candidate_profile_version"), "selectedAt", ids.get("selected_at").toString()));
+        if (recommendations == null) return fallback;
+        // Dobór używa wyłącznie JDBC. Nie wymaga obsługi zagnieżdżonych transakcji przez JPA.
+        return jdbc.execute((ConnectionCallback<String>) connection -> {
+            var savepoint = connection.setSavepoint();
+            try {
+                return encode(recommendations.select(findRevision(offer, revision).orElseThrow(), revision,
+                        (Long) ids.get("current_assessment_batch_id")));
+            } catch (RuntimeException unavailable) {
+                connection.rollback(savepoint);
+                return fallback;
+            } finally {
+                connection.releaseSavepoint(savepoint);
+            }
+        });
+    }
+
     // The lifecycle lock serializes reservation across all routes. A failed insert rolls back the quota and permission.
     private Long append(Long id, UUID offer, NotificationRoute route, int position, NotificationPlan plan, DigestCycle cycle) {
+        String snapshot = plan.profile() == null ? null : snapshot(offer);
         jdbc.update("UPDATE offer_lifecycle SET outbox_eligible=false WHERE offer_id=?", offer);
         if (id == null) {
             var target = discord.snapshot(route, plan.channelId());
@@ -696,11 +743,11 @@ public class JdbcOfferStore implements OfferStore {
                     target.kind().name(), target.channelId(), target.binding(), cycle == null ? null : cycle.date());
         }
         jdbc.update("""
-                INSERT INTO notification_item(offer_id,revision_id,assessment_id,candidate_activation,url_hash,notification_id,position)
+                INSERT INTO notification_item(offer_id,revision_id,assessment_id,candidate_activation,url_hash,notification_id,position,recommendation)
                 SELECT offer_id,current_revision_id,current_assessment_batch_id,
-                    (SELECT activation_version FROM active_candidate_profile WHERE singleton),md5(actionable_url),?,?
+                    (SELECT activation_version FROM active_candidate_profile WHERE singleton),md5(actionable_url),?,?,?::jsonb
                 FROM offer_lifecycle WHERE offer_id=?
-                """, id, position, offer);
+                """, id, position, snapshot, offer);
         return id;
     }
 
