@@ -11,7 +11,18 @@ public record SourceMetadata(String candidateLocation, String employerLocation, 
                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean technologyInferred,
                              @JsonInclude(JsonInclude.Include.NON_NULL) ListingDetails listing,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Opportunity opportunity,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) EmployerPosting employerPosting) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) EmployerPosting employerPosting,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) WwrListing wwr) {
+    public record WwrListing(String feed, String rawTitle) {}
+
+    public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
+                          List<String> employmentTypes, String seniority, List<String> categories, String updated,
+                          Boolean technologyInferred, ListingDetails listing, Opportunity opportunity,
+                          EmployerPosting employerPosting) {
+        this(candidateLocation, employerLocation, workMode, employmentTypes, seniority, categories, updated,
+                technologyInferred, listing, opportunity, employerPosting, null);
+    }
+
     public SourceMetadata(String candidateLocation, String employerLocation, String workMode,
                           List<String> employmentTypes, String seniority, List<String> categories, String updated,
                           Boolean technologyInferred, ListingDetails listing, Opportunity opportunity) {
@@ -77,7 +88,7 @@ public record SourceMetadata(String candidateLocation, String employerLocation, 
 
     public SourceMetadata withEmployerPosting(EmployerPosting posting) {
         return new SourceMetadata(candidateLocation, employerLocation, workMode, employmentTypes, seniority, categories,
-                updated, technologyInferred, listing, opportunity, posting);
+                updated, technologyInferred, listing, opportunity, posting, wwr);
     }
 
     public SourceMetadata(String candidateLocation, String employerLocation, String workMode,

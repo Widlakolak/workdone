@@ -194,7 +194,7 @@ class RssJobProviderTest {
         assertThat(calls("/atom")).isOne();
         assertThat(sourceMetrics(metrics, "alias").counts()).containsEntry(DEDUPLICATED_REQUESTS, 1L);
         assertThat(sourceMetrics(metrics, "atom").counts()).containsEntry(RECEIVED_OFFERS, 2L)
-                .containsEntry(OFFERS_OMITTED, 1L);
+                .containsEntry(OFFERS_OMITTED, 1L).containsEntry(DUPLICATES, 1L);
     }
 
     @Test
@@ -214,7 +214,11 @@ class RssJobProviderTest {
         var client = org.mockito.Mockito.mock(CloseableHttpClient.class);
         var response = new org.apache.hc.core5.http.message.BasicClassicHttpResponse(200);
         response.setHeader("Content-Type", "application/rss+xml");
-        response.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(FEED));
+        String fixture = FEED.replace("Java developer", "Example Labs: Java developer")
+                .replace("Some Java</description>", """
+                        <![CDATA[<strong>Headquarters:</strong> London,&nbsp; UK / USA ; Poland<br>URL: example.test]]>
+                        </description><pubDate>Mon, 01 Jan 2024 12:00:00 GMT</pubDate>""");
+        response.setEntity(new org.apache.hc.core5.http.io.entity.StringEntity(fixture));
         org.mockito.Mockito.when(client.executeOpen(org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.isNull())).thenReturn(response);
         var category = new RssProperties.RssSource("category",
@@ -225,12 +229,48 @@ class RssJobProviderTest {
         var metrics = new ProviderRunMetrics();
         assertThat(provider.fetchOffers(context(), metrics)).singleElement().satisfies(offer -> {
             assertThat(offer.sourcePlatform()).isEqualTo("WeWorkRemotely");
+            assertThat(provider.sourceOf(offer)).isEqualTo("general");
+            assertThat(offer.title()).isEqualTo("Java developer");
+            assertThat(offer.companyName()).isEqualTo("Example Labs");
+            assertThat(offer.sourceMetadata().wwr().rawTitle()).isEqualTo("Example Labs: Java developer");
+            assertThat(offer.sourceMetadata().employerLocation()).isEqualTo("London, GB, US, PL");
+            assertThat(offer.location()).isNull();
+            assertThat(offer.rawDescription()).contains("<strong>Headquarters:");
+            assertThat(offer.publishedAt()).isEqualTo(Instant.parse("2024-01-01T12:00:00Z"));
             assertThat(offer.sourceMetadata().workMode()).isEqualTo("REMOTE");
             assertThat(offer.sourceMetadata().candidateLocation()).isNull();
         });
         assertThat(sourceMetrics(metrics, "category").counts()).containsEntry(DEDUPLICATED_REQUESTS, 1L)
                 .containsEntry(REQUESTS, 0L);
         assertThat(sourceMetrics(metrics, "general").counts()).containsEntry(REQUESTS, 1L);
+        assertThat(sourceMetrics(metrics, "general").coverage()).containsEntry("company", 1L)
+                .containsEntry("headquarters", 1L).containsEntry("published", 1L)
+                .containsEntry("sevenDaysOrOlder", 1L).doesNotContainKey("candidateScope");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Engineer", "Remote: Engineer", "WWR: Engineer",
+            "Example: Backend: Java", ": Engineer", "Example:", "---: Engineer", "Example: ???"})
+    void keepsUncertainTitleAndDoesNotGuessHeadquarters(String title) {
+        var entry = com.workdone.backend.common.model.JobOfferRecord.builder().title(title).build();
+        for (String html : List.of("", "<b>Headquarters:</b><br>URL: example.test",
+                "Headquarters: USA<br>Headquarters: Poland")) {
+            var offer = WwrMapper.normalize(entry.withRawDescription(html), "general");
+            assertThat(offer.title()).isEqualTo(title);
+            assertThat(offer.companyName()).isNull();
+            assertThat(offer.sourceMetadata().employerLocation()).isNull();
+            assertThat(offer.sourceMetadata().candidateLocation()).isNull();
+        }
+    }
+
+    @Test
+    void genericFeedDoesNotInheritWwrRules() {
+        responses.put("/generic", new Response(200, "application/rss+xml",
+                FEED.replace("Java developer", "Example: Engineer").replace("Some Java", "Headquarters: USA"), false));
+        var offer = provider(Duration.ofSeconds(3), 4096, source("generic", true)).fetchOffers(context()).getFirst();
+        assertThat(offer.title()).isEqualTo("Example: Engineer");
+        assertThat(offer.companyName()).isNull();
+        assertThat(offer.sourceMetadata()).isNull();
     }
 
     private RssJobProvider provider(Duration timeout, int limit, RssProperties.RssSource... sources) {

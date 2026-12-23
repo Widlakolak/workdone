@@ -155,11 +155,18 @@ public final class Geography {
                   boolean modeConflict, boolean attendanceConflict, boolean travelRequired,
                   boolean independentOfficeCondition, boolean officePresenceRequired) {}
 
+    public static boolean hasCandidateScope(JobOfferRecord offer) {
+        var parsed = parse(offer, OfferText.eligibilityText(offer.rawDescription()));
+        return !parsed.candidateScopes().isEmpty() || !parsed.remoteScopes().isEmpty();
+    }
+
     static Parsed parse(JobOfferRecord offer, String description) {
         var meta = offer.sourceMetadata();
         String employer = meta == null ? null : meta.employerLocation();
         var headquarters = HEADQUARTERS.matcher(description);
-        if (blank(employer) && headquarters.find()) employer = headquarters.group(1).strip();
+        if (blank(employer) && (meta == null || meta.wwr() == null) && headquarters.find()) {
+            employer = headquarters.group(1).strip();
+        }
         String candidate = meta == null ? null : meta.candidateLocation();
         String location = listingLocation(offer, 200);
         // These mappers map the same source field to both location and candidateLocation.
@@ -648,6 +655,10 @@ public final class Geography {
             }
         }
         return result;
+    }
+
+    public static String countryCode(String name) {
+        return COUNTRY_NAMES.get(OfferText.fold(name));
     }
 
     private static Map<String, String> countryNames() {

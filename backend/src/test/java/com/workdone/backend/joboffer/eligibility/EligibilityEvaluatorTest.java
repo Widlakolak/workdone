@@ -435,6 +435,20 @@ class EligibilityEvaluatorTest {
         assertThat(hybrid.instantAllowed()).isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Poland", "USA", "USA<br>Headquarters: Poland"})
+    void wwrHeadquartersCannotResolveCandidateScope(String headquarters) {
+        var source = remote(null, "<strong>Headquarters:</strong> " + headquarters).withSourcePlatform("WeWorkRemotely");
+        var offer = com.workdone.backend.joboffer.ingestion.rss.WwrMapper.normalize(source, "backend");
+        var result = evaluate(offer, policy(null, null));
+        assertThat(result.outcome()).isEqualTo(REVIEW_REQUIRED);
+        assertThat(Geography.hasCandidateScope(offer)).isFalse();
+        if (headquarters.contains("<br>")) assertThat(result.work().employerLocation()).isNull();
+        var restricted = offer.withRawDescription(source.rawDescription() + "<br>Candidate location: Germany");
+        assertThat(Geography.hasCandidateScope(restricted)).isTrue();
+        assertThat(evaluate(restricted, policy(null, null)).outcome()).isEqualTo(EXCLUDED);
+    }
+
     @Test
     void preservesRssHeadquartersWithoutInferringCandidateCountry() {
         var result = evaluate(remote(null, "<p>Headquarters: Germany</p><p>Office: Warsaw</p>")

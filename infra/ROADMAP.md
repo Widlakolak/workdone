@@ -983,35 +983,28 @@ rewizjach, niewykorzystane dane Headquarters, mało świeżych ofert.
 RemoteOK wyłączony, próbka wyłącznie historyczna. Brak batch dla RSS
 nie dowodzi awarii scoringu.
 
-- RSS-01 (P1): deterministyczne mapowanie WWR Firma: Stanowisko
-  z walidacją obu części i zachowaniem surowego tytułu w istniejących
-  danych źródłowych, jeśli kontrakt na to pozwala. Nie stosować
-  bezwarunkowo do innych feedów, nie używać nazwy portalu jako firmy.
-  Nie odtwarzać historycznych placeholderów.
-- RSS-02 (P1, zależność 10B.R): ekstrakcja Headquarters z HTML,
-  zachowanie dowodu źródłowego; oddzielić siedzibę, tryb pracy i
-  dostępność geograficzną. Obsłużyć wiele lokalizacji, aliasy krajów,
-  białe znaki, brak i konflikt danych. Nie wykluczać ani nie uznawać
-  dostępności wyłącznie na podstawie Headquarters. Bez AI i dodatkowego HTTP.
-- RSS-03 (P1): zachować URL, namespace, externalId, offer_id,
-  historię i decyzje użytkownika. Zmiana fingerprint podobieństwa
-  nie może tworzyć nowej tożsamości. Sprawdzić materialną zmianę
-  i metadata-only, powtórny import, konflikt tożsamości, claim,
-  brak duplikatów i zachowanie zabezpieczeń powiadomień.
-  Nie nadpisywać historycznych rewizji ani wprowadzać nowego schematu
-  bez wykazania potrzeby.
-- RSS-04 (P1): rozszerzyć RssJobProviderTest o fixture WWR z tytułem,
-  HTML Headquarters, wieloma krajami, brakiem/niejednoznacznym
-  prefiksem, datą i niepełnym opisem. Zachować null dla nieznanych
-  danych innych feedów i testy XML/HTTP/429/410/limitów/deduplikacji.
-  Dodać regresję zapisu na izolowanym PostgreSQL.
-- RSS-05 (P1): wspólny mechanizm kontrolowanej ponownej oceny
+- RSS-01 (C18, gotowe) - WWR rozdziela firmę i stanowisko przy
+  jednoznacznym prefiksie. Surowy tytuł zostaje w source_metadata.wwr.
+  Przy braku lub niejednoznacznym prefiksie firma zostaje null.
+- RSS-02 (C18, gotowe) - Headquarters z HTML trafia do employerLocation.
+  Mapper normalizuje aliasy krajów i zachowuje wiele lokalizacji.
+  Sprzeczne pola pozostają w surowym HTML bez wyboru jednej siedziby.
+  Tryb REMOTE i siedziba nie rozstrzygają dostępności z Polski.
+- RSS-03 i RSS-04 (C18, gotowe) - testy RSS i geografii oraz regresja
+  na izolowanym PostgreSQL 17. Zmiana firmy i tytułu tworzy rewizję
+  tej samej oferty. Sprawdzone również zapis samych metadanych, claim,
+  ponowny import, konflikt ID, decyzje i blokada ponownej wysyłki.
+- RSS-05 (P1, otwarte w C20) - wspólny mechanizm kontrolowanej ponownej oceny
   (15E.1/15F.6), nie osobny scoring RSS. Rozdzielić preview,
   zapis oceny i dostawę; najpierw aktualne oferty, bez masowego
   requeue i bez automatycznego odblokowania powiadomień.
-- RSS-06 (P1): mierzyć kompletność firmy, dowodów geograficznych,
-  dat, nowe/zmienione/duplikaty i świeżość per feed; oddzielić
-  brak nowych ofert od błędu transportu. Powiązać z REM-05.
+- RSS-06 (C18, gotowe) - coverage per feed liczy firmę, siedzibę,
+  dowody zakresu geograficznego kandydata i datę wśród RETURNED_OFFERS.
+  Wiek publikacji w chwili pobrania ma osobne liczniki dla dat przyszłych,
+  poniżej 24 h, od 24 h do poniżej 7 dni oraz od 7 dni. CREATED i CHANGED
+  dotyczą zapisu, DUPLICATES obejmuje też powtórzenia ID lub URL w feedzie.
+  PAGES_FETCHED i błędy transportu pozwalają odróżnić poprawne pobranie
+  bez nowych ofert od awarii.
 - RSS-07 (P2): porównać feed backend z szerszym zakresem kategorii
   dopiero po naprawie mapowania i osobnej zgodzie na próbę.
   Istniejąca deduplikacja pomija kategorie przy ogólnym feedzie,
@@ -1218,7 +1211,7 @@ Aktualną kolejność określa plan [WorkDone 1.0](#workdone-10).
    następnie LinkedIn, JustJoinIT i Indeed. Kolejność
    zależy od potwierdzonego dostępu, nie od samej liczby leadów.
    GM-01/02/03 i wspólne opcjonalne metadane; bez osobnych silników.
-5. JOB-A, RSS-01-06 i naprawy Remotive w niezależnych małych PR.
+5. JOB-A, RSS-05 w C20 i naprawy Remotive w niezależnych małych PR.
    JOB-B, szersze feedy, RemoteOK i Freelancehunt dopiero po pomiarze
    oraz osobnym uzgodnieniu dostępu i budżetu.
 6. 15F.6: kontrolowana ponowna ocena aktualnych ofert, preview przed
@@ -2702,7 +2695,7 @@ wymagają osobnej zgody.
 | C15 | 09B JustJoinIT | C12-C13 i potwierdzony dostęp | Średni |
 | C16 | 09B Indeed | C12-C13; potwierdzony dostęp, pochodzenie salary | Średni |
 | C17 | JOB-A selekcja Jobicy | JOB-01-03 sprawdzone offline, historia PG17. Otwarty pomiar jakości | Średni |
-| C18 | RSS01-RSS08 normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
+| C18 | RSS-01-04 i RSS-06 - normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
 | C19 | REM02-REM08 obserwowalność i selekcja Remotive | C03; odróżnienie planowego skip i 429 | Średni |
 | C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
 | C21 | 10A/C jakość i ranking | C20 i pełne oferty z dostępnych źródeł, niezależne etykiety, porównanie baseline | Wysoki |
