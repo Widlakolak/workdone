@@ -339,6 +339,18 @@ class NotificationPostgresTest {
         queue.settle(retry, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "98765", 0));
         context.getBean(GmailNotifications.class).enqueue();
         assertThat(queue.claim()).isNull();
+
+        // Pełna oferta pojawiła się już po rezerwacji leada.
+        DB.update("UPDATE email_alert_message SET received_at=now() WHERE message_id_sha256=repeat('8102',16)");
+        context.getBean(GmailNotifications.class).enqueue();
+        var pending = queue.claim();
+        assertThat(pending).isNotNull();
+        offers.observe(JobOfferRecord.builder().sourceUrl("https://www.linkedin.com/jobs/view/8102")
+                .externalId("8102").sourcePlatform("linkedin").title("Java Backend Developer")
+                .rawDescription("Full description").companyName("Example").build());
+        assertThat(queue.begin(pending)).isNull();
+        assertThat(DB.queryForObject("SELECT state FROM notification_outbox WHERE id=?", String.class, pending.id()))
+                .isEqualTo("CANCELLED");
     }
 
     @Test
@@ -366,7 +378,10 @@ class NotificationPostgresTest {
         var active = activate(Map.of(JAVA_BACKEND, instant("111", 20), FULL_STACK, instant("222", 20),
                 QA_TESTING, instant("111", 20), DATA_ANALYST, new NotificationSettings(false, null, null, null, null)),
                 TECHNICAL_SUPPORT);
-        when(context.getBean(CandidateStore.class).applicationDocuments()).thenThrow(new IllegalStateException("private"));
+        when(context.getBean(CandidateStore.class).applicationDocuments()).thenAnswer(call -> {
+            DB.execute("SELECT 1 / 0 AS private");
+            return List.of();
+        });
         var java = observe("java-profile");
         var fullStack = observe("full-stack-profile");
         var qa = observe("qa-profile");

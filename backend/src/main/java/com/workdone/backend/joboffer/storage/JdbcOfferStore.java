@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.workdone.backend.configuration.SearchProfile;
 import com.workdone.backend.joboffer.notification.DiscordDestination;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -710,16 +711,22 @@ public class JdbcOfferStore implements OfferStore {
                 WHERE l.offer_id=?
                 """, offer);
         long revision = (Long) ids.get("current_revision_id");
-        try {
-            if (recommendations != null) {
+        String fallback = encode(Map.of("status", "UNAVAILABLE", "label", "dobór niedostępny",
+                "candidateVersion", ids.get("candidate_profile_version"), "selectedAt", ids.get("selected_at").toString()));
+        if (recommendations == null) return fallback;
+        // Dobór używa wyłącznie JDBC. Nie wymaga obsługi zagnieżdżonych transakcji przez JPA.
+        return jdbc.execute((ConnectionCallback<String>) connection -> {
+            var savepoint = connection.setSavepoint();
+            try {
                 return encode(recommendations.select(findRevision(offer, revision).orElseThrow(), revision,
                         (Long) ids.get("current_assessment_batch_id")));
+            } catch (RuntimeException unavailable) {
+                connection.rollback(savepoint);
+                return fallback;
+            } finally {
+                connection.releaseSavepoint(savepoint);
             }
-        } catch (RuntimeException unavailable) {
-            // Dane dokumentów i treść wyjątku nie trafiają do logów ani do Discorda.
-        }
-        return encode(Map.of("status", "UNAVAILABLE", "label", "dobór niedostępny",
-                "candidateVersion", ids.get("candidate_profile_version"), "selectedAt", ids.get("selected_at").toString()));
+        });
     }
 
     // The lifecycle lock serializes reservation across all routes. A failed insert rolls back the quota and permission.

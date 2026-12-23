@@ -5,8 +5,6 @@ import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.profile.storage.CandidateStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -24,8 +22,6 @@ public class NotificationRecommendation {
     public record Snapshot(String status, Instant selectedAt, Integer candidateVersion, UUID documentId,
                            UUID revisionId, Integer parserVersion, String label, String gaps, int review) {}
 
-    // Savepoint chroni rezerwację także po błędzie odczytu dokumentów z PostgreSQL.
-    @Transactional(propagation = Propagation.NESTED)
     public Snapshot select(JobOfferRecord offer, long revision, long batch) {
         var assessment = history.selection(UUID.fromString(offer.id()), revision, batch).orElseThrow();
         if (assessment.status() != AssessmentBatch.Status.RECOMMENDATION) throw new IllegalStateException();
