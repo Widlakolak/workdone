@@ -90,6 +90,8 @@ public class ProviderCallExecutor {
         long seconds = retryAfterSeconds(value, now);
         if (seconds <= 0) return false;
         Instant until = seconds == Long.MAX_VALUE ? Instant.MAX : now.plusSeconds(seconds);
+        var circuit = circuits.get(source);
+        if (circuit != null) circuit.extendRateLimit(now, until);
         localPolls.merge(source, until, (first, second) -> first.isAfter(second) ? first : second);
         if (pollStore != null) {
             try {
@@ -291,6 +293,10 @@ public class ProviderCallExecutor {
         synchronized void onSuccess() {
             consecutiveFailures = 0;
             blockedUntil = Instant.MIN;
+        }
+
+        synchronized void extendRateLimit(Instant now, Instant until) {
+            if (blocked(now) == RATE_LIMIT_COOLDOWN && until.isAfter(blockedUntil)) blockedUntil = until;
         }
 
         synchronized void onFailure(ProviderErrorType type, Instant now, String retryAfter) {

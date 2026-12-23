@@ -23,6 +23,10 @@ import com.workdone.backend.common.util.ProviderPollStore;
 import com.workdone.backend.configuration.Preferences.Priority;
 import com.workdone.backend.configuration.SearchProfile.Key;
 import java.time.Clock;
+import java.time.Duration;
+import com.workdone.backend.joboffer.eligibility.OfferText;
+import static com.workdone.backend.common.util.ProviderErrorType.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -32,7 +36,6 @@ import java.util.List;
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class JsonJobProviderTest {
     private final AnnotationConfigApplicationContext mappers = new AnnotationConfigApplicationContext(
@@ -68,7 +71,11 @@ class JsonJobProviderTest {
             assertThat(offer.sourceDate()).isEqualTo("2025-01-02T03:04:05");
             assertThat(offer.salaryRange()).isEqualTo("£30k");
         });
-        assertThat(provider.fetchOffers(new SearchContext(List.of(), "Elsewhere", true, null, null), metrics)).isEmpty();
+        var other = new SearchContext(List.of(), "Elsewhere", true, null, null);
+        assertThat(provider.scope()).isEqualTo(JobProvider.Scope.GLOBAL);
+        assertThat(provider.requestKey(other)).isEqualTo(provider.requestKey(remote));
+        assertThat(provider.fetchOffers(other, metrics)).isEmpty();
+        assertThat(metrics.snapshot().get("REMOTIVE").total().errors()).isEmpty();
         http.verify();
         assertThat(metrics.snapshot().get("REMOTIVE").total().counts())
                 .containsEntry(REQUESTS, 1L).containsEntry(COOLDOWN_SKIPS, 1L).containsEntry(INVALID_OFFERS, 1L);
@@ -84,7 +91,73 @@ class JsonJobProviderTest {
                 .andRespond(withSuccess("{\"jobs\":[]}", MediaType.APPLICATION_JSON));
         var metrics = new ProviderRunMetrics();
         assertThat(provider.fetchOffers(context, metrics)).isEmpty();
-        assertThat(metrics.snapshot().get("REMOTIVE").total().counts()).containsEntry(SUCCESSFUL_REQUESTS, 1L);
+        assertThat(metrics.snapshot().get("REMOTIVE").total().counts()).containsEntry(SUCCESSFUL_REQUESTS, 1L)
+                .containsEntry(EMPTY_RESPONSES, 1L).containsEntry(RUNS_WITHOUT_NEW_OFFERS, 1L);
+        http.verify();
+    }
+
+    private RemotiveJobProvider remotive(ProviderCallExecutor calls) {
+        return new RemotiveJobProvider(builder,
+                new RemotiveProperties("https://remotive.com/api", true, "software-dev", " ", 4),
+                mappers.getBean(RemotiveMapperImpl.class), calls);
+    }
+
+    private static final String REMOTIVE_URI = "https://remotive.com/api/remote-jobs?limit=4&category=software-dev";
+    private static final SearchContext REMOTE = new SearchContext(List.of("Java"), null, true, 10, null);
+
+    @Test
+    void remotiveKeepsSourceDatesAndOnlyConvertsOffsets() {
+        var description = "<h2>Requirements</h2><p>Java &amp; SQL required</p><p>" + "x".repeat(24000) + " optional</p>";
+        http.expect(requestTo(REMOTIVE_URI)).andRespond(withSuccess("""
+                {"jobs":[
+                {"title":"A","url":"https://jobs.test/a","publication_date":"2026-12-17T08:53:56+02:00","description":"%s"},
+                {"title":"B","url":"https://jobs.test/b","publication_date":"2026-12-17T08:53:56"},
+                {"title":"C","url":"https://jobs.test/c","publication_date":"2026-02-30T08:53:56"},
+                {"title":"D","url":"https://jobs.test/d"},
+                {"title":"E","url":"https://jobs.test/e"}]}
+                """.formatted(description), MediaType.APPLICATION_JSON));
+        var metrics = new ProviderRunMetrics();
+        var offers = remotive(executor).fetchOffers(REMOTE, metrics);
+        http.verify();
+        assertThat(offers).extracting(o -> o.sourceDate()).containsExactly(
+                "2026-12-17T08:53:56+02:00", "2026-12-17T08:53:56", "2026-02-30T08:53:56", null);
+        assertThat(offers).extracting(o -> o.publishedAt()).containsExactly(Instant.parse("2026-12-17T06:53:56Z"), null, null, null);
+        var report = metrics.snapshot().get("REMOTIVE").total();
+        assertThat(report.coverage()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "DATE_WITH_OFFSET", 1L, "DATE_ZONE_UNKNOWN", 1L, "DATE_INVALID", 1L, "DATE_MISSING", 1L));
+        assertThat(report.counts()).containsEntry(OFFERS_OMITTED, 1L);
+        assertThat(offers.getFirst().rawDescription()).isEqualTo(description);
+        var document = OfferText.requirements(offers.getFirst().rawDescription());
+        assertThat(document.limits()).contains(OfferText.TextLimit.DESCRIPTION_LENGTH);
+        assertThat(document.lines()).extracting(OfferText.Line::text).containsExactly("Requirements", "Java & SQL required");
+    }
+
+    @Test
+    void remotiveHonorsRetryAfterAndReservesAtExactBoundary() {
+        var clock = mock(Clock.class);
+        var start = Instant.parse("2026-12-17T00:00:00Z");
+        when(clock.instant()).thenReturn(start);
+        var provider = remotive(new ProviderCallExecutor(new ProviderErrorMetrics(), clock));
+        http.expect(requestTo(REMOTIVE_URI)).andRespond(withStatus(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", "28800"));
+        http.expect(requestTo(REMOTIVE_URI)).andRespond(withException(new java.io.IOException()));
+        var failed = new ProviderRunMetrics();
+        provider.fetchOffers(REMOTE, failed);
+        assertThat(failed.snapshot().get("REMOTIVE").total().errors()).isEqualTo(Map.of(RATE_LIMITED, 1L));
+        var blocked = new ProviderRunMetrics();
+        provider.fetchOffers(REMOTE, blocked);
+        assertThat(blocked.snapshot().get("REMOTIVE").total().errors()).isEqualTo(Map.of(RATE_LIMIT_COOLDOWN, 1L));
+        var next = start.plus(Duration.ofHours(8));
+        when(clock.instant()).thenReturn(next.minusNanos(1));
+        provider.fetchOffers(REMOTE, blocked);
+        assertThat(blocked.row("REMOTIVE", null).count(REQUESTS)).isZero();
+        assertThat(blocked.snapshot().get("REMOTIVE").total().errors()).isEqualTo(Map.of(RATE_LIMIT_COOLDOWN, 2L));
+        when(clock.instant()).thenReturn(next);
+        var transport = new ProviderRunMetrics();
+        provider.fetchOffers(REMOTE, transport);
+        assertThat(transport.snapshot().get("REMOTIVE").total().errors()).isEqualTo(Map.of(NETWORK, 1L));
+        assertThat(transport.snapshot().get("REMOTIVE").total().counts()).containsEntry(FAILED_REQUESTS, 1L)
+                .containsEntry(RUNS_WITHOUT_NEW_OFFERS, 0L);
         http.verify();
     }
 

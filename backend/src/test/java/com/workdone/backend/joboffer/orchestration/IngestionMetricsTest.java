@@ -22,6 +22,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class IngestionMetricsTest {
     @Test
+    void reportsCompletedPollsWithoutNewOffersOnlyAfterObservation() {
+        var metrics = new IngestionMetrics(false);
+        var row = metrics.providers.row("REMOTIVE", null);
+        row.increment(SUCCESSFUL_REQUESTS);
+        row.add(RETURNED_OFFERS, 2);
+        row.increment(DUPLICATES);
+        assertThat(metrics.providers.snapshot().get("REMOTIVE").total().counts()).containsEntry(RUNS_WITHOUT_NEW_OFFERS, 0L);
+        row.increment(CHANGED);
+        assertThat(metrics.providers.snapshot().get("REMOTIVE").total().counts())
+                .containsEntry(RUNS_WITHOUT_NEW_OFFERS, 1L).containsEntry(CHANGED, 1L).containsEntry(DUPLICATES, 1L);
+        row.increment(RETURNED_OFFERS);
+        row.increment(CREATED);
+        assertThat(metrics.providers.snapshot().get("REMOTIVE").total().counts())
+                .containsEntry(RUNS_WITHOUT_NEW_OFFERS, 0L).containsEntry(CREATED, 1L);
+    }
+
+    @Test
     void separatesProfileEvaluationsFromStoredPrimaryBandsAndAggregatesProviderSources() {
         var metrics = new IngestionMetrics(false);
         var source = metrics.providers.row("ATS", "board-1");

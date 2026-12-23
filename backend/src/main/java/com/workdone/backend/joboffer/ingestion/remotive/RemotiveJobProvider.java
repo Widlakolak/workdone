@@ -2,12 +2,15 @@ package com.workdone.backend.joboffer.ingestion.remotive;
 
 import com.workdone.backend.common.model.JobOfferRecord;
 import com.workdone.backend.common.util.ProviderCallExecutor;
+import com.workdone.backend.common.util.ProviderErrorType;
 import com.workdone.backend.common.util.ProviderRunMetrics;
 import com.workdone.backend.joboffer.ingestion.JobProvider;
 import com.workdone.backend.joboffer.ingestion.ProviderJson;
 import com.workdone.backend.joboffer.ingestion.SearchContext;
-import java.time.Duration;
 import java.net.URI;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -15,6 +18,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+
+import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
 
 
 @Component
@@ -77,14 +82,38 @@ public class RemotiveJobProvider implements JobProvider {
         var row = metrics.row(SOURCE_NAME, null);
         long started = System.nanoTime();
         try {
-            var page = callExecutor.executePolled(SOURCE_NAME, row, Duration.ofHours(6),
+            if (!callExecutor.tryReservePoll(SOURCE_NAME, row, Duration.ofHours(6))) {
+                row.increment(COOLDOWN_SKIPS);
+                return List.of();
+            }
+            var page = callExecutor.execute(SOURCE_NAME, row, false,
                     () -> ProviderJson.jobs(restClient.get().uri(requestUri(context)), RemotiveJobDto.class, "job-count"));
-            row.increment(ProviderRunMetrics.Counter.PAGES_FETCHED);
-            return JobProvider.collectOffers(page.items(), mapper::toDomain, limit(context), row);
+            row.increment(PAGES_FETCHED);
+            if (page.items().isEmpty()) row.increment(EMPTY_RESPONSES);
+            var offers = JobProvider.collectOffers(page.items(), mapper::toDomain, limit(context), row);
+            for (var offer : offers) row.covered(publicationStatus(offer));
+            return offers;
+        } catch (ProviderCallExecutor.RequestFailure failure) {
+            if (failure.type() == ProviderErrorType.RATE_LIMITED) {
+                callExecutor.deferPollUntilRetryAfter(SOURCE_NAME, row, failure.retryAfter());
+            }
+            return List.of();
         } catch (Exception e) {
             return List.of();
         } finally {
             row.addElapsed(started);
+        }
+    }
+
+    private static String publicationStatus(JobOfferRecord offer) {
+        if (offer.publishedAt() != null) return "DATE_WITH_OFFSET";
+        var date = offer.sourceDate();
+        if (date == null || date.isBlank()) return "DATE_MISSING";
+        try {
+            LocalDateTime.parse(date);
+            return "DATE_ZONE_UNKNOWN";
+        } catch (DateTimeParseException invalid) {
+            return "DATE_INVALID";
         }
     }
 }
