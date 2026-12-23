@@ -137,6 +137,8 @@ public final class PostgresOfferProbe {
                 probe.providerSearchRotation();
                 return;
             }
+            probe.remotivePolling();
+            if (args.length == 1 && args[0].equals("remotive-polling")) return;
             probe.activeIngestion();
             probe.freelanceRevisions();
             probe.employerRevisions();
@@ -606,6 +608,24 @@ public final class PostgresOfferProbe {
         check(jooble.size() == 2 && "first".equals(jooble.get("QA_TESTING/0/").signature())
                 && "second".equals(jooble.get("JAVA_BACKEND/1/").signature()), "Concurrent searches lost persisted history");
         System.out.println("Provider search history survives a new store and preserves existing poll windows.");
+    }
+
+    private void remotivePolling() throws Exception {
+        var interval = Duration.ofHours(6);
+        var first = new ProviderPollStore(jdbc);
+        var restarted = new ProviderPollStore(jdbc);
+        var attempts = parallel(() -> first.reserve("REMOTIVE", interval), () -> restarted.reserve("REMOTIVE", interval));
+        check(attempts.stream().filter(Boolean::booleanValue).count() == 1, "Concurrent Remotive reservation");
+        check(!new ProviderPollStore(jdbc).reserve("REMOTIVE", interval), "Restart bypassed 6h window");
+        check(count("SELECT count(*) FROM provider_poll_window WHERE provider=? AND next_at > statement_timestamp() + interval '359 minutes'", "REMOTIVE") == 1,
+                "Short Remotive interval");
+        var row = new ProviderRunMetrics.Row();
+        providerCalls.deferPollUntilRetryAfter("REMOTIVE", row, "28800");
+        providerCalls.deferPollUntilRetryAfter("REMOTIVE", row, "60");
+        check(count("SELECT count(*) FROM provider_poll_window WHERE provider=? AND next_at > statement_timestamp() + interval '479 minutes'", "REMOTIVE") == 1,
+                "Retry-After was shortened");
+        jdbc.update("UPDATE provider_poll_window SET next_at=statement_timestamp() WHERE provider='REMOTIVE'");
+        check(new ProviderPollStore(jdbc).reserve("REMOTIVE", interval), "Expired window blocked Remotive");
     }
 
     private void providerMetadataAndPolling() throws Exception {

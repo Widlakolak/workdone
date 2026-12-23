@@ -859,37 +859,38 @@ Kolejny audyt: 15F.3A.2 Remotive, początkowo tylko odczyt.
 
 #### 15F.3A.2 - Remotive: wynik audytu i pakiet naprawczy
 
-Audyt podstawowy zakończony, dowody w DEPLOYMENT.md. Proponowany zakres:
+Wyniki audytu są w DEPLOYMENT.md. C03/C19 po testach offline.
 
-- REM-01 (P0): potwierdzić strefę czasową źródła, obsłużyć daty z offsetem
-  i bez offsetu, zachować source_date, zaplanować osobno bezpieczną naprawę
-  historyczną i ponowną ocenę. Nie podstawiać UTC bez potwierdzenia.
-- REM-02 (P1): odróżnić planowe pominięcie od RATE_LIMITED i cooldownu
-  po 429; zachować atomową rezerwację, ochronę limitów i circuit breaker.
-  Zmiana wspólna dla dostawców, wymaga regresji.
-- REM-03 (P2): zbadać przesunięcia harmonogramu na granicy next_at,
-  bez skracania minimalnego interwału 6h ani omijania rezerwacji.
-- REM-04 (P2): ocenić pokrycie profili przed rozszerzeniem kategorii;
-  pozostawić GLOBAL i deduplikację kontekstów.
-- REM-05 (P1): raportować nowe/zmienione/duplikaty i serie bez nowych ofert,
-  oddzielnie od awarii transportu.
-- REM-06 (P1): potwierdzić kontrakt category i faktyczne URI bez sekretów,
-  porównać kategorie nowych odpowiedzi po osobnej zgodzie na test API.
-  Historyczne rewizje sprzed obecnego kontenera nie dowodzą błędu API.
-- REM-07 (P1): długie opisy jako przypadki regresji 10B.R, sprawdzić
-  długość po normalizacji i zachowanie wymagań, bez automatycznego
-  podnoszenia limitów.
-- REM-08 (P1): deterministyczne testy offline URI, category/search/limit,
-  dat z offsetem i bez, błędnych dat, pustej odpowiedzi, deduplikacji,
-  granicy next_at, restartu, 429 i wpływu daty na freshness. Wykorzystać
-  istniejące testy wspólne; live nie zastępuje offline.
+- REM-01 - zachowujemy source_date. Tylko data z offsetem daje published_at.
+  Raport rozróżnia DATE_WITH_OFFSET, DATE_ZONE_UNKNOWN, DATE_MISSING
+  i DATE_INVALID. Przykład publication_date w dokumentacji Remotive
+  nie zawiera offsetu. Strefa pozostaje niepotwierdzona. Bez published_at
+  freshness nadal wynosi 50. Normalizacja dat lokalnych, naprawa historii
+  i ponowna ocena pozostają otwarte do potwierdzenia strefy.
+- REM-02/03 - tryReservePoll rezerwuje okno 6 h. Przed next_at planowe
+  pominięcie zwiększa COOLDOWN_SKIPS bez błędu. Od next_at można ponowić
+  rezerwację. Wcześniejszy cykl czeka do kolejnego uruchomienia.
+  HTTP 429 daje RATE_LIMITED, aktywna blokada po 429 daje RATE_LIMIT_COOLDOWN.
+  Retry-After może wydłużyć okno. Po restarcie baza zachowuje termin,
+  ale nie przyczynę blokady. Błędy transportu pozostają osobno.
+- REM-04/06 - GLOBAL i deduplikacja po URI bez zmian. Testy sprawdzają
+  /api/remote-jobs, category=software-dev, pominięcie pustego search,
+  kodowanie wyszukiwania i limit zapytania oraz odpowiedzi.
+- REM-05 - w raporcie dostawcy są CREATED, CHANGED i DUPLICATES.
+  RUNS_WITHOUT_NEW_OFFERS=1 oznacza udany przebieg bez nowych ofert
+  (pusta lista, zmiany lub duplikaty). Kolejne takie przebiegi można
+  odczytać z logów. Pominięcie ani błąd HTTP nie zwiększają licznika.
+- REM-07 - test opisu HTML ponad 24 000 znaków sprawdza zachowanie
+  pełnego wymagania po normalizacji, oznaczenie DESCRIPTION_LENGTH
+  i pominięcie urwanego bloku. Treść za limitem nadal może wypaść.
+- REM-08 - testy offline z atrapą HTTP i zegarem, regresja dostawców
+  oraz izolowany PostgreSQL 17 z migracjami do V30. Sprawdzono równoległą
+  rezerwację, nowe instancje magazynu, granicę okna i długi Retry-After.
 
-Odbiór: poprawna normalizacja zgodna z potwierdzonym kontraktem, brak
-fałszywych alarmów planowego pominięcia, brak zwiększenia liczby żądań,
-regresja pozostałych dostawców i porównanie dostępnych dla Polski ofert.
-Propozycja: utrzymać Remotive jako źródło uzupełniające, bez osobnego
-rozbudowanego planera. Nie zmieniać obecnie konfiguracji produkcji.
-Kolejny audyt: 15F.3A.3 Jobicy.
+Odbiór produkcyjny otwarty. W zwykłych cyklach sprawdzić odstępy pobrań,
+pominięcia i serie bez nowych ofert. Porównać kategorie nowych odpowiedzi,
+pokrycie profili i dostępność z Polski. Test URI nie potwierdza filtrowania
+po stronie API. Bez rozszerzania kategorii, budżetu HTTP i planera.
 
 #### 15F.3A.3 - Jobicy: wynik audytu i plan napraw
 
@@ -2677,7 +2678,7 @@ wymagają osobnej zgody.
 |---|---|---|---|
 | C01 | JJ01 diagnoza parsera i Gmail full, 15F.3A | Zakończone 20.12.2026 z udokumentowanymi ograniczeniami | Średni |
 | C02 | JJ02/JJ03 warunkowa naprawa | Potwierdzony problem w aktualnych alertach ofertowych, regresja, zachowanie historii i kursora | Średni |
-| C03 | REM01 data publikacji i kontrakt źródła | Potwierdzony format/strefa; fixture poprawne i błędne | Średni |
+| C03 | REM01 data publikacji i kontrakt źródła | Daty przetestowane offline. Strefa i naprawa historii otwarte | Średni |
 | C04 | 08A.R1 planowanie 50/50 i cap64 | Testy wielocyklowe, restart, nieparzyste limity, dedup | Wysoki |
 | C05 | Jooble pojedyncze frazy i kolejność pierwszych stron | C04, potwierdzony kontrakt; limity HTTP bez zmian | Średni |
 | C05A | Jooble Gmail - opcjonalne leady z ostatnich 7 dni | Odbiór kart /away/ i przygotowanie do 09B, niezależnie od C05 | Wysoki |
@@ -2696,7 +2697,7 @@ wymagają osobnej zgody.
 | C16 | 09B Indeed | C12-C13; potwierdzony dostęp, pochodzenie salary | Średni |
 | C17 | JOB-A selekcja Jobicy | JOB-01-03 sprawdzone offline, historia PG17. Otwarty pomiar jakości | Średni |
 | C18 | RSS-01-04 i RSS-06 - normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
-| C19 | REM02-REM08 obserwowalność i selekcja Remotive | C03; odróżnienie planowego skip i 429 | Średni |
+| C19 | REM02-REM08 obserwowalność i selekcja Remotive | Testy offline zaliczone. Odbiór produkcyjny otwarty | Średni |
 | C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
 | C21 | 10A/C jakość i ranking | C20 i pełne oferty z dostępnych źródeł, niezależne etykiety, porównanie baseline | Wysoki |
 | C22 | 11C.2 CV i snapshot rekomendacji | C21; dowody konkretnego CV, luki, brak fikcyjnych faktów | Wysoki |
@@ -2764,7 +2765,7 @@ obowiązuje plan [WorkDone 1.0](#workdone-10).
 
 1. C01 zakończone. C02 wymaga potwierdzenia problemu w aktualnych
    alertach ofertowych JustJoinIT.
-2. C03/C19: Remotive daty, skip/429 i selekcja; strefa potwierdzona.
+2. C03/C19 - Remotive po testach offline. Do potwierdzenia strefa i odbiór produkcyjny.
 3. C04-C05: planowanie 50/50 i Jooble; kontrakt dostawcy przed pilotem.
 4. C06-C07: normalizacja, wymagania, doświadczenie, języki, edukacja.
 5. C08-C10: role, seniority, geografia, wynagrodzenie; rozdzielić

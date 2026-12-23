@@ -16,7 +16,7 @@ public final class ProviderRunMetrics {
         PLANNED_REQUESTS, DEDUPLICATED_REQUESTS, REQUESTS_OMITTED, COOLDOWN_SKIPS, PAGES_FETCHED, OFFERS_OMITTED,
         ATTEMPTED_SEARCHES, REQUESTS, SUCCESSFUL_REQUESTS, FAILED_REQUESTS, EMPTY_RESPONSES, RECEIVED_OFFERS, RETURNED_OFFERS,
         LOCATION_FILTERED, KEYWORD_FILTERED, INVALID_OFFERS, ACCESS_RESTRICTED, DUPLICATES, MUST_HAVE_FILTERED,
-        PROCESSED, WRITE_FAILURES, CREATED, CHANGED, RESUMED, IDENTITY_CONFLICTS, INVALID_OBSERVATIONS,
+        PROCESSED, WRITE_FAILURES, CREATED, CHANGED, RUNS_WITHOUT_NEW_OFFERS, RESUMED, IDENTITY_CONFLICTS, INVALID_OBSERVATIONS,
         CONFIGURED_BOARDS, ENABLED_BOARDS, DISABLED_BOARDS, UNCONFIRMED_BOARDS, INVALID_BOARDS, DUE_BOARDS,
         SELECTED_BOARDS, COOLDOWN_BOARDS, OMITTED_BOARDS, COMPLETE_SNAPSHOTS, INCOMPLETE_SNAPSHOTS, UNLISTED_OFFERS
     }
@@ -47,6 +47,13 @@ public final class ProviderRunMetrics {
                 total.merge(row);
                 if (source != null) sources.put(source, row.snapshot());
             });
+            if (total.count(Counter.SUCCESSFUL_REQUESTS) > 0 && total.errors.isEmpty()
+                    && total.count(Counter.INVALID_OFFERS) == 0 && total.count(Counter.WRITE_FAILURES) == 0
+                    && total.count(Counter.CREATED) == 0
+                    && total.count(Counter.RETURNED_OFFERS) == total.count(Counter.CHANGED) + total.count(Counter.DUPLICATES)
+                    && (total.count(Counter.RETURNED_OFFERS) > 0 || total.count(Counter.EMPTY_RESPONSES) > 0)) {
+                total.increment(Counter.RUNS_WITHOUT_NEW_OFFERS);
+            }
             summary.put(provider, new ProviderSummary(total.snapshot(), Map.copyOf(sources)));
         });
         return Map.copyOf(summary);

@@ -363,6 +363,7 @@ class AssessmentEngineTest {
         assertThat(AssessmentEngine.band(Math.nextDown(65d), 50, 50, true, false)).isEqualTo(MatchingBand.TRACKING);
         assertThat(AssessmentEngine.band(45, 50, 50, true, false)).isEqualTo(MatchingBand.TRACKING);
         assertThat(AssessmentEngine.band(Math.nextDown(45d), 50, 50, true, false)).isEqualTo(MatchingBand.ARCHIVED);
+        assertThat(AssessmentEngine.freshness(null, NOW)).isEqualTo(50);
         assertThat(AssessmentEngine.freshness(NOW.minus(Duration.ofHours(24)), NOW)).isEqualTo(100);
         assertThat(AssessmentEngine.freshness(NOW.minus(Duration.ofHours(25)), NOW)).isEqualTo(85);
         assertThat(AssessmentEngine.freshness(NOW.plusSeconds(1), NOW)).isEqualTo(50);
