@@ -55,10 +55,14 @@ public class ProviderCallExecutor {
     }
 
     public void reservePoll(String source, Row row, Duration interval) throws InterruptedException {
+        if (!tryReservePoll(source, row, interval)) cooldown(source, row, RATE_LIMIT_COOLDOWN);
+    }
+
+    public boolean tryReservePoll(String source, Row row, Duration interval) throws InterruptedException {
         checkBlocked(source, row);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         Instant deferred = localPolls.get(source);
-        if (deferred != null && deferred.isAfter(clock.instant())) cooldown(source, row, RATE_LIMIT_COOLDOWN);
+        if (deferred != null && deferred.isAfter(clock.instant())) return false;
         boolean reserved;
         if (pollStore == null) {
             var now = clock.instant();
@@ -78,9 +82,7 @@ public class ProviderCallExecutor {
                 throw new RequestFailure(OTHER);
             }
         }
-        if (!reserved) {
-            cooldown(source, row, RATE_LIMIT_COOLDOWN);
-        }
+        return reserved;
     }
 
     public boolean deferPollUntilRetryAfter(String source, Row row, String value) {

@@ -22,6 +22,16 @@ public final class ProviderRunMetrics {
     }
 
     private final Map<String, Map<String, Row>> providers = new LinkedHashMap<>();
+    private final Map<String, Row> observationRows = new LinkedHashMap<>();
+
+    public void setObservationRow(String provider, Row row) {
+        observationRows.put(provider, row);
+    }
+
+    public Row observationRow(String provider, String source) {
+        if (source == null && observationRows.containsKey(provider)) return observationRows.get(provider);
+        return row(provider, source);
+    }
 
     public Row row(String provider, String source) {
         return providers.computeIfAbsent(provider, ignored -> new LinkedHashMap<>())
@@ -45,7 +55,8 @@ public final class ProviderRunMetrics {
     public record ProviderSummary(Summary total, Map<String, Summary> sources) {}
 
     public record Summary(Map<Counter, Long> counts, Map<ProviderErrorType, Long> errors, long executionMillis,
-                          Map<MatchingBand, Long> storedBands, Map<SearchProfile.Key, Long> attemptedProfiles) {}
+                          Map<MatchingBand, Long> storedBands, Map<SearchProfile.Key, Long> attemptedProfiles,
+                          Map<String, Long> coverage) {}
 
     public static final class Row {
         private final EnumMap<Counter, Long> counts = new EnumMap<>(Counter.class);
@@ -53,6 +64,11 @@ public final class ProviderRunMetrics {
         private final EnumMap<MatchingBand, Long> storedBands = new EnumMap<>(MatchingBand.class);
         private final EnumMap<SearchProfile.Key, Long> attemptedProfiles = new EnumMap<>(SearchProfile.Key.class);
         private long executionNanos;
+        private final Map<String, Long> coverage = new LinkedHashMap<>();
+
+        public void covered(String bucket) {
+            coverage.merge(bucket, 1L, Long::sum);
+        }
 
         public void searchAttempted(List<SearchProfile.Key> covered) {
             increment(Counter.ATTEMPTED_SEARCHES);
@@ -86,6 +102,7 @@ public final class ProviderRunMetrics {
             other.errors.forEach((type, count) -> errors.merge(type, count, Long::sum));
             other.storedBands.forEach((band, count) -> storedBands.merge(band, count, Long::sum));
             other.attemptedProfiles.forEach((profile, count) -> attemptedProfiles.merge(profile, count, Long::sum));
+            other.coverage.forEach((bucket, count) -> coverage.merge(bucket, count, Long::sum));
             executionNanos += other.executionNanos;
         }
 
@@ -93,7 +110,8 @@ public final class ProviderRunMetrics {
             var values = new EnumMap<Counter, Long>(Counter.class);
             for (Counter counter : Counter.values()) values.put(counter, counts.getOrDefault(counter, 0L));
             return new Summary(Map.copyOf(values), Map.copyOf(errors),
-                    TimeUnit.NANOSECONDS.toMillis(executionNanos), Map.copyOf(storedBands), Map.copyOf(attemptedProfiles));
+                    TimeUnit.NANOSECONDS.toMillis(executionNanos), Map.copyOf(storedBands), Map.copyOf(attemptedProfiles),
+                    Map.copyOf(coverage));
         }
     }
 }

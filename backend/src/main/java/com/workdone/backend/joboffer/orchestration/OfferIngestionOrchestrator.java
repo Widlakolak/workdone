@@ -263,7 +263,7 @@ public class OfferIngestionOrchestrator {
         metrics.returnedOffers += offers.size();
         for (JobOfferRecord offer : offers) {
             if (Thread.currentThread().isInterrupted()) return;
-            Row row = metrics.providers.row(name, provider.sourceOf(offer));
+            Row row = metrics.providers.observationRow(name, provider.sourceOf(offer));
             try {
                 var raw = offer.withIngestionProvider(name);
                 if (raw.sourcePlatform() == null) raw = raw.withSourcePlatform(name);
