@@ -22,6 +22,9 @@ import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import com.workdone.backend.joboffer.matching.NotificationRecommendation;
+import com.workdone.backend.joboffer.matching.AssessmentController;
+import com.workdone.backend.joboffer.matching.StructuredMatching;
+import com.workdone.backend.joboffer.matching.semantic.SemanticService;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
 import com.workdone.backend.joboffer.storage.GmailNotifications;
 import com.workdone.backend.profile.storage.CandidateStore;
@@ -258,6 +261,45 @@ class NotificationPostgresTest {
         assertThat(reporting.snapshot()).isEqualTo(report);
         assertThat(DB.queryForObject("SELECT count(*) FROM notification_outbox WHERE state='CLAIMED'", Long.class)).isOne();
         assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void reviewUsesActiveVersionsWithoutChangingDeliveryOrRequeueing() throws Exception {
+        activate(Map.of(), JAVA_BACKEND);
+        var candidates = context.getBean(CandidateStore.class);
+        long activation = DB.queryForObject("SELECT activation_version FROM active_candidate_profile", Long.class);
+        when(candidates.active()).thenReturn(Optional.of(new CandidateStore.Pointer(1, activation)));
+        when(candidates.version(1)).thenReturn(new CandidateStore.Version(1, 1, 1, Instant.EPOCH, List.of()));
+        var matching = new StructuredMatching(configurations, candidates, Clock.systemUTC(), mock(SemanticService.class));
+        var history = context.getBean(AssessmentHistory.class);
+        var api = new AssessmentController(offers, matching, history, candidates);
+        var item = observe("Java Backend Developer");
+        finish(item, DIGEST, 80);
+        var id = item.offerId();
+        var before = DB.queryForMap("SELECT * FROM offer_lifecycle WHERE offer_id=?", id);
+        assertThat(api.review(null, 10, false)).anyMatch(r -> id.equals(r.offerId()) && r.state().equals("MISSING"));
+        assertThat(history.history(id, item.revisionId(), Long.MAX_VALUE, 5)).isEmpty();
+        var result = api.reassess(id, item.revisionId());
+        assertThat(api.review(null, 10, true)).anyMatch(r -> id.equals(r.offerId()) && r.state().equals("CURRENT")
+                && result.savedId().equals(r.assessmentId()));
+        assertThat(api.review(null, 10, false)).noneMatch(r -> id.equals(r.offerId()));
+        assertThat(history.saveReview(id, item.revisionId(), result.assessment())).isEmpty();
+        activate(Map.of(), JAVA_BACKEND);
+        assertThat(api.review(null, 10, false)).anyMatch(r -> id.equals(r.offerId()) && r.state().equals("STALE"));
+        assertThat(history.saveReview(id, item.revisionId(), result.assessment())).isEmpty();
+        var next = matching.reassess(item.offer()).orElseThrow();
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = workers.submit(() -> history.saveReview(id, item.revisionId(), next));
+            var b = workers.submit(() -> history.saveReview(id, item.revisionId(), next));
+            assertThat(List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)))
+                    .filteredOn(Optional::isPresent).hasSize(1);
+        }
+        assertThat(history.history(id, item.revisionId(), Long.MAX_VALUE, 5)).hasSize(2)
+                .allMatch(ref -> "MANUAL".equals(ref.source()));
+        assertThat(DB.queryForMap("SELECT * FROM offer_lifecycle WHERE offer_id=?", id)).isEqualTo(before);
+        assertThat(DB.queryForObject("SELECT count(*) FROM notification_item WHERE offer_id=?", Integer.class, id)).isZero();
+        offers.decideById(id, OfferStore.Decision.REJECTED);
+        assertThat(api.review(null, 10, true)).noneMatch(r -> id.equals(r.offerId()));
     }
 
     @Test

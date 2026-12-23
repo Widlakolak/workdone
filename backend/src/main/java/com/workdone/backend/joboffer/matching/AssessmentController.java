@@ -47,6 +47,23 @@ public class AssessmentController {
     public record Application(UUID offerId, long offerRevision, long assessmentId, CvRecommendation.Result recommendation) {}
     public record Error(String code) {}
 
+    @GetMapping("/review")
+    public List<AssessmentHistory.Review> review(@RequestParam(required = false) Long before,
+                                                  @RequestParam(defaultValue = "10") int limit,
+                                                  @RequestParam(defaultValue = "false") boolean includeCurrent) {
+        return history.review(cursor(before, limit), limit, includeCurrent);
+    }
+
+    @PostMapping("/{offerId}/revisions/{offerRevision}/reassess")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Evaluation reassess(@PathVariable UUID offerId, @PathVariable long offerRevision) {
+        var batch = matching.reassess(offer(offerId, offerRevision))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        long id = history.saveReview(offerId, offerRevision, batch)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        return new Evaluation(offerId, offerRevision, id, batch);
+    }
+
     @GetMapping("/semantic")
     public SemanticService.Health semanticHealth() {
         return matching.semanticHealth();

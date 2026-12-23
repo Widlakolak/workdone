@@ -5,6 +5,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.AssessmentEngine;
+import com.workdone.backend.joboffer.matching.MatchingVocabulary;
+import com.workdone.backend.common.util.OfferContentBuilder;
 import com.workdone.backend.joboffer.matching.semantic.SemanticDiagnostic;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -82,6 +85,56 @@ public class AssessmentHistory {
     @Transactional
     public long saveManual(UUID offerId, long offerRevision, AssessmentBatch batch) {
         return append(jdbc, json, offerId, offerRevision, batch, false);
+    }
+
+    public record Review(UUID offerId, long revision, String title, String state, Long assessmentId) {}
+
+    // Ręczna ocena aktywnych wersji jest widoczna w podglądzie, ale nie przejmuje routingu.
+    private static final String REVIEW = """
+            SELECT l.offer_id,r.id,r.title,b.id AS batch_id,
+                CASE WHEN b.id IS NULL THEN 'MISSING'
+                     WHEN b.offer_revision_id=r.id AND b.configuration_revision=c.revision
+                      AND b.configuration_activation_version=c.activation_version
+                      AND b.candidate_profile_version=p.version AND b.candidate_activation_version=p.activation_version
+                      AND b.algorithm_version=? AND b.vocabulary_version=? THEN 'CURRENT'
+                     ELSE 'STALE' END AS state
+            FROM offer_lifecycle l JOIN offer_content_revision r ON r.id=l.current_revision_id
+            LEFT JOIN active_configuration c ON c.singleton
+            LEFT JOIN active_candidate_profile p ON p.singleton
+            LEFT JOIN LATERAL (
+                SELECT a.* FROM offer_assessment_batch a WHERE a.offer_id=l.offer_id
+                    AND a.configuration_activation_version IS NOT NULL AND a.candidate_activation_version IS NOT NULL
+                ORDER BY a.id DESC LIMIT 1
+            ) b ON true
+            WHERE l.user_decision='NONE' AND NOT l.ghost_job AND l.legacy_status IS NULL
+              AND l.processing_state IN ('PROCESSED','FILTERED','FAILED') AND l.claim_token IS NULL
+              AND nullif(btrim(r.description),'') IS NOT NULL
+            """;
+
+    public List<Review> review(long before, int limit, boolean includeCurrent) {
+        return jdbc.query("SELECT * FROM (" + REVIEW + """
+                 AND r.id < ?) results WHERE ? OR state <> 'CURRENT' ORDER BY id DESC LIMIT ?
+                """, (rs, row) -> new Review(rs.getObject("offer_id", UUID.class), rs.getLong("id"),
+                OfferContentBuilder.field(rs.getString("title"), 140), rs.getString("state"),
+                rs.getObject("batch_id", Long.class)), AssessmentEngine.VERSION, MatchingVocabulary.VERSION,
+                before, includeCurrent, limit);
+    }
+
+    @Transactional
+    public Optional<Long> saveReview(UUID offer, long revision, AssessmentBatch batch) {
+        // Oddzielny SELECT po uzyskaniu blokady widzi także wynik równoległego żądania.
+        var locked = jdbc.queryForList("""
+                SELECT l.offer_id FROM offer_lifecycle l
+                JOIN active_configuration c ON c.singleton AND c.revision=? AND c.activation_version=?
+                JOIN active_candidate_profile p ON p.singleton AND p.version=? AND p.activation_version=?
+                WHERE l.offer_id=? AND l.current_revision_id=? FOR UPDATE OF l FOR SHARE OF c,p
+                """, UUID.class, batch.configurationRevision(), batch.configurationActivation(),
+                batch.candidateVersion(), batch.candidateActivation(), offer, revision);
+        if (locked.isEmpty()) return Optional.empty();
+        var state = jdbc.query(REVIEW + " AND l.offer_id=?", (rs, row) -> rs.getString("state"),
+                AssessmentEngine.VERSION, MatchingVocabulary.VERSION, offer);
+        if (state.isEmpty() || "CURRENT".equals(state.getFirst())) return Optional.empty();
+        return Optional.of(append(jdbc, json, offer, revision, batch, false));
     }
 
     public Optional<Current> current(UUID offerId) {
