@@ -4,6 +4,8 @@ import com.workdone.backend.configuration.Preferences;
 import com.workdone.backend.configuration.SearchProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,6 +20,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 class GmailLeadPreviewTest {
+    @ParameterizedTest
+    @CsvSource({
+            "Java Developer (m/w/d), JAVA_BACKEND",
+            "Java Software Engineer, JAVA_BACKEND",
+            "Java Software Developer, JAVA_BACKEND",
+            "Java + SpringBoot Developer, JAVA_BACKEND",
+            "Java Full Stack Developer, FULL_STACK",
+            "Java Fullstack Developer with React, FULL_STACK",
+            "Backend Developer (Next.js + AI-driven), ''",
+            "AI Automation Specialist, INTEGRATION_AUTOMATION",
+            "Freelance Java Developer, JAVA_BACKEND FREELANCE_DEVELOPER",
+            "JavaScript Developer, ''",
+            "B2B Contract Software Engineer, ''",
+            "Project-based Software Developer, FREELANCE_DEVELOPER",
+            "Java Developer (no freelance), JAVA_BACKEND"
+    })
+    void selectsProfilesFromGmailTitle(String title, String expected) {
+        var profiles = Map.of(
+                JAVA_BACKEND, new SearchProfile.Settings(1, "Java", true, Preferences.Priority.MAIN,
+                        List.of(JAVA_BACKEND), null, null),
+                FULL_STACK, profile(FULL_STACK, true, null),
+                INTEGRATION_AUTOMATION, profile(INTEGRATION_AUTOMATION, true, null),
+                FREELANCE_DEVELOPER, profile(FREELANCE_DEVELOPER, true, null));
+
+        assertThat(LeadProfilePreview.interested(title, profiles)).extracting(Enum::name)
+                .isEqualTo(expected.isEmpty() ? List.of() : List.of(expected.split(" ")));
+    }
+
     @Test
     void contentBlockDependsOnlyOnTheSourceAndFailsClosed() {
         var reasons = Map.of("indeed", "INDEED_ACCESS_UNCONFIRMED",
@@ -54,13 +84,13 @@ class GmailLeadPreviewTest {
         Files.writeString(path, "{\"profiles\":{" + entry + "}}");
         var profiles = GmailLeadPreview.Filters.parse("--profiles-file", path.toString()).fileProfiles();
         assertThat(profiles.get(JAVA_BACKEND).preferences().location().maxOfficeDays()).isEqualTo(2);
-        assertThat(LeadProfilePreview.review("Java Backend Developer", profiles).group()).isEqualTo(PRELIMINARY_INTEREST);
+        assertThat(LeadProfilePreview.reviewGmail("Java Backend Developer", profiles).group()).isEqualTo(PRELIMINARY_INTEREST);
     }
 
     @Test
     void showsRolesWithoutInventingCriteriaWhenProfilesAreAbsentOrDisabled() {
-        var noProfiles = LeadProfilePreview.review("Java Backend Developer", Map.of());
-        var disabled = LeadProfilePreview.review("Java Backend Developer", Map.of(JAVA_BACKEND,
+        var noProfiles = LeadProfilePreview.reviewGmail("Java Backend Developer", Map.of());
+        var disabled = LeadProfilePreview.reviewGmail("Java Backend Developer", Map.of(JAVA_BACKEND,
                 profile(JAVA_BACKEND, false, null)));
 
         assertThat(disabled).isEqualTo(noProfiles);
@@ -73,13 +103,13 @@ class GmailLeadPreviewTest {
     @Test
     void distinguishesPositiveTitleEvidenceDifferentRolesAndTitlesThatNeedContext() {
         var profiles = Map.of(JAVA_BACKEND, profile(JAVA_BACKEND, true, null));
-        var positive = LeadProfilePreview.review("Java Backend Developer", profiles);
+        var positive = LeadProfilePreview.reviewGmail("Java Backend Developer", profiles);
         assertThat(positive.group()).isEqualTo(PRELIMINARY_INTEREST);
         assertThat(positive.profiles()).containsExactly(JAVA_BACKEND);
-        assertThat(LeadProfilePreview.review("Data Analyst", profiles).group()).isEqualTo(OTHER);
-        assertThat(LeadProfilePreview.review("Software Developer", profiles).group()).isEqualTo(NEEDS_INFORMATION);
-        assertThat(LeadProfilePreview.review("Test Engineer", profiles).group()).isEqualTo(NEEDS_INFORMATION);
-        assertThat(LeadProfilePreview.review("Node.js Backend Developer", profiles).group()).isEqualTo(OTHER);
+        assertThat(LeadProfilePreview.reviewGmail("Data Analyst", profiles).group()).isEqualTo(OTHER);
+        assertThat(LeadProfilePreview.reviewGmail("Software Developer", profiles).group()).isEqualTo(NEEDS_INFORMATION);
+        assertThat(LeadProfilePreview.reviewGmail("Test Engineer", profiles).group()).isEqualTo(NEEDS_INFORMATION);
+        assertThat(LeadProfilePreview.reviewGmail("Node.js Backend Developer", profiles).group()).isEqualTo(OTHER);
     }
 
     @Test
@@ -88,12 +118,12 @@ class GmailLeadPreviewTest {
                 List.of("tłumaczenie", "techniczne"), null, List.of("bezpłatne")));
         var profiles = Map.of(OTHER_INCOME, profile);
 
-        assertThat(LeadProfilePreview.review("Tłumaczenie techniczne", profiles).group()).isEqualTo(PRELIMINARY_INTEREST);
-        assertThat(LeadProfilePreview.review("Tłumaczenie", profiles).group()).isEqualTo(NEEDS_INFORMATION);
-        var excluded = LeadProfilePreview.review("Bezpłatne tłumaczenie techniczne", profiles);
+        assertThat(LeadProfilePreview.reviewGmail("Tłumaczenie techniczne", profiles).group()).isEqualTo(PRELIMINARY_INTEREST);
+        assertThat(LeadProfilePreview.reviewGmail("Tłumaczenie", profiles).group()).isEqualTo(NEEDS_INFORMATION);
+        var excluded = LeadProfilePreview.reviewGmail("Bezpłatne tłumaczenie techniczne", profiles);
         assertThat(excluded.group()).isEqualTo(OTHER);
         assertThat(excluded.reason()).isEqualTo(TITLE_EXCLUDED);
-        assertThat(LeadProfilePreview.review("Tłumaczenie bezpłatnego dokumentu", profiles).group())
+        assertThat(LeadProfilePreview.reviewGmail("Tłumaczenie bezpłatnego dokumentu", profiles).group())
                 .isEqualTo(NEEDS_INFORMATION);
     }
 

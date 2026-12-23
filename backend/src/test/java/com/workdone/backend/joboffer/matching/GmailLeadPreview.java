@@ -111,7 +111,7 @@ public final class GmailLeadPreview {
         var groups = new EnumMap<LeadProfilePreview.Group, List<Entry>>(LeadProfilePreview.Group.class);
         for (var group : LeadProfilePreview.Group.values()) groups.put(group, new ArrayList<>());
         leads.stream().limit(filters.limit()).forEach(lead -> {
-            var result = LeadProfilePreview.review(lead.title(), profiles);
+            var result = LeadProfilePreview.reviewGmail(lead.title(), profiles);
             groups.get(result.group()).add(new Entry(lead, result.roles(), result.profiles(), result.reason()));
         });
         Long nextOffset = leads.size() > filters.limit() ? filters.offset() + (long) filters.limit() : null;

@@ -6,10 +6,19 @@ import com.workdone.backend.joboffer.eligibility.OfferText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
+import static com.workdone.backend.joboffer.matching.MatchingVocabulary.Role.BACKEND_DEVELOPER;
 import static com.workdone.backend.joboffer.matching.MatchingVocabulary.Role.SOFTWARE_DEVELOPER;
 
 public final class LeadProfilePreview {
+    private static final Pattern PROJECT_WORK = Pattern.compile(
+            "\\b(?:freelanc(?:e|er|ing)|project based|praca projektowa|wspolpraca projektowa|zlece)\\b");
+    private static final Pattern NEGATED_WORK = Pattern.compile(
+            "\\b(?:no|not|non|bez|nie) (?:freelanc\\w*|project based)\\b");
+    private static final Pattern OTHER_STACK = Pattern.compile(
+            "\\b(?:next[.]?js|javascript|typescript|python|go|rust)\\b");
+
     private LeadProfilePreview() {}
 
     enum Group { PRELIMINARY_INTEREST, OTHER, NEEDS_INFORMATION }
@@ -30,11 +39,28 @@ public final class LeadProfilePreview {
     }
 
     public static List<SearchProfile.Key> interested(String title, Map<SearchProfile.Key, SearchProfile.Settings> profiles) {
-        return review(title, profiles).profiles();
+        return reviewGmail(title, profiles).profiles();
     }
 
     static Result review(String title, Map<SearchProfile.Key, SearchProfile.Settings> profiles) {
+        return review(title, profiles, RoleRecognition.recognizeTitle(title), true);
+    }
+
+    static Result reviewGmail(String title, Map<SearchProfile.Key, SearchProfile.Settings> profiles) {
+        String normalized = MatchingVocabulary.fold(title);
         var recognition = RoleRecognition.recognizeTitle(title);
+        boolean java = MatchingVocabulary.contains(normalized, "java");
+        if (java && !recognition.otherBackend() && recognition.roles().equals(List.of(SOFTWARE_DEVELOPER))) {
+            recognition = new RoleRecognition.Result(List.of(BACKEND_DEVELOPER), false, false);
+        } else if (!java && recognition.roles().contains(BACKEND_DEVELOPER) && OTHER_STACK.matcher(normalized).find()) {
+            recognition = new RoleRecognition.Result(recognition.roles(), true, recognition.allowsCriteriaFallback());
+        }
+        boolean freelance = PROJECT_WORK.matcher(normalized).find() && !NEGATED_WORK.matcher(normalized).find();
+        return review(title, profiles, recognition, freelance);
+    }
+
+    private static Result review(String title, Map<SearchProfile.Key, SearchProfile.Settings> profiles,
+                                 RoleRecognition.Result recognition, boolean allowFreelance) {
         var roles = recognition.roles();
         String normalized = MatchingVocabulary.fold(title);
         boolean ambiguousRole = roles.isEmpty() && !MatchingVocabulary.otherRole(normalized)
@@ -52,7 +78,8 @@ public final class LeadProfilePreview {
             if ((key != SearchProfile.Key.OTHER_INCOME && !ProfileApplicability.selectedRoles(recognition, settings).isEmpty())
                     || (ProfileApplicability.canUseCriteria(key, recognition)
                     && ProfileApplicability.matchesCriteria(key, settings, normalized, List.of()))) {
-                matches.add(key);
+                if (key == SearchProfile.Key.FREELANCE_DEVELOPER && !allowFreelance) needsInformation = true;
+                else matches.add(key);
             } else if (ambiguousRole || key == SearchProfile.Key.OTHER_INCOME) {
                 needsInformation = true;
             }

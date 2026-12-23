@@ -5,6 +5,12 @@ oferty, które warto otworzyć i na które można aplikować. Liczba pobranych
 rekordów, liczba modeli AI i szybkość indeksu nie są same w sobie sukcesem.
 Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
+## WorkDone 1.0.1
+
+W podglądzie i powiadomieniach Gmail tytuł Java Developer trafia do JAVA_BACKEND,
+a Java Full Stack Developer do FULL_STACK. Profil FREELANCE_DEVELOPER wymaga
+w tytule informacji o freelance lub pracy projektowej. Samo B2B lub Contract nie wystarcza.
+
 ## WorkDone 1.0
 
 Po #104 zakres 1.0 obejmuje jeden wspólny PR. Poniższe ustalenia
