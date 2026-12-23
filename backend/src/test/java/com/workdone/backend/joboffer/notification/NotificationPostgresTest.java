@@ -921,7 +921,7 @@ class NotificationPostgresTest {
     void wwrNormalizationPreservesIdentityHistoryAndNotificationGuards() {
         var enricher = context.getBean(OfferEnricher.class);
         var legacy = enricher.withSimilarityHint(JobOfferRecord.builder().sourcePlatform("WeWorkRemotely")
-                .sourceUrl("https://weworkremotely.com/remote-jobs/example").externalId("wwr-18")
+                .sourceUrl("https://jobs.test/remote-jobs/example").externalId("wwr-18")
                 .ingestionProvider("RSS_AGGREGATOR").title("Example: Engineer").techStack(List.of())
                 .rawDescription("<b>Headquarters:</b> USA<br>Java")
                 .sourceMetadata(SourceMetadata.reported(null, "REMOTE", null, null, null)).build());
@@ -959,7 +959,7 @@ class NotificationPostgresTest {
     @Test
     void wwrWithoutGuidKeepsDecisionAndInvalidatesClaimOnMaterialChange() {
         var old = JobOfferRecord.builder().sourcePlatform("WeWorkRemotely").ingestionProvider("RSS_AGGREGATOR")
-                .sourceUrl("https://weworkremotely.com/remote-jobs/no-guid").title("Example: Backend Engineer")
+                .sourceUrl("https://jobs.test/remote-jobs/no-guid").title("Example: Backend Engineer")
                 .sourceMetadata(SourceMetadata.reported(null, "REMOTE", null, null, null))
                 .rawDescription("").techStack(List.of()).build();
         var first = offers.observe(old);
