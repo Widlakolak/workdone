@@ -5,6 +5,75 @@ oferty, które warto otworzyć i na które można aplikować. Liczba pobranych
 rekordów, liczba modeli AI i szybkość indeksu nie są same w sobie sukcesem.
 Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
+## WorkDone 1.0
+
+Po scaleniu PR #100 obowiązuje poniższa kolejność. C11B (GM-04, GM-05,
+V30) jest w main. Wdrożenie wymaga osobnego potwierdzenia. Odbiór
+produkcyjny importu Gmail pozostaje otwarty.
+
+### Kolejność realizacji 1.0
+
+1. **Dostawcy** - C05 Jooble po C04 i potwierdzeniu kontraktu, C17
+   Jobicy, C18 WWR, C03 i dopiero potem C19 Remotive. Zachować limity
+   dostawców. Otwarte warunki jednego źródła nie wstrzymują pozostałych.
+2. **C12-Lite** - z HAND-01 i QUE-01 wykorzystać odczyt spójnej migawki
+   i ustalenie tożsamości leada. Zastosować QUE-03 i istniejący
+   `LeadProfilePreview` dla aktywnych profili. Pokazać sygnał z tytułu
+   i braki danych. Bez scrapowania, automatycznego pobierania opisów
+   i wyliczania oceny dopasowania z fragmentu oferty. Ręczny
+   `NfjLeadHandoff` dla pełnego opisu NFJ pozostaje bez zmian.
+3. **C20** - po C06-C10 wykonać REASSESS01-06 dla aktualnych pełnych
+   ofert. Najpierw podgląd bez zapisu, potem ograniczona ponowna ocena.
+4. **C21** - porównać dopasowanie do profilu i ranking z wynikiem
+   bazowym na niezależnie oznaczonej próbce (10A i 10C).
+5. **C22** - wykorzystać dobór CV z 11C.1 i zapisać rekomendację
+   dla konkretnej oceny zgodnie z 11C.2.
+6. **C23** - Discord INSTANT i DIGEST, osobna prezentacja leadów
+   do sprawdzenia, istniejące decyzje użytkownika i odbiór outbox.
+7. **Odbiór produkcyjny** - sprawdzić wdrożoną wersję na QNAP
+   według kryteriów poniżej. Zapisać wersję, okres obserwacji, wyniki
+   i ograniczenia źródeł.
+
+### Kryteria ukończenia 1.0
+
+- [ ] Kolejne automatyczne cykle pobierają aktualne oferty z dostępnych,
+  dozwolonych źródeł. W 08B widać nowe oferty, rewizje, duplikaty,
+  pominięcia i błędy. Ponowny import tej samej oferty nie tworzy drugiej
+  pozycji ani ponownej wysyłki.
+- [ ] Import alertów Gmail wznawia pracę od zapisanego kursora.
+  Przyrosty statystyk V30 zgadzają się z logami importu (GM-04/05).
+  Lead pasujący do kilku profili występuje raz, z zachowaniem sygnałów
+  dla każdego profilu. Na Discordzie widać źródło, tytuł, link do
+  sprawdzenia i oznaczenie niepełnych danych. Lead nie trafia do
+  rankingu pełnych ofert i nie dostaje rekomendacji CV.
+- [ ] Podgląd C20 nie zmienia danych. Ponowna ocena zachowuje decyzje
+  użytkownika. Wyniki dla pełnych ofert spełniają kryteria 10A/10C,
+  a porównanie z wynikiem bazowym obejmuje też pominięte oferty.
+- [ ] Dla rekomendowanej oferty Discord wskazuje rewizję istniejącego
+  CV i uzasadnienie wyboru albo potrzebę aktualizacji CV. Dane zgadzają
+  się z zapisaną rekomendacją.
+- [ ] Potwierdzono dostawę INSTANT i DIGEST na Discordzie oraz stan
+  outbox po dostawie i ponowieniu po błędzie. Odrzuć i Aplikowano
+  zapisują decyzję dla aktualnej rewizji. Stary przycisk nie zmienia
+  nowszej rewizji. Po restarcie można odczytać decyzję, czas jej
+  podjęcia i powiązanie z ofertą oraz rewizją na potrzeby 11B.
+- [ ] Na QNAP kolejne cykle i wznowienie po restarcie mieszczą się
+  w budżetach z 15F.9-11. Import i outbox nie gubią postępu,
+  a zaległości po przerwie maleją. Odbiór obejmuje rzeczywiste
+  pobranie, dopasowanie, dostawę i zapis decyzji.
+
+### Po 1.0
+
+W 11B rozszerzyć zapisane decyzje o powody podane przez użytkownika.
+Prowadzić historię rekrutacji i mierzyć skuteczność aplikacji oraz poszczególnych CV.
+Rozróżniać CV polecone i faktycznie wysłane. Informację zwrotną
+wykorzystać do personalizacji rankingu.
+
+C12-C16 pozostają otwarte poza zakresem 1.0. Automatyczne pozyskiwanie
+pełnych opisów wymaga potwierdzenia dozwolonego dostępu dla danego
+źródła. Zachować kontrakt C12, pilotaż NFJ w C13 i zależności adapterów
+C14-C16. C12-Lite nie realizuje kontraktu C12.
+
 ## 07C.3-07C.4 - domknięcie infrastruktury
 
 - 07C.3 odebrano warunkowo 16.12.2026 po 46 h i próbie odtworzenia PG17.
@@ -21,7 +90,7 @@ Najpierw mierzę użyteczność, potem poprawiam konkretny etap pipeline.
 
 ## 08 - rzeczywisty zasięg ofert i stan bazowy
 
-### Kolejność prac
+### Kolejność prac (plan historyczny sprzed 1.0)
 
 1. **08A/08B + wstępna diagnostyka 10A** - konfiguracja aktywna,
    dokończyć odbiór automatycznego cyklu i pomiar rzeczywistych ofert.
@@ -232,8 +301,8 @@ Migawka po kolejnym imporcie 19 grudnia: 763 niepełne leady,
 To sygnały tytułowe, nie potwierdzone aktualne oferty. Wykorzystać
 LeadProfilePreview i NfjLeadHandoff; pozyskanie treści można projektować
 niezależnie od 10B.R, odbiór scoringu po naprawie ekstrakcji.
-Rozważyć przyspieszenie części pozyskiwania treści, bez zmiany uzgodnionej
-kolejności etapów. Handoff wymaga pełnego opisu i jest idempotentny;
+W 1.0 selekcję bez pobierania treści obejmuje C12-Lite.
+Handoff wymaga pełnego opisu i jest idempotentny;
 zmiana treści po handoff wymaga osobnego kontraktu. Nie obchodzić
 ograniczeń dostępu do źródeł.
 
@@ -1127,7 +1196,8 @@ Kolejny audyt: 15F.3A.9 Indeed.
 #### 15F.3A.10 - Kolejność pakietów po audycie źródeł
 
 Audyt podstawowy 15F.3A.1-10 zakończony. Odbiór jakości i implementacja
-pozostają otwarte. Proponowana kolejność, bez zgody na wdrożenie:
+pozostają otwarte. Poniżej historyczna propozycja z audytu.
+Aktualną kolejność określa plan [WorkDone 1.0](#workdone-10).
 
 1. Kontrakt regionalny Jooble i daty REM-01. Diagnostyka JJ-01 zakończona.
    Nie blokować całej ścieżki 09B przez oczekiwanie na Remotive.
@@ -2020,6 +2090,8 @@ Budżety i odpowiedzialność:
 #### 15F.5.4 - Kolejność odbioru 09B i bramki
 
 Projekt do uzgodnienia, żadnego zapisu produkcyjnego w 15F.5.
+W C12-Lite wykorzystać tylko odczyt i selekcję. Odbiór pozyskiwania
+opisów dotyczy C12-C16 po 1.0.
 
 1. Odczytowa inwentaryzacja aktualnej bazy i migawki v4 (QUE-01),
    bez HTTP i zmian. Sprawdzić również receipt historyczne,
@@ -2595,8 +2667,9 @@ Testy ukierunkowane lokalnie, pełne wymagane bramki CI przed merge.
 Nie odpytywać CI w pętli. Raport: zakres, pliki, testy i ich wynik,
 ograniczenia, link PR, commit SHA, instrukcja odbioru/rollback.
 
-Proponowana kolejka (każdy wiersz osobny prompt; decyzje i próby
-zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
+Zakres i zależności pakietów według numerów. Kolejność realizacji
+określa sekcja [WorkDone 1.0](#workdone-10). Próby zewnętrzne
+wymagają osobnej zgody.
 
 | Pakiet | Zakres i sekcja odniesienia | Zależność / odbiór | Wysiłek startowy |
 |---|---|---|---|
@@ -2613,7 +2686,8 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C10 | 10B.R-E wynagrodzenie | Wykonano offline. Regresje C06-C09, 09B, mapperów, Eligibility i INSTANT. | Wysoki |
 | C11A | GM-01 do GM-03 - jakość leadów Gmail | V29, uzupełnianie metadanych, konflikty i historia | Wysoki |
 | C11B | GM-04 i GM-05 - statystyki i pomiar importu Gmail | V30 i testy offline. Odbiór produkcyjny otwarty | Wysoki |
-| C12 | 09B wspólny kontrakt pozyskania pełnych opisów | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
+| C12-Lite | 09B selekcja niepełnych leadów Gmail | C11A/B, odczyt HAND-01 i QUE-01, QUE-03, bez scoringu | Średni |
+| C12 | 09B wspólny kontrakt pozyskania pełnych opisów po 1.0 | C11; jawna zgoda dostępu, bezpieczny URL, trwały postęp | Wysoki |
 | C13 | 09B pilotaż NFJ | C12; istniejący handoff, idempotencja, bez automatycznej wysyłki | Średni |
 | C14 | 09B LinkedIn | C12-C13; tylko potwierdzona ścieżka dostępu | Średni |
 | C15 | 09B JustJoinIT | C12-C13 i potwierdzony dostęp | Średni |
@@ -2622,9 +2696,9 @@ zewnętrzne są bramkami, nie automatyczną zgodą na wykonanie):
 | C18 | RSS01-RSS08 normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
 | C19 | REM02-REM08 obserwowalność i selekcja Remotive | C03; odróżnienie planowego skip i 429 | Średni |
 | C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
-| C21 | 10A/C jakość i ranking | C04-C20 w zakresie zatwierdzonym; niezależne etykiety, porównanie baseline | Wysoki |
+| C21 | 10A/C jakość i ranking | C20 i pełne oferty z dostępnych źródeł, niezależne etykiety, porównanie baseline | Wysoki |
 | C22 | 11C.2 CV i snapshot rekomendacji | C21; dowody konkretnego CV, luki, brak fikcyjnych faktów | Wysoki |
-| C23 | 11C.2 format Discord i odbiór outbox | C22; limit 2000, URL, retry, prywatność, PG17 | Średni |
+| C23 | 11C.2 Discord INSTANT i DIGEST, leady do sprawdzenia, decyzje i odbiór outbox | C22, C12-Lite, limit 2000, URL, retry, prywatność, PG17 | Średni |
 
 Bramki przekrojowe PERF/SEC/AI z 15F.9-11 obowiązują każdy
 pakiet, nie oznaczają nowych usług. Baseline zasobów przed
@@ -2633,8 +2707,7 @@ JOB-B, RemoteOK, Freelancehunt, DevOps/Cloud i dalsze funkcje
 pozostają warunkowe, poza powyższą kolejką. C15 może rozwijać obsługę
 aktualnych ofert JustJoinIT po spełnieniu swoich warunków dostępu
 i zależności C12-C13. C02 pozostaje warunkowe.
-Kolejka jest propozycją organizacyjną, nie zatwierdzeniem
-wszystkich zmian ani sztywnym zakazem podziału zbyt dużego PR.
+Zatwierdzona kolejność 1.0 pozwala dzielić duże pakiety na mniejsze PR.
 
 Model: domyślnie GPT-6.2 Sol (jeżeli dostępny w Codex), średni
 wysiłek; lekki dla małych, jednoznacznych poprawek i dokumentacji,
@@ -2684,8 +2757,8 @@ Cloudflare/ACL oraz niezależne testy pozostają otwarte. Włączyć
 je jako bramki odpowiednich pakietów, nie powtarzać audytu statycznego.
 Bez zmiany progów, masowego requeue, aktywacji AI i nowych usług.
 
-Propozycja grupowania C01-C23 (do akceptacji, osobny PR na
-spójny zakres, rozdzielić jeśli diff lub ryzyko nadmierne):
+Historyczna propozycja grupowania C01-C23 z 15G. Po PR #100
+obowiązuje plan [WorkDone 1.0](#workdone-10).
 
 1. C01 zakończone. C02 wymaga potwierdzenia problemu w aktualnych
    alertach ofertowych JustJoinIT.
