@@ -1,6 +1,7 @@
 services:
   backend-workdone:
     environment:
+      WORKDONE_GMAIL_LEADS_ENABLED: ${WORKDONE_GMAIL_LEADS_ENABLED:-false}
       WORKDONE_GMAIL_ENABLED: "true"
       WORKDONE_GMAIL_SOURCES: ${WORKDONE_GMAIL_SOURCES:?Select Gmail sources}
       WORKDONE_GMAIL_MAILBOX_KEY: ${WORKDONE_GMAIL_MAILBOX_KEY:?Set a stable mailbox alias}

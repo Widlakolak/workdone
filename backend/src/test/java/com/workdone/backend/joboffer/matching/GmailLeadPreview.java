@@ -105,11 +105,7 @@ public final class GmailLeadPreview {
             var store = new JdbcConfigurationStore(jdbc, new ConfigurationJson());
             var active = store.active().revision();
             configurationRevision = active.revision();
-            var selection = active.configuration();
-            selection.profiles().forEach((key, revision) -> {
-                var profile = store.profile(key, revision);
-                if (profile.settings().enabled()) profiles.put(key, profile.effective(selection.settings()));
-            });
+            profiles.putAll(LeadProfilePreview.active(store, active));
         }
 
         var groups = new EnumMap<LeadProfilePreview.Group, List<Entry>>(LeadProfilePreview.Group.class);

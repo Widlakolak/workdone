@@ -23,6 +23,7 @@ import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
 import com.workdone.backend.joboffer.matching.NotificationRecommendation;
 import com.workdone.backend.joboffer.storage.AssessmentHistory;
+import com.workdone.backend.joboffer.storage.GmailNotifications;
 import com.workdone.backend.profile.storage.CandidateStore;
 import com.workdone.backend.profile.domain.CandidateDocuments.*;
 import com.workdone.backend.joboffer.matching.MatchingVocabulary.Role;
@@ -116,7 +117,7 @@ class NotificationPostgresTest {
                 INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
                 VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
                 """);
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(9);
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(10);
         assertThat(DB.queryForMap("""
                 SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
                 AND delivery_target IS NULL AND transport='BOT' AND attempts=1
@@ -175,7 +176,9 @@ class NotificationPostgresTest {
         context = new AnnotationConfigApplicationContext();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("fixture", Map.of(
                 "workdone.discord.instant.enabled", globalEnabled, "workdone.discord.digest.enabled", globalEnabled,
-                "workdone.discord.dispatcher-enabled", "true")));
+                "workdone.discord.dispatcher-enabled", "true", "workdone.gmail.enabled", "true",
+                "workdone.gmail.leads-enabled", "true", "workdone.gmail.sources", "linkedin",
+                "workdone.gmail.mailbox-key", "fixture")));
         var webhook = new WorkDoneProperties.Webhook(globalEnabled, "http://127.0.0.1:" + server.getAddress().getPort() + webhookPath);
         context.registerBean(WorkDoneProperties.class, () -> new WorkDoneProperties(null, null, null,
                 new WorkDoneProperties.Discord(null, null, webhook, webhook), null, null));
@@ -184,7 +187,7 @@ class NotificationPostgresTest {
         context.registerBean(Clock.class, Clock::systemUTC);
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules());
         context.registerBean(CandidateStore.class, () -> mock(CandidateStore.class));
-        context.register(NotificationRecommendation.class, AssessmentHistory.class, Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
+        context.register(GmailNotifications.class, NotificationRecommendation.class, AssessmentHistory.class, Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
                 DiscordDestination.class, ConfigurationJson.class, JdbcConfigurationStore.class,
                 NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
                 DiscordDelivery.class, OfferNotifications.class, NotificationReporting.class,
@@ -255,6 +258,45 @@ class NotificationPostgresTest {
         assertThat(reporting.snapshot()).isEqualTo(report);
         assertThat(DB.queryForObject("SELECT count(*) FROM notification_outbox WHERE state='CLAIMED'", Long.class)).isOne();
         assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void sendsOnlyRecentIncompleteInterestOnceAcrossRestartAndRetry() {
+        activate(Map.of(FULL_STACK, instant("111", 20)), JAVA_BACKEND);
+        DB.update("""
+                INSERT INTO email_alert_lead(provider_namespace,external_id,canonical_url,title)
+                SELECT 'linkedin', i::text,'https://www.linkedin.com/jobs/view/'||i, 'Java Backend Developer'
+                FROM generate_series(8101,8103) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_message(mailbox_key,message_id_sha256,parser_version,provider_namespace,
+                    outcome,lead_count,inserted_count,duplicate_count,existing_offer_count,conflict_count,received_at)
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin','PARSED',1,1,0,0,0,
+                    CASE i WHEN 8101 THEN now() WHEN 8102 THEN now()-interval '10 days' END
+                FROM generate_series(8101,8103) i
+                """);
+        DB.update("""
+                INSERT INTO email_alert_observation
+                SELECT 'fixture',repeat(i::text,16),3,'linkedin',i::text FROM generate_series(8101,8103) i
+                """);
+        var gmail = context.getBean(GmailNotifications.class);
+        gmail.enqueue();
+        gmail.enqueue();
+        assertThat(DB.queryForList("SELECT external_id FROM gmail_notification", String.class)).containsExactly("8101");
+        var lease = queue.claim();
+        var message = queue.begin(lease);
+        assertThat(message.payload()).doesNotContainKey("components");
+        assertThat(message.payload().toString()).contains("Gmail - do sprawdzenia", "JAVA_BACKEND", "brak firmy",
+                "brak lokalizacji", "https://www.linkedin.com/jobs/view/8101", "allowed_mentions")
+                .doesNotContain("pkt", "CV:", "8102", "8103");
+        queue.settle(lease, DiscordDelivery.Outcome.failure(DiscordDelivery.State.RETRY_WAIT, "HTTP_429"));
+        restart();
+        DB.update("UPDATE notification_outbox SET due_at=now() WHERE id=?", lease.id());
+        var retry = queue.claim();
+        assertThat(queue.begin(retry).payload()).isEqualTo(message.payload());
+        queue.settle(retry, new DiscordDelivery.Outcome(DiscordDelivery.State.SENT, null, "98765", 0));
+        context.getBean(GmailNotifications.class).enqueue();
+        assertThat(queue.claim()).isNull();
     }
 
     @Test

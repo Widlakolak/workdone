@@ -382,7 +382,7 @@ class GmailReadOnlyClientTest {
         var message = json.createObjectNode().put("id", id);
         message.putArray("labelIds").add(label);
         message.set("payload", payload);
-        get(BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload", message.toString());
+        get(BASE + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload%2CinternalDate", message.toString());
     }
 
     private ObjectNode multipart(String sender, ObjectNode... children) {

@@ -184,14 +184,14 @@ SQL
     backup_manual_baseline 12
 
     legacy_compose up -d --wait --wait-timeout 180 --pull never --no-deps backend-workdone \
-        > "$scratch/up.log" 2>&1 || fail 'V31 fixture did not become healthy'
-    verify_flyway 31
-    expect_migrations 31 workdone_legacy
-    snapshot_manual_baseline 12 > "$scratch/after-v31.json"
-    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v31.json" || fail 'V31 changed V12 data or history'
+        > "$scratch/up.log" 2>&1 || fail 'V32 fixture did not become healthy'
+    verify_flyway 32
+    expect_migrations 32 workdone_legacy
+    snapshot_manual_baseline 12 > "$scratch/after-v32.json"
+    cmp -s "$scratch/baseline-v12.json" "$scratch/after-v32.json" || fail 'V32 changed V12 data or history'
     verify_unassessed_legacy
     expect_sql 0 workdone_legacy -c 'SELECT count(*) FROM manual_offer_import'
-    printf 'V12 to V31 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
+    printf 'V12 to V32 preserved offers, candidate and configuration state, cooldowns and Flyway history.\n'
 
 }
 
@@ -293,15 +293,15 @@ verify_backup_restoration() {
         expect_migrations "$baseline" workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-v$baseline.json" \
-            || fail "V$baseline logical restore did not match the pre-V31 snapshot"
+            || fail "V$baseline logical restore did not match the pre-V32 snapshot"
         start_restored_backend
-        verify_flyway 31
-        expect_migrations 31 workdone_legacy
+        verify_flyway 32
+        expect_migrations 32 workdone_legacy
         snapshot_manual_baseline "$baseline" > "$scratch/restored-upgraded-v$baseline.json"
         cmp -s "$scratch/baseline-v$baseline.json" "$scratch/restored-upgraded-v$baseline.json" \
-            || fail "V$baseline restored data changed at V31"
+            || fail "V$baseline restored data changed at V32"
         verify_unassessed_legacy
-        printf 'V%s logical backup restored to a fresh cluster and migrated to V31.\n' "$baseline"
+        printf 'V%s logical backup restored to a fresh cluster and migrated to V32.\n' "$baseline"
     done
 
     restore_fixture "$scratch/restored-v10" "$scratch/v10.dump" "$v10_image"

@@ -113,7 +113,7 @@ class GmailAlertImportPostgresTest {
 
     @BeforeEach
     void start() throws IOException {
-        jdbc.execute("TRUNCATE nfj_lead_handoff, email_alert_observation, email_alert_message, email_alert_lead");
+        jdbc.execute("TRUNCATE gmail_notification, nfj_lead_handoff, email_alert_observation, email_alert_message, email_alert_lead");
         tokenFile = Files.writeString(temp.resolve("token.json"), """
                 {"client_id":"fixture","client_secret":"fixture","refresh_token":"fixture",
                  "scopes":["https://www.googleapis.com/auth/gmail.readonly"]}
@@ -954,7 +954,7 @@ class GmailAlertImportPostgresTest {
     }
 
     private void body(String id, String sender, String type, String content) {
-        var message = json.createObjectNode().put("id", id);
+        var message = json.createObjectNode().put("id", id).put("internalDate", "1700000000000");
         message.putArray("labelIds").add("Label_fixture");
         var payload = message.putObject("payload").put("mimeType", type);
         payload.putArray("headers").addObject().put("name", "From").put("value", sender);
@@ -969,7 +969,7 @@ class GmailAlertImportPostgresTest {
                 .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
     }
 
-    private static String messageUrl(String id) { return GMAIL + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload"; }
+    private static String messageUrl(String id) { return GMAIL + "/messages/" + id + "?format=full&fields=id%2ClabelIds%2Cpayload%2CinternalDate"; }
 
     private static String[] messageIds(String prefix, int count) {
         return IntStream.range(0, count).mapToObj(index -> prefix + index).toArray(String[]::new);

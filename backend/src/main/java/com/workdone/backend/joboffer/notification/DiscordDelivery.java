@@ -98,9 +98,16 @@ class DiscordDelivery {
 
     Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target,
                    Key profile, boolean legacyButtons) {
+        return render(route, nonce, items, target, profile, legacyButtons, null);
+    }
+
+    Message render(NotificationRoute route, UUID nonce, List<NotificationCandidate> items, Target target,
+                   Key profile, boolean legacyButtons, String lead) {
         var endpoint = destinations.endpoint(route, profileChannel(target));
         var payload = new HashMap<String, Object>();
-        if (route == DIGEST) {
+        if (lead != null) {
+            payload.put("content", lead);
+        } else if (route == DIGEST) {
             String header = OfferNotifications.digestHeader(profile);
             var text = new StringBuilder(header);
             for (var item : items) {

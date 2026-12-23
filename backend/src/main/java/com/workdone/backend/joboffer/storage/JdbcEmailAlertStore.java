@@ -116,6 +116,13 @@ public class JdbcEmailAlertStore {
                 alert.leads().size(), inserted, duplicates, existingOffers, conflicts, observedAt,
                 reasons.identity(), reasons.title(), reasons.company(), reasons.location(), reasons.internal(),
                 alert.providerNamespace(), alert.noLeadsFormat() == null ? null : alert.noLeadsFormat().name());
+        if (alert.receivedAt() != null) {
+            jdbc.update("""
+                    UPDATE email_alert_message SET received_at=?
+                    WHERE mailbox_key=? AND message_id_sha256=? AND parser_version=?
+                    """, alert.receivedAt().atOffset(java.time.ZoneOffset.UTC), key.mailboxKey(),
+                    key.messageIdSha256(), key.parserVersion());
+        }
         return new Completion(true, new ProcessingResult(alert.outcome(), alert.leads().size(), inserted,
                 duplicates, existingOffers, conflicts, reasons));
     }

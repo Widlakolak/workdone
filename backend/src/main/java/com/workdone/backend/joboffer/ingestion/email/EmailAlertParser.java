@@ -58,10 +58,23 @@ public abstract class EmailAlertParser {
         private final ParsedCards cards;
 
         private final Format noLeadsFormat;
+        private final java.time.Instant receivedAt;
+
+        public java.time.Instant receivedAt() { return receivedAt; }
+
+        CompletedAlert received(java.time.Instant date) {
+            return new CompletedAlert(providerNamespace, outcome, cards, noLeadsFormat, date);
+        }
 
         public Format noLeadsFormat() { return noLeadsFormat; }
 
         private CompletedAlert(String providerNamespace, Outcome outcome, ParsedCards cards, Format noLeadsFormat) {
+            this(providerNamespace, outcome, cards, noLeadsFormat, null);
+        }
+
+        private CompletedAlert(String providerNamespace, Outcome outcome, ParsedCards cards, Format noLeadsFormat,
+                               java.time.Instant receivedAt) {
+            this.receivedAt = receivedAt;
             this.noLeadsFormat = noLeadsFormat;
             this.providerNamespace = providerNamespace;
             this.outcome = outcome;
