@@ -12,6 +12,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ManualOfferNotificationTest {
     @Test
+    void keepsLongLinkAndHidesContactsCredentialsAndPaths() {
+        var url = "https://jobs.test/" + "a".repeat(1650);
+        var offer = JobOfferRecord.builder().title("Java ".repeat(100)).companyName("private@company.org")
+                .location("C:\\Users\\private").rawDescription("private").sourceUrl(url).matchingScore(87d).build();
+        var text = new OfferContentBuilder().buildInstantMessage(offer);
+        assertThat(text).hasSizeLessThanOrEqualTo(2000).contains("87 pkt").endsWith(url).doesNotContain("private");
+        assertThat(OfferContentBuilder.link("https://jobs.test/?access_token=secret")).isEmpty();
+        assertThat(OfferContentBuilder.link("https://user:pass@jobs.test/")).isEmpty();
+    }
+
+    @Test
     void urlLessOfferHasNoExternalLinkAndUsesInternalDecisionTarget() {
         var id = UUID.fromString("12345678-4321-4321-4321-123456789012");
         var offer = JobOfferRecord.builder().id(id.toString()).title("Synthetic project").companyName("Example").build();

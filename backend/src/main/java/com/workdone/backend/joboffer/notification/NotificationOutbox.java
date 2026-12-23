@@ -97,6 +97,10 @@ class NotificationOutbox {
             return null;
         }
         var message = discord.render(lease.route(), lease.nonce(), valid, lease.target(), lease.profile());
+        if (message.payload().get("content").toString().length() > 2000) {
+            stopBeforeHttp(lease, "PAYLOAD_TOO_LONG", "DEAD_LETTER");
+            return null;
+        }
         if (lease.transport() != null && !message.transport().name().equals(lease.transport())) {
             stopBeforeHttp(lease, "TRANSPORT_CHANGED", "DEAD_LETTER");
             return null;

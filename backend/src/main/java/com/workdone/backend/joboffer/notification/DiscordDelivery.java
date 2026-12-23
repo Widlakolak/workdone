@@ -101,14 +101,18 @@ class DiscordDelivery {
         var endpoint = destinations.endpoint(route, profileChannel(target));
         var payload = new HashMap<String, Object>();
         if (route == DIGEST) {
-            payload.put("content", content.buildDigestMessage(items.stream().map(OfferNotifications::digestEntry).toList(),
-                    OfferNotifications.digestHeader(profile)));
+            String header = OfferNotifications.digestHeader(profile);
+            var text = new StringBuilder(header);
+            for (var item : items) {
+                text.append(content.render(OfferNotifications.digestEntry(item), header, item.cv(), item.evidence(), true));
+            }
+            payload.put("content", text.toString());
         } else {
             var item = items.getFirst();
             var offer = item.offer();
             String heading = route == LEGACY_FALLBACK ? "**Rekomendacja awaryjna z podsumowania**\n" : "";
-            String body = OfferContentBuilder.shorten(OfferNotifications.profileLabel(profile) + heading
-                    + content.buildInstantMessage(offer), OfferContentBuilder.MESSAGE_LIMIT);
+            String prefix = OfferNotifications.profileLabel(profile) + heading;
+            String body = prefix + content.render(OfferNotifications.digestEntry(item), prefix, item.cv(), item.evidence(), false);
             payload.put("content", body);
             if (legacyButtons) {
                 String url = offer.sourceUrl();

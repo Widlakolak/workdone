@@ -21,6 +21,11 @@ import com.workdone.backend.joboffer.ingestion.rss.WwrMapper;
 import com.workdone.backend.joboffer.manual.ManualOfferJson;
 import com.workdone.backend.joboffer.manual.ManualOfferRequest;
 import com.workdone.backend.joboffer.matching.AssessmentBatch;
+import com.workdone.backend.joboffer.matching.NotificationRecommendation;
+import com.workdone.backend.joboffer.storage.AssessmentHistory;
+import com.workdone.backend.profile.storage.CandidateStore;
+import com.workdone.backend.profile.domain.CandidateDocuments.*;
+import com.workdone.backend.joboffer.matching.MatchingVocabulary.Role;
 import com.workdone.backend.joboffer.orchestration.OfferEnricher;
 import com.workdone.backend.profile.service.CandidateProfileService;
 import com.workdone.backend.joboffer.analysis.MatchingBand;
@@ -111,7 +116,7 @@ class NotificationPostgresTest {
                 INSERT INTO notification_outbox(route,state,transport,attempts,last_error)
                 VALUES ('INSTANT','UNKNOWN','BOT',1,'SEND_EXPIRED') RETURNING id,nonce
                 """);
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(8);
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(9);
         assertThat(DB.queryForMap("""
                 SELECT id,nonce FROM notification_outbox WHERE state='UNKNOWN' AND last_error='SEND_EXPIRED'
                 AND delivery_target IS NULL AND transport='BOT' AND attempts=1
@@ -178,7 +183,8 @@ class NotificationPostgresTest {
         context.registerBean(JdbcTransactionManager.class, () -> new JdbcTransactionManager(DB.getDataSource()));
         context.registerBean(Clock.class, Clock::systemUTC);
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper().findAndRegisterModules());
-        context.register(Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
+        context.registerBean(CandidateStore.class, () -> mock(CandidateStore.class));
+        context.register(NotificationRecommendation.class, AssessmentHistory.class, Transactions.class, RestClientConfig.class, JdbcOfferStore.class, OfferContentBuilder.class,
                 DiscordDestination.class, ConfigurationJson.class, JdbcConfigurationStore.class,
                 NotificationAdmin.class, NotificationOutbox.class, NotificationDispatcher.class,
                 DiscordDelivery.class, OfferNotifications.class, NotificationReporting.class,
@@ -252,10 +258,31 @@ class NotificationPostgresTest {
     }
 
     @Test
+    void pinsCvBeforeDeliveryAndRetainsItAfterRestart() {
+        var active = activate(Map.of(), JAVA_BACKEND);
+        var candidates = context.getBean(CandidateStore.class);
+        var revision = new Revision(UUID.randomUUID(), UUID.randomUUID(), "x", 1, Instant.EPOCH, Format.PDF,
+                DocumentType.CV, ExtractionState.EXTRACTED, 3, "private.pdf");
+        when(candidates.applicationDocuments()).thenReturn(List.of(new ApplicationDocument("private.pdf", revision,
+                new ApplicationMetadata(TextLanguage.PL, List.of(Role.BACKEND_DEVELOPER)), null, List.of())));
+        when(candidates.version(1)).thenReturn(mock(CandidateStore.Version.class));
+        var claim = observe("Backend Developer");
+        finishStructured(claim, active, INSTANT, JAVA_BACKEND);
+        notifications.pending();
+        assertThat(DB.queryForObject("SELECT recommendation::text FROM notification_item WHERE offer_id=?",
+                String.class, claim.offerId())).contains(revision.id().toString(), "RECOMMENDED", "parserVersion")
+                .doesNotContain("private.pdf");
+        restart();
+        var message = queue.begin(queue.claim());
+        assertThat(message.payload().toString()).contains("CV: nr 1 PL").doesNotContain("private.pdf", revision.id().toString());
+    }
+
+    @Test
     void routesOnlyToThePrimaryProfileAndSupportsSharedChannelsAndTheGlobalDefault() {
         var active = activate(Map.of(JAVA_BACKEND, instant("111", 20), FULL_STACK, instant("222", 20),
                 QA_TESTING, instant("111", 20), DATA_ANALYST, new NotificationSettings(false, null, null, null, null)),
                 TECHNICAL_SUPPORT);
+        when(context.getBean(CandidateStore.class).applicationDocuments()).thenThrow(new IllegalStateException("private"));
         var java = observe("java-profile");
         var fullStack = observe("full-stack-profile");
         var qa = observe("qa-profile");
@@ -285,7 +312,7 @@ class NotificationPostgresTest {
         var message = queue.begin(lease);
         assertThat(message.endpoint().address()).isEqualTo("111");
         assertThat(message.payload()).containsEntry("enforce_nonce", true);
-        assertThat(message.payload().get("content").toString()).contains("Profil: JAVA_BACKEND");
+        assertThat(message.payload().get("content").toString()).contains("Profil: JAVA_BACKEND", "CV: dobór niedostępny").doesNotContain("private");
         assertThat(requests).isEmpty();
     }
 
