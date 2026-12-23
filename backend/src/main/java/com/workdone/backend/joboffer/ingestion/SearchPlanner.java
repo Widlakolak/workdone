@@ -37,6 +37,23 @@ public final class SearchPlanner {
             return rotation != null;
         }
 
+        public boolean sharedFeedDue() {
+            if (!rotates()) return false;
+            var profile = rotation.history.get(Rotation.LAST_POOL);
+            var shared = rotation.history.get(Rotation.SHARED);
+            return profile != null && (shared == null || profile.attemptedAt().isAfter(shared.attemptedAt()));
+        }
+
+        public void sharedFeedAttempted(ProviderRunMetrics.Row row) {
+            row.searchAttempted(criteria.stream().map(SearchContext::profile).distinct().toList());
+            if (rotation.store == null) return;
+            try {
+                rotation.store.recordSearchAttempts(provider.sourceName(), Map.of(Rotation.SHARED, "GLOBAL"));
+            } catch (DataAccessException failure) {
+                row.error(ProviderErrorType.OTHER);
+            }
+        }
+
         public <T, K> List<T> orderQueries(List<List<T>> groups, Function<T, SearchContext> context,
                                            Function<T, K> key, int budget) {
             if (!rotates()) return groups.stream().flatMap(List::stream).toList();
@@ -55,6 +72,11 @@ public final class SearchPlanner {
         }
 
         public void attempted(List<SearchContext> covered, String variant, ProviderRunMetrics.Row row) {
+            attemptedVariants(covered, ignored -> variant, row);
+        }
+
+        public void attemptedVariants(List<SearchContext> covered, Function<SearchContext, String> variant,
+                                      ProviderRunMetrics.Row row) {
             if (!rotates()) return;
             row.increment(Rotation.main(covered.getFirst()) ? ATTEMPTED_SEARCHES_MAIN : ATTEMPTED_SEARCHES_OTHER);
             row.searchAttempted(covered.stream().map(SearchContext::profile).distinct().toList());
@@ -165,6 +187,7 @@ public final class SearchPlanner {
     static final class Rotation {
         private static final Comparator<Instant> OLDEST_FIRST = Comparator.nullsFirst(Comparator.naturalOrder());
         private static final String LAST_POOL = "@lastPool";
+        private static final String SHARED = "@sharedFeed";
         private final String provider;
         private final ProviderPollStore store;
         private final Map<String, ProviderPollStore.SearchAttempt> history;
@@ -250,10 +273,10 @@ public final class SearchPlanner {
             return past != null && past.signature().equals(signature(context)) ? past.attemptedAt() : null;
         }
 
-        private void record(List<SearchContext> covered, String variant) {
+        private void record(List<SearchContext> covered, Function<SearchContext, String> variant) {
             if (store == null) return;
             var attempted = new LinkedHashMap<String, String>();
-            for (var context : covered) attempted.put(slot(context) + variant, signature(context));
+            for (var context : covered) attempted.put(slot(context) + variant.apply(context), signature(context));
             attempted.put(LAST_POOL, main(covered.getFirst()) ? "MAIN" : "OTHER");
             store.recordSearchAttempts(provider, attempted);
         }

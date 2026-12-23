@@ -19,7 +19,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import com.workdone.backend.common.util.ProviderPollStore;
+import com.workdone.backend.configuration.Preferences.Priority;
+import com.workdone.backend.configuration.SearchProfile.Key;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import static org.mockito.Mockito.*;
 import java.util.List;
 
 import static com.workdone.backend.common.util.ProviderRunMetrics.Counter.*;
@@ -96,7 +103,8 @@ class JsonJobProviderTest {
                             {"id":2,"jobTitle":"Go","jobGeo":"Germany","url":"https://jobs.example.test/2"},
                             {"id":3,"jobTitle":"Extra","url":"https://jobs.example.test/3"}]}
                         """, MediaType.APPLICATION_JSON));
-        var results = provider.fetchOffers(context, metrics);
+        var plan = SearchPlanner.plan(List.of(provider), List.of(context), metrics);
+        var results = provider.fetchPlanned(plan.getFirst(), metrics);
         assertThat(results).extracting(JobOfferRecord::title).containsExactly("Java", "Go");
         assertThat(results.getFirst().sourceMetadata().candidateLocation()).isEqualTo("Anywhere");
         assertThat(results.getFirst().sourceMetadata().employmentTypes()).containsExactly("Full-Time");
@@ -119,5 +127,93 @@ class JsonJobProviderTest {
         assertThat(metrics.snapshot().get("JOBICY").total().counts()).containsEntry(OFFERS_OMITTED, 1L)
                 .containsEntry(COOLDOWN_SKIPS, 1L).containsEntry(REQUESTS, 1L);
         http.verify();
+    }
+
+    private static final String JOBICY = "https://jobicy.example.test/api/v2/remote-jobs";
+
+    private SearchContext remote(Key key, Priority priority, String keyword) {
+        return SearchContext.builder().profile(key).priority(priority).keywords(List.of(keyword))
+                .target(SearchContext.Target.EMPLOYMENT).remoteOnly(true).maxResults(100).build();
+    }
+
+    @Test
+    void jobicyAlternatesSharedFeedAndProfilePoolsAcrossRestarts() {
+        var store = mock(ProviderPollStore.class);
+        var history = new HashMap<String, ProviderPollStore.SearchAttempt>();
+        var time = new java.util.concurrent.atomic.AtomicLong();
+        when(store.searchAttempts("JOBICY")).thenAnswer(invocation -> Map.copyOf(history));
+        doAnswer(invocation -> {
+            var now = Instant.ofEpochSecond(time.incrementAndGet());
+            invocation.<Map<String, String>>getArgument(1).forEach((slot, signature) ->
+                    history.put(slot, new ProviderPollStore.SearchAttempt(signature, now)));
+            return null;
+        }).when(store).recordSearchAttempts(eq("JOBICY"), anyMap());
+        var contexts = List.of(remote(Key.JAVA_BACKEND, Priority.MAIN, "Java"),
+                remote(Key.DATA_ANALYST, Priority.HIGH, "Data Science"),
+                remote(Key.QA_TESTING, Priority.LOW, "QA"));
+        var queries = List.of("&geo=europe&tag=java", "&geo=europe", "&geo=europe&tag=data%20science",
+                "&geo=europe", "&tag=java", "&geo=europe", "&geo=europe&tag=qa");
+        for (String query : queries) {
+            http.expect(requestTo(JOBICY + "?count=50" + query))
+                    .andRespond(withSuccess("{\"jobs\":[]}", MediaType.APPLICATION_JSON));
+        }
+        for (int i = 0; i < queries.size(); i++) {
+            var provider = new JobicyJobProvider(builder, new JobicyProperties(JOBICY, true, 100, "europe", null, null),
+                    mappers.getBean(JobicyMapperImpl.class), new ProviderCallExecutor(new ProviderErrorMetrics(), Clock.systemUTC()));
+            var metrics = new ProviderRunMetrics();
+            var plan = SearchPlanner.plan(List.of(provider), contexts, metrics, store);
+            assertThat(plan).hasSize(1);
+            provider.fetchPlanned(plan.getFirst(), metrics);
+            var counts = metrics.snapshot().get("JOBICY").total().counts();
+            assertThat(counts).containsEntry(REQUESTS, 1L).containsEntry(EMPTY_RESPONSES, 1L);
+            if (i % 2 == 0) assertThat(counts).containsEntry(i % 4 == 0 ? ATTEMPTED_SEARCHES_MAIN : ATTEMPTED_SEARCHES_OTHER, 1L);
+            else assertThat(counts).containsEntry(ATTEMPTED_SEARCHES_MAIN, 0L).containsEntry(ATTEMPTED_SEARCHES_OTHER, 0L);
+            var skipped = new ProviderRunMetrics();
+            provider.fetchPlanned(SearchPlanner.plan(List.of(provider), contexts, skipped, store).getFirst(), skipped);
+            assertThat(skipped.snapshot().get("JOBICY").total().counts())
+                    .containsEntry(COOLDOWN_SKIPS, 1L).containsEntry(REQUESTS, 0L).containsEntry(ATTEMPTED_SEARCHES, 0L);
+            assertThat(skipped.snapshot().get("JOBICY").total().errors()).isEmpty();
+            assertThat(time.get()).isEqualTo(i + 1);
+        }
+        http.verify();
+    }
+
+    @Test
+    void jobicySharesOneTagAndReportsObservationsWithoutChangingSourceOrLocation() {
+        var provider = new JobicyJobProvider(builder, new JobicyProperties(JOBICY, true),
+                mappers.getBean(JobicyMapperImpl.class), executor);
+        var contexts = List.of(remote(Key.JAVA_BACKEND, Priority.MAIN, "C++"),
+                remote(Key.FULL_STACK, Priority.HIGH, "c++"));
+        var metrics = new ProviderRunMetrics();
+        http.expect(requestTo(JOBICY + "?count=50&geo=europe&tag=c%2B%2B"))
+                .andRespond(withSuccess("""
+                        {"jobs":[{"id":7,"jobTitle":"C++","jobGeo":"Germany only","url":"https://jobs.example.test/7"}]}
+                        """, MediaType.APPLICATION_JSON));
+        var offers = provider.fetchPlanned(SearchPlanner.plan(List.of(provider), contexts, metrics).getFirst(), metrics);
+        assertThat(offers).singleElement().satisfies(offer -> {
+            assertThat(offer.sourcePlatform()).isEqualTo("JOBICY");
+            assertThat(offer.sourceMetadata().candidateLocation()).isEqualTo("Germany only");
+            metrics.observationRow("JOBICY", provider.sourceOf(offer)).increment(DUPLICATES);
+        });
+        var result = metrics.snapshot().get("JOBICY").sources().get("TAG_GEO_JAVA_BACKEND");
+        assertThat(result.counts()).containsEntry(DEDUPLICATED_REQUESTS, 1L).containsEntry(DUPLICATES, 1L);
+        assertThat(result.coverage()).containsEntry("GEO_OTHER", 1L).containsEntry("ROLE_UNKNOWN", 1L);
+        assertThat(result.attemptedProfiles()).containsOnlyKeys(Key.JAVA_BACKEND, Key.FULL_STACK);
+        http.verify();
+    }
+
+    @Test
+    void jobicyUsesExplicitIndustryAndCountsTransportFailureAsAttempt() {
+        var provider = new JobicyJobProvider(builder, new JobicyProperties(JOBICY, true),
+                mappers.getBean(JobicyMapperImpl.class), executor);
+        var context = SearchContext.builder().profile(Key.DATA_ANALYST).priority(Priority.HIGH)
+                .remoteOnly(true).industry("data-science").keywords(List.of("a", "a,b")).maxResults(3).build();
+        var metrics = new ProviderRunMetrics();
+        http.expect(requestTo(JOBICY + "?count=3&geo=europe&industry=data-science"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withServerError());
+        provider.fetchPlanned(SearchPlanner.plan(List.of(provider), List.of(context), metrics).getFirst(), metrics);
+        http.verify();
+        assertThat(metrics.snapshot().get("JOBICY").total().counts()).containsEntry(FAILED_REQUESTS, 1L)
+                .containsEntry(ATTEMPTED_SEARCHES_OTHER, 1L).containsEntry(EMPTY_RESPONSES, 0L);
     }
 }

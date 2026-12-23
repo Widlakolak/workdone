@@ -900,20 +900,29 @@ Nie usuwać Jobicy i nie zmieniać ustawień produkcji w ramach audytu.
 
 JOB-A - lepsze wyszukiwanie na aktualnym endpointcie (pierwszy etap):
 
-- JOB-01 (P1): porównać obecną szeroką konfigurację z wariantem
-  geograficznym dostępnym dla Polski i kategoriami technicznymi.
-  Użyć potwierdzonych slugów dostawcy, nie utożsamiać Europe/Worldwide
-  z dostępnością, zachować lokalną ocenę restrykcji.
-- JOB-02 (P1): ocenić rotację szerokiego feedu i wariantów MAIN/pozostałe
-  profile (zależność 08A.R1). Parametry tag/industry brać z jawnych
-  kryteriów; nie tworzyć osobnego zapytania dla każdego profilu na
-  każdy cykl. Zachować GLOBAL, jeśli jeden feed obsługuje wspólne
-  kryteria. Planować wariant przed rezerwacją wspólnego cooldownu.
-  Utrzymać LEGACY, dotychczasowe limity i trwałą deduplikację.
-- JOB-03 (P1): obserwować nowe i zmienione oferty, udział duplikatów,
-  skuteczność wariantów, pokrycie lokalizacji i ról. Brak nowych ofert
-  i planowy cooldown nie są awarią. Rozdzielić błędy transportu,
-  puste odpowiedzi i pominięcia (wspólne REM-02/REM-05).
+- JOB-01 - C17. Punktem odniesienia jest skonfigurowany feed
+  (domyślnie geo=europe). Dla europe sprawdzamy też ten sam tag bez
+  geo, żeby nie zgubić ofert spoza europe z możliwością pracy z Polski.
+  Europe i Worldwide to etykiety źródłowe. Ograniczenia nadal oceniamy
+  lokalnie. Brak potwierdzonego sluga Polski w wykorzystanych przykładach
+  [REST Jobicy](https://github.com/Jobicy/remote-jobs-api).
+- JOB-02 - C17. Na zmianę próba profilowa i wspólny feed. Połowa prób
+  profilowych dla MAIN, połowa dla pozostałych zgodnie z 08A.R1.
+  Przy jednej puli wykorzystujemy ją w całości. Wspólny feed nie zmienia
+  kolejności pul. Najpierw najdawniej używane warianty, jeden tag z
+  keywords lub industry dla jawnego engineering lub data science.
+  Stały tag z konfiguracji ma pierwszeństwo. Bez użytecznych kryteriów
+  zostaje feed. GLOBAL, maks. 1 HTTP na przebieg, 50 wyników w rotacji,
+  wspólne okno 1 h. LEGACY zachowuje parametry konfiguracji.
+  Plan przed rezerwacją, zapis próby dopiero przy HTTP w search_attempts.
+- JOB-03 - C17. W raporcie JOBICY porównać FEED i warianty TAG/INDUSTRY
+  według profilu i filtra geo. Sprawdzić CREATED i CHANGED na udane HTTP,
+  udział DUPLICATES w sumie CREATED, CHANGED i DUPLICATES oraz coverage
+  dla etykiet lokalizacji i ról z tytułu. Jedna oferta może mieć kilka ról.
+  Osobno EMPTY_RESPONSES, COOLDOWN_SKIPS i FAILED_REQUESTS.
+  Testy offline i PG17 obejmują mechanizm rotacji i historię. Otwarty
+  pomiar po wdrożeniu na porównywalnych oknach dla świeżych ofert
+  z potwierdzoną możliwością pracy z Polski.
 - JOB-04 (P0 dla jakości, w ramach 10B.R): przypadek 1997 jako test
   konfliktu etykiety źródłowej z tytułem, stażem i opisem roli.
   Wiarygodne sprzeczne dowody mają prowadzić do review, bez
@@ -2692,7 +2701,7 @@ wymagają osobnej zgody.
 | C14 | 09B LinkedIn | C12-C13; tylko potwierdzona ścieżka dostępu | Średni |
 | C15 | 09B JustJoinIT | C12-C13 i potwierdzony dostęp | Średni |
 | C16 | 09B Indeed | C12-C13; potwierdzony dostęp, pochodzenie salary | Średni |
-| C17 | JOB-A selekcja Jobicy | Kontrakt API potwierdzony; bez zwiększenia budżetu | Średni |
+| C17 | JOB-A selekcja Jobicy | JOB-01-03 sprawdzone offline, historia PG17. Otwarty pomiar jakości | Średni |
 | C18 | RSS01-RSS08 normalizacja WWR | Zachowanie identity, regresja rewizji, brak ponownej wysyłki | Średni |
 | C19 | REM02-REM08 obserwowalność i selekcja Remotive | C03; odróżnienie planowego skip i 429 | Średni |
 | C20 | REASSESS01-06 kontrolowana ponowna ocena | C06-C10; PG17, preview bez zapisu, zachowanie decyzji | Wysoki |
