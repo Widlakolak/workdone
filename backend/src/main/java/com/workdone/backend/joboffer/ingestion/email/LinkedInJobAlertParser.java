@@ -14,7 +14,7 @@ public final class LinkedInJobAlertParser extends EmailAlertParser {
 
     public static final int VERSION = 3;
 
-    private static final String CARD = "[data-test-id=job-card], [data-test-id=featured-saved-job-job-card], "
+    static final String CARD = "[data-test-id=job-card], [data-test-id=featured-saved-job-job-card], "
             + "[data-test-id^=other-saved-jobs-job-card-]";
     private static final String TITLE = "a.text-md.leading-regular.text-color-brand[href], "
             + "a.font-bold.text-md.leading-regular.text-system-blue-50[href]";

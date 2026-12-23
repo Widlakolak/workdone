@@ -136,9 +136,9 @@ public final class PostgresEmailAlertProbe {
                 "Replay changed history or counters");
         check(count("""
                 SELECT count(*) FROM email_alert_lead l JOIN (
-                    SELECT provider_namespace, external_id, min(processed_at) AS first_seen, max(processed_at) AS last_seen
-                    FROM email_alert_observation JOIN email_alert_message USING (mailbox_key, message_id_sha256, parser_version)
-                    GROUP BY provider_namespace, external_id HAVING count(*)=5
+                    SELECT obs.provider_namespace, obs.external_id, min(m.processed_at) AS first_seen, max(m.processed_at) AS last_seen
+                    FROM email_alert_observation obs JOIN email_alert_message m USING (mailbox_key, message_id_sha256, parser_version)
+                    GROUP BY obs.provider_namespace, obs.external_id HAVING count(*)=5
                 ) o USING (provider_namespace, external_id)
                 WHERE external_id=? AND title='Java Engineer' AND company='Demo' AND location='Warsaw'
                     AND first_observed_at=first_seen AND last_observed_at=last_seen AND last_seen>first_seen

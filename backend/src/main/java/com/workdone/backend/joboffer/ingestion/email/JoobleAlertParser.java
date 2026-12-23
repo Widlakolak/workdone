@@ -1,6 +1,7 @@
 package com.workdone.backend.joboffer.ingestion.email;
 
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 import java.util.HashSet;
@@ -22,11 +23,15 @@ public final class JoobleAlertParser extends EmailAlertParser {
     @Override
     int maxAgeDays() { return 7; }
 
-    @Override
-    ParsedCards parseHtml(String html) {
+    static Document visibleDocument(String html) {
         var document = Jsoup.parse(html);
         document.select("template, [hidden], amp-list, amp-bind-macro").remove();
-        var links = document.selectStream("a[href]").limit(MAX_LINKS + 1).toList();
+        return document;
+    }
+
+    @Override
+    ParsedCards parseHtml(String html) {
+        var links = visibleDocument(html).selectStream("a[href]").limit(MAX_LINKS + 1).toList();
         if (links.size() > MAX_LINKS) return ParsedCards.EMPTY;
 
         var leads = new LinkedHashMap<String, Lead>();

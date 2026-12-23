@@ -32,12 +32,37 @@ public abstract class EmailAlertParser {
 
     public enum Outcome { PARSED, NO_LEADS, UNSUPPORTED_MIME }
 
+    public enum Format { INDEED_TITLE, LINKEDIN_CARD, NFJ_POSTING, JUSTJOIN_OFFER, JOOBLE_OFFER, UNKNOWN }
+
+    private Format format(String html) {
+        var document = "jooble_gmail".equals(providerNamespace)
+                ? JoobleAlertParser.visibleDocument(html) : org.jsoup.Jsoup.parse(html);
+        return switch (providerNamespace) {
+            case "indeed" -> document.selectFirst("h2 > a.strong-text-link[href]") != null
+                    ? Format.INDEED_TITLE : Format.UNKNOWN;
+            case "linkedin" -> document.selectFirst(LinkedInJobAlertParser.CARD) != null
+                    ? Format.LINKEDIN_CARD : Format.UNKNOWN;
+            case "nofluffjobs" -> document.selectFirst("a[href]:has(h1.posting-content__title)") != null
+                    ? Format.NFJ_POSTING : Format.UNKNOWN;
+            case "justjoinit" -> document.selectFirst("a[href]:has(p.offer-title)") != null
+                    ? Format.JUSTJOIN_OFFER : Format.UNKNOWN;
+            case "jooble_gmail" -> document.selectFirst("a[href]:has(h2):has(p[id=company-name])") != null
+                    ? Format.JOOBLE_OFFER : Format.UNKNOWN;
+            default -> Format.UNKNOWN;
+        };
+    }
+
     public static final class CompletedAlert {
         private final String providerNamespace;
         private final Outcome outcome;
         private final ParsedCards cards;
 
-        private CompletedAlert(String providerNamespace, Outcome outcome, ParsedCards cards) {
+        private final Format noLeadsFormat;
+
+        public Format noLeadsFormat() { return noLeadsFormat; }
+
+        private CompletedAlert(String providerNamespace, Outcome outcome, ParsedCards cards, Format noLeadsFormat) {
+            this.noLeadsFormat = noLeadsFormat;
             this.providerNamespace = providerNamespace;
             this.outcome = outcome;
             this.cards = cards;
@@ -53,10 +78,11 @@ public abstract class EmailAlertParser {
     public final Optional<CompletedAlert> parseCompleted(String senderAddress, String decodedHtml) {
         if (!acceptsSender(senderAddress)) return Optional.empty();
         if (decodedHtml == null || decodedHtml.length() > MAX_HTML_CHARS) {
-            return Optional.of(new CompletedAlert(providerNamespace, Outcome.UNSUPPORTED_MIME, ParsedCards.EMPTY));
+            return Optional.of(new CompletedAlert(providerNamespace, Outcome.UNSUPPORTED_MIME, ParsedCards.EMPTY, null));
         }
         var cards = parseHtml(decodedHtml);
-        return Optional.of(new CompletedAlert(providerNamespace, cards.leads().isEmpty() ? Outcome.NO_LEADS : Outcome.PARSED, cards));
+        return Optional.of(new CompletedAlert(providerNamespace, cards.leads().isEmpty() ? Outcome.NO_LEADS : Outcome.PARSED,
+                cards, cards.leads().isEmpty() ? format(decodedHtml) : null));
     }
 
     /** Caller must supply the parsed sender address and decoded HTML MIME body. */

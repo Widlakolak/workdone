@@ -110,11 +110,12 @@ public class JdbcEmailAlertStore {
                 INSERT INTO email_alert_message (mailbox_key, message_id_sha256, parser_version, outcome,
                     lead_count, inserted_count, duplicate_count, existing_offer_count, conflict_count, processed_at,
                     identity_conflict_count, title_change_count, company_conflict_count, location_conflict_count,
-                    internal_conflict_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    internal_conflict_count, provider_namespace, no_leads_format)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, key.mailboxKey(), key.messageIdSha256(), key.parserVersion(), alert.outcome().name(),
                 alert.leads().size(), inserted, duplicates, existingOffers, conflicts, observedAt,
-                reasons.identity(), reasons.title(), reasons.company(), reasons.location(), reasons.internal());
+                reasons.identity(), reasons.title(), reasons.company(), reasons.location(), reasons.internal(),
+                alert.providerNamespace(), alert.noLeadsFormat() == null ? null : alert.noLeadsFormat().name());
         return new Completion(true, new ProcessingResult(alert.outcome(), alert.leads().size(), inserted,
                 duplicates, existingOffers, conflicts, reasons));
     }

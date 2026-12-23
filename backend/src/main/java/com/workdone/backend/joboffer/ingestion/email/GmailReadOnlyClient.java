@@ -121,7 +121,18 @@ public final class GmailReadOnlyClient {
         return new Mailbox(access, label, parser);
     }
 
-    record Page(List<String> ids, String nextToken) {}
+    GmailReadOnlyClient measured(GmailAlertImporter.Counts counts) {
+        var client = http.mutate().requestInterceptor((request, body, execution) -> {
+            if (TOKEN_ENDPOINT.equals(request.getURI())) counts.refreshAttempts++;
+            else counts.apiAttempts++;
+            var response = execution.execute(request, body);
+            if (response.getStatusCode().value() == 429) counts.responses429++;
+            return response;
+        }).build();
+        return new GmailReadOnlyClient(client, clock);
+    }
+
+    record Page(List<String> ids, String nextToken, Long resultSizeEstimate) {}
 
     static String checkedPageToken(String token) {
         if (token != null && !PAGE_TOKEN.matcher(token).matches()) throw new Failure("INVALID_PAGE_TOKEN");
@@ -150,7 +161,7 @@ public final class GmailReadOnlyClient {
         Page list(int limit, String token, boolean resuming) {
             String continuation = token == null ? "" : "&pageToken=" + encode(checkedPageToken(token));
             JsonNode page = get(access, BASE + "/messages?labelIds=" + encode(label)
-                    + "&q=" + encode(senderQuery) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken"
+                    + "&q=" + encode(senderQuery) + "&maxResults=" + limit + "&fields=messages%28id%29%2CnextPageToken%2CresultSizeEstimate"
                     + continuation, 32 * 1024, resuming && token != null ? "RESUME" : "LIST");
             JsonNode items = page.path("messages");
             if ((!items.isMissingNode() && !items.isArray()) || items.size() > limit) throw new Failure("INVALID_LIST");
@@ -162,7 +173,11 @@ public final class GmailReadOnlyClient {
                 ordered.add(id);
             }
             String next = page.path("nextPageToken").isTextual() ? page.path("nextPageToken").textValue() : null;
-            return new Page(List.copyOf(ordered), next == null || next.isBlank() ? null : next);
+            if (page.has("nextPageToken") && (next == null || next.isBlank())) throw new Failure("INVALID_PAGE_TOKEN");
+            var estimate = page.path("resultSizeEstimate");
+            return new Page(List.copyOf(ordered), next,
+                    estimate.isIntegralNumber() && estimate.canConvertToLong() && estimate.longValue() >= 0
+                            ? estimate.longValue() : null);
         }
 
         Optional<CompletedAlert> readAlert(String id) {

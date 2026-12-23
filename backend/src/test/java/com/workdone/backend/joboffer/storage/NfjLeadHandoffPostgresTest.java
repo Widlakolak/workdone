@@ -55,7 +55,7 @@ class NfjLeadHandoffPostgresTest {
         assertThat(Flyway.configure().dataSource(DB.getDataSource()).target("28").load().migrate().migrationsExecuted).isOne();
         var lead = DB.queryForMap("SELECT * FROM email_alert_lead");
         var message = DB.queryForMap("SELECT * FROM email_alert_message");
-        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isOne();
+        assertThat(Flyway.configure().dataSource(DB.getDataSource()).load().migrate().migrationsExecuted).isEqualTo(2);
         assertThat(DB.queryForMap("SELECT * FROM email_alert_lead")).containsAllEntriesOf(lead)
                 .containsEntry("first_observed_at", null).containsEntry("last_observed_at", null);
         assertThat(DB.queryForMap("SELECT * FROM email_alert_message")).containsAllEntriesOf(message);
